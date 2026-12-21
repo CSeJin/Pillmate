@@ -1,0 +1,119 @@
+# ============================================================
+# Pillmate 로컬 재현 환경: PostgreSQL(pgvector) + Neo4j + 백엔드
+#   make bootstrap   # 처음 한 번: DB 기동 → 벡터 복원 → 그래프 적재 → 회원 DB → 백엔드
+#   make up          # 이후: 전체 기동 (http://localhost:8000)
+#   make up-db       # DB만 기동하고 백엔드는 호스트에서 (make dev)
+#
+# 비밀 값(OPENAI, AWS 키 등)은 config/.env에서 받고, DB 접속 정보는 아래에서 로컬 값으로 덮어씁니다.
+# config/.env의 운영 주소(EC2, AuraDB)는 이 환경에서 쓰지 않습니다.
+# Airflow 파이프라인(de/docker)과 포트(5432·7687)가 겹치므로 둘 중 하나만 띄웁니다.
+# ============================================================
+name: pillmate
+
+x-local-db-env: &local-db-env
+  # 약품 벡터 DB
+  PG_HOST: postgres
+  PG_PORT: "5432"
+  PG_USER: postgres
+  PG_PASSWORD: ${LOCAL_PG_PASSWORD:-postgres}
+  VECTOR_DB: drug_rag
+  PGSSLMODE: disable
+  # 그래프 DB
+  NEO4J_URI: bolt://neo4j:7687
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: ${LOCAL_NEO4J_PASSWORD:-neo4j111}
+  # 회원 DB (같은 postgres 안의 drug_app)
+  APP_DB_HOST: postgres
+  APP_DB_PORT: "5432"
+  APP_DB_NAME: drug_app
+  APP_DB_USER: app_runtime
+  APP_DB_PASSWORD: ${LOCAL_APP_RUNTIME_PASSWORD:-app_runtime_local}
+  APP_DB_SSLMODE: disable
+
+x-secrets: &secrets
+  env_file:
+    - path: config/.env
+      required: false
+
+services:
+
+  postgres:
+    image: pgvector/pgvector:pg15          # Colab 덤프와 같은 PostgreSQL 15
+    # HNSW 인덱스 병렬 생성은 공유 메모리(/dev/shm)를 maintenance_work_mem만큼 씀.
+    # Docker 기본 64MB로는 부족 → 복원 시 512MB × 병렬 2개가 들어가도록 2GB
+    shm_size: 2gb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD:-postgres}
+    ports:
+      - "${LOCAL_PG_PORT:-5432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  neo4j:
+    image: neo4j:5.18-community
+    environment:
+      NEO4J_AUTH: neo4j/${LOCAL_NEO4J_PASSWORD:-neo4j111}
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    ports:
+      - "7474:7474"   # Neo4j Browser
+      - "7687:7687"   # Bolt
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p '${LOCAL_NEO4J_PASSWORD:-neo4j111}' 'RETURN 1' >/dev/null 2>&1"]
+      interval: 10s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    <<: *secrets
+    environment:
+      <<: *local-db-env
+      HF_HOME: /models                     # E5 모델은 첫 검색 때 받아 볼륨에 보관
+    ports:
+      - "${LOCAL_API_PORT:-8000}:8000"
+    volumes:
+      - model-cache:/models
+    depends_on:
+      postgres: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+    restart: unless-stopped
+
+  # 일회성 작업 (복원·그래프 적재·회원 DB). make restore / graph / app-db 가 호출
+  tools:
+    build:
+      context: .
+      dockerfile: docker/tools.Dockerfile
+    profiles: ["tools"]
+    <<: *secrets
+    environment:
+      <<: *local-db-env
+      NEO4J_LOCAL_URI: bolt://neo4j:7687
+      NEO4J_LOCAL_PASSWORD: ${LOCAL_NEO4J_PASSWORD:-neo4j111}
+      APP_DB_MIGRATOR_PASSWORD: ${LOCAL_APP_MIGRATOR_PASSWORD:-app_migrator_local}
+      DUMP_CACHE_DIR: /cache
+    working_dir: /work/de/scripts
+    volumes:
+      - ./de:/work/de:ro
+      - ./docker/local:/work/docker/local:ro
+      - ./.cache/dumps:/cache
+    depends_on:
+      postgres: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+
+volumes:
+  pg-data:
+  neo4j-data:
+  model-cache:
