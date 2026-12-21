@@ -55,8 +55,15 @@ def ask(mode):
     from agents.chat_service import create_chat, send_message
     from agents.config import load_config
 
-    def _ask(*messages: str) -> Verdict:
+    def _ask(*messages: str, profile_meds: list[tuple[str, str]] | None = None) -> Verdict:
+        """profile_meds: 건강 프로필 복용약 [(품목기준코드, 제품명)].
+        백엔드(backend/services/chats.create)가 상담을 시작할 때 넣는 방식과 같게 대화 상태에 넣는다."""
         bundle, _ = create_chat(load_config())
+        if profile_meds:
+            user_input = bundle.session.user_input
+            user_input.current_drug_ids = [drug_id for drug_id, _ in profile_meds]
+            user_input.current_drug_names = [name for _, name in profile_meds]
+            bundle.session.confirmed_slots.add("current_meds")
         reply, sources = "", None
         for text in messages:
             bundle, reply, _, sources, _ = send_message(bundle, text)
