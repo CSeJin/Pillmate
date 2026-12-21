@@ -25,6 +25,7 @@ class Verdict:
     current: list[str] = field(default_factory=list)
     reply: str = ""
     layout: Optional[str] = None   # 답변 형식: interaction_table(상호작용 표) | drug_check(판정 문장+근거)
+    recommended: list[dict] = field(default_factory=list)   # 증상 추천 결과 [{drug_id, drug_name}]
 
     @property
     def from_graph(self) -> bool:

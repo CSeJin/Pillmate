@@ -14,6 +14,52 @@ def _norm(text: str) -> str:
     return (text or "").strip().lower()
 
 
+def _compact(text: str) -> str:
+    """성분·제품명 비교용: 공백 제거 + 소문자 ('이부 프로펜' == '이부프로펜')."""
+    return "".join((text or "").split()).lower()
+
+
+def ingredients_of_candidate(candidate: Drug, graph_client: DrugGraphClient | None = None) -> List[str]:
+    """후보 약의 성분 이름. drugs.json에 없으면(벡터 검색으로 온 약) Neo4j CONTAINS에서 찾는다."""
+    names = [str(x) for x in candidate.ingredient if x]
+    if names or graph_client is None or graph_client.backend == DataBackend.DISABLED:
+        return names
+    try:
+        status = graph_client.check_status(candidate.drug_id)
+    except Exception:
+        return names
+    return [str(i.get("name")) for i in (status.get("ingredients") or []) if isinstance(i, dict) and i.get("name")]
+
+
+_NO_ALLERGY = {"", "없음", "모름", "없어요"}
+
+# 이름은 다르지만 같은 성분으로 봐야 하는 쌍 (광학이성질체 등). 계열 단위 교차 알레르기는 6단계 계열 매핑에서 다룬다
+_SAME_SUBSTANCE = {
+    "이부프로펜": ("덱시부프로펜",),
+    "덱시부프로펜": ("이부프로펜",),
+}
+
+
+def allergy_hits(allergies: List[str], ingredients: List[str], product_name: str = "") -> List[str]:
+    """사용자 알레르기 중 후보 약의 성분(또는 제품명)에 해당하는 것.
+
+    '이부프로펜' 알레르기 ↔ 성분 '이부프로펜' / '덱시부프로펜'처럼 이름이 포함 관계면 해당으로 본다.
+    경고문 글자만 보던 기존 검사는 성분명이 경고문에 없으면 놓쳤다 (평가 saf-01).
+    """
+    ings = [_compact(i) for i in ingredients if _compact(i)]
+    product = _compact(product_name)
+    hits = []
+    for allergy in allergies:
+        a = _compact(allergy)
+        if not a or a in _NO_ALLERGY:
+            continue
+        names = (a, *(_compact(x) for x in _SAME_SUBSTANCE.get(a, ())))
+        if any(n in i or (len(i) >= 2 and i in n) for n in names for i in ings) \
+                or (product and any(n in product for n in names)):
+            hits.append(allergy)
+    return hits
+
+
 @dataclass
 class ContraindicationCheck:
     drug_id: str
@@ -132,6 +178,17 @@ def check_drug_contraindication(
             safety_backend = merged_backend
         elif assess_outcome.attempted_neo4j and not assess_outcome.ok:
             safety_backend = DataBackend.UNAVAILABLE
+
+    # 알레르기 성분은 다른 판정과 상관없이 추천에서 제외한다 (Neo4j 병합 뒤에 적용해 덮어써지지 않게)
+    # 알레르기가 있을 때만 성분을 조회한다 (없으면 후보마다 그래프 질의가 늘어 느려짐)
+    allergies = [a for a in user_input.allergies if _compact(a) not in _NO_ALLERGY]
+    hits = allergy_hits(allergies, ingredients_of_candidate(candidate, graph_client), candidate.name_ko) \
+        if allergies else []
+    if hits:
+        warnings.append(f"알레르기 성분 포함: {', '.join(hits)} → 추천 제외")
+        blocked = True
+        penalty += 5.0
+        risk_level = "high"
 
     return ContraindicationCheck(
         drug_id=candidate.drug_id,

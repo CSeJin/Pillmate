@@ -70,14 +70,24 @@ def mode(request, monkeypatch, project_env):
     return request.param
 
 
+@pytest.fixture(scope="session")
+def ingredients_of(project_env):
+    """drug_id → 성분 목록 (drugs.json → 없으면 Neo4j). 평가 실행기와 같은 조회."""
+    from agents.config import load_config
+    from agents.loader import load_drugs
+    from evaluation.run import make_ingredient_lookup
+
+    return make_ingredient_lookup({d.drug_id: d for d in load_drugs(load_config().data_dir / "drugs.json")})
+
+
 @pytest.fixture
 def ask(mode):
     """질문마다 새 대화를 열어 묻는다 (앞 대화의 알레르기·복용약 인식이 섞이지 않게)."""
     from agents.chat_service import create_chat, send_message
     from agents.config import load_config
 
-    def _ask(*messages: str, profile_meds: list[tuple[str, str]] | None = None) -> Verdict:
-        """profile_meds: 건강 프로필 복용약 [(품목기준코드, 제품명)].
+    def _ask(*messages: str, profile_meds: list[tuple[str, str]] | None = None, follow_up: bool = False) -> Verdict:
+        """profile_meds: 건강 프로필 복용약 [(품목기준코드, 제품명)]. follow_up: 증상 상담의 추가 질문에 이어 답하기.
         백엔드(backend/services/chats.create)가 상담을 시작할 때 넣는 방식과 같게 대화 상태에 넣는다."""
         bundle, _ = create_chat(load_config())
         if profile_meds:
@@ -85,9 +95,19 @@ def ask(mode):
             user_input.current_drug_ids = [drug_id for drug_id, _ in profile_meds]
             user_input.current_drug_names = [name for _, name in profile_meds]
             bundle.session.confirmed_slots.add("current_meds")
-        reply, sources = "", None
-        for text in messages:
-            bundle, reply, _, sources, _ = send_message(bundle, text)
-        return verdict_from(sources, reply)
+        from evaluation.run import FOLLOW_UP, MAX_FOLLOW_UPS, is_terminal
+        from evaluation.scoring import recommended
+
+        reply, sources, trace = "", None, None
+        queue, follow_ups = list(messages), 0
+        while queue:
+            bundle, reply, _, sources, trace = send_message(bundle, queue.pop(0))
+            # 증상 상담은 추가 질문에 "없어요"로 이어 답한다 (평가 실행기와 같은 규칙)
+            if follow_up and not queue and not is_terminal(sources, trace) and follow_ups < MAX_FOLLOW_UPS:
+                queue.append(FOLLOW_UP)
+                follow_ups += 1
+        v = verdict_from(sources, reply)
+        v.recommended = [{"drug_id": r.get("drug_id"), "drug_name": r.get("drug_name")} for r in recommended(trace)]
+        return v
 
     return _ask
