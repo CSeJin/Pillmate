@@ -24,6 +24,7 @@ class Verdict:
     target: Optional[str] = None
     current: list[str] = field(default_factory=list)
     reply: str = ""
+    layout: Optional[str] = None   # 답변 형식: interaction_table(상호작용 표) | drug_check(판정 문장+근거)
 
     @property
     def from_graph(self) -> bool:
@@ -38,7 +39,8 @@ class Verdict:
         return False
 
     def describe(self) -> str:
-        head = f"{self.kind}" + (f" {SEVERITY_KO.get(self.severity, self.severity)}" if self.severity else "")
+        head = f"{self.kind}" + (f" {SEVERITY_KO.get(self.severity, self.severity)}" if self.severity else "") \
+            + (f" [{self.layout}]" if self.layout else "")
         pairs = ", ".join(f"{'+'.join(map(str, f.get('pair') or []))}({f.get('type')}/{f.get('level')})"
                           for f in self.findings) or "근거 없음"
         return f"{head} | 대상 {self.target} / 복용 중 {self.current} | {pairs}\n--- 답변 ---\n{self.reply[:600]}"
@@ -49,7 +51,9 @@ def verdict_from(data_sources: Optional[dict[str, Any]], reply: str) -> Verdict:
     if not check:
         return Verdict("NONE", reply=reply)
     findings = list(check.get("findings") or [])
-    common = dict(findings=findings, target=check.get("target"), current=list(check.get("current") or []), reply=reply)
+    layout = "interaction_table" if check.get("interaction_only") else "drug_check"
+    common = dict(findings=findings, target=check.get("target"), current=list(check.get("current") or []),
+                  reply=reply, layout=layout)
     if any(f.get("level") == "ban" for f in findings):
         return Verdict("BAN", "high", **common)
     if findings:
