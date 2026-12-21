@@ -34,3 +34,51 @@ jobs:
       - name: Test
         # 실DB 통합 테스트(tests/integration)는 RUN_MEMBER_DB_TESTS 가 없어 자동으로 건너뜀
         run: python -m pytest -q
+
+      - name: Compose 설정 확인
+        run: docker compose -f compose.yaml --profile tools config -q
+
+  integration:
+    name: integration     # 회원 DB 실DB 테스트 (로컬 재현 환경과 같은 bootstrap·migration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    env:
+      PG_HOST: localhost
+      PG_PORT: "5432"
+      PG_USER: postgres
+      PG_PASSWORD: postgres
+      APP_DB_DIR: de/db/app
+      APP_DB_NAME: drug_app_test
+      APP_DB_USER: app_test_runtime
+      APP_DB_PASSWORD: app_test_ci
+      APP_DB_MIGRATOR_PASSWORD: app_migrator_ci
+      APP_DB_HOST: localhost
+      APP_DB_PORT: "5432"
+      APP_DB_SSLMODE: disable
+      RUN_MEMBER_DB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements/*.txt
+
+      - name: Install
+        run: pip install -r requirements/test.txt loguru boto3 tenacity
+
+      - name: 회원 DB bootstrap + migration
+        run: bash docker/local/app-db.sh
+
+      - name: Test
+        run: python -m pytest -q tests/integration

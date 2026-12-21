@@ -26,9 +26,25 @@
 
 ## 로컬 실행
 
+Docker로 PostgreSQL(pgvector)·Neo4j·백엔드를 한 번에 띄웁니다. 운영 서버(EC2·AuraDB)에 붙지 않습니다.
+
 ```bash
-cp config/.env.example config/.env        # 값 채우기
-pip install -r requirements/test.txt      # 웹 + 테스트 (임베딩 모델 제외)
-python run_local.py                       # http://127.0.0.1:8001  (= uvicorn backend.main:app)
-python -m pytest                          # 실DB 테스트는 RUN_MEMBER_DB_TESTS=1 일 때만
+cp config/.env.example config/.env    # OpenAI·AWS 키 등 채우기 (DB 접속 정보는 compose가 로컬 값으로 덮어씀)
+make bootstrap                        # 처음 한 번: DB 기동 → 벡터 복원 → 그래프 적재 → 회원 DB → 백엔드
+curl http://localhost:8000/           # 백엔드 확인
 ```
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `make up` / `make down` | 전체 기동 / 중지 (데이터 유지) |
+| `make up-db` + `make dev` | DB만 Docker로 띄우고 백엔드는 호스트에서 실행 (`config/.env.local.example` → `config/.env.local`) |
+| `make restore` | S3 `gold/pgvector_dump/` 최신 덤프 → 로컬 pgvector. 같은 덤프면 건너뜀, `ARGS=--force`로 다시 |
+| `make graph` | S3 최신 silver → 로컬 Neo4j 재적재 |
+| `make app-db` | 로컬 회원 DB(`drug_app`) 생성·migration |
+| `make test` / `make test-db` | 단위 테스트 / 회원 DB 실DB 통합 테스트(`drug_app_test`) |
+| `make clean` | 로컬 DB·모델 캐시 볼륨까지 삭제 |
+
+- Windows에서 make가 없으면 Git Bash를 쓰거나, `Makefile`의 각 줄(`docker compose …`)을 그대로 실행하면 됩니다.
+- 백엔드 이미지는 CPU 전용 torch를 쓰고, E5 임베딩 모델(약 2.2GB)은 첫 검색 때 받아 `model-cache` 볼륨에 보관합니다.
+- Airflow 파이프라인(`de/docker`)과 포트가 겹치므로 둘 중 하나만 띄웁니다.
+- Docker 없이 웹만 볼 때: `pip install -r requirements/test.txt` → `python run_local.py`

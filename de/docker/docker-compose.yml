@@ -1,5 +1,3 @@
-version: '3.8'
-
 # ============================================================
 # drug-rag-de : Airflow + 로컬 Neo4j (+ 로컬 PostgreSQL)
 # 최초 1회: docker compose --env-file ../../config/.env build
