@@ -3,7 +3,7 @@ from fastapi import HTTPException
 import pytest
 from agents.models import ConversationSession
 from agents.persistence import session_to_dict
-from services.chat_worker import run_turn
+from backend.services.chat_worker import run_turn
 
 
 def test_real_spawned_worker_and_hard_deadline(monkeypatch):
@@ -31,7 +31,7 @@ def test_recommendation_survives_a_new_worker(monkeypatch):
     result = run_turn(session_to_dict(session), '약 추천해주세요', timeout=30)
     assert result['state']['_pipeline_result'] is not None
     assert result['state']['has_recommendation']
-    from repositories.chats import display_metadata, validate_output
+    from backend.repositories.chats import display_metadata, validate_output
     display = display_metadata(result['metadata'])
     validate_output(result['content'], display)
     assert len(json.dumps(display, ensure_ascii=False, separators=(',', ':'))) <= 16000

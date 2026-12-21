@@ -8,7 +8,7 @@ from psycopg2.extras import execute_values
 from dotenv import load_dotenv
 from pathlib import Path
 
-load_dotenv(Path(__file__).parent.parent / "config" / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env")
 
 PG_HOST = os.getenv("PG_HOST", "localhost")
 PG_PORT = os.getenv("PG_PORT", "5432")

@@ -4,8 +4,8 @@ from pathlib import Path
 from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from api.diagnosis import router
-from api.user import router as user_router
+from backend.api.diagnosis import router
+from backend.api.user import router as user_router
 
 class ChatDeletionTests(unittest.TestCase):
     def setUp(self):

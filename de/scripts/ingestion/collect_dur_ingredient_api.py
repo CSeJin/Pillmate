@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 from loguru import logger
 from tenacity import retry, stop_after_attempt, wait_exponential
 
-load_dotenv(Path(__file__).resolve().parent.parent.parent / "config" / ".env", override=True)
+load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env", override=True)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils_s3 import bronze_key, upload_json, key_exists
 

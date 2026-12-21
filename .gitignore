@@ -1,12 +1,15 @@
-# 환경변수
-config/.env
+# 환경변수·비밀 (config/.env 하나만 사용, 템플릿만 커밋)
+.env
 *.env
 .env.*
 !.env.example
-*.env_for_members.txt
-data/sessions/
+config/*
+!config/.env.example
+*.pem
+*.env_for_members.txt*
 
-# 임시 파일
+# 세션·임시 파일
+data/sessions/
 *.dump
 *.json.bak
 combination_ban_sample.json
@@ -17,18 +20,17 @@ __pycache__/
 *.pyo
 .Python
 *.egg-info/
+.pytest_cache/
 
 # 가상환경
 venv/
 .venv/
 env/
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
 *.swp
-
-# OS
 .DS_Store
 Thumbs.db
 
@@ -37,13 +39,10 @@ logs/
 airflow.db
 airflow.cfg
 
-# 체크 스크립트 (개발용)
-scripts/ingestion/check_*.py
-scripts/ingestion/site_structure/
-
-# DE 분석·추출 결과물 (스크립트로 매번 다시 생성)
+# DE 산출물 (스크립트로 다시 생성)
+de/eval_results/
 de/scripts/label_check.csv
 de/scripts/etl/label_interactions_review.csv
 
-# 테스트 캐시
-.pytest_cache/
+# 팀 보고서·발표자료 원본 (저장소 밖에서 보관, 그림은 docs/architecture/)
+de/docs/

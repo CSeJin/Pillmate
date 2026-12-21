@@ -2,13 +2,13 @@ import json
 import unittest
 from unittest.mock import patch
 from fastapi import HTTPException
-from api.user import ProfileUpdate
+from backend.api.user import ProfileUpdate
 from agents.models import ConversationSession, ConversationPhase, UserInput, ConversationTurn
 from agents.persistence import dict_to_session, session_to_dict
-from repositories.chats import validate_output
-from services.auth import csrf_for, digest, hasher, verify_password
-from services.users import validate_medications
-from api.user import Medication
+from backend.repositories.chats import validate_output
+from backend.services.auth import csrf_for, digest, hasher, verify_password
+from backend.services.users import validate_medications
+from backend.api.user import Medication
 
 
 class MemberUnitTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class MemberUnitTests(unittest.TestCase):
         self.assertEqual(len(digest(csrf_for('token-a'))), 64)
 
     def test_medication_id_exact_match_and_snapshot(self):
-        with patch('services.users.search_medications', return_value=[{'drug_id': '123456789', 'name': '서버 제품명'}]):
+        with patch('backend.services.users.search_medications', return_value=[{'drug_id': '123456789', 'name': '서버 제품명'}]):
             rows = validate_medications([Medication(drug_id='123456789', name='변조 이름')])
             self.assertEqual(rows[0]['name'], '서버 제품명')
             with self.assertRaises(HTTPException):

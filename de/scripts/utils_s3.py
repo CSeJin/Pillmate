@@ -17,7 +17,7 @@ from loguru import logger
 try:
     from pathlib import Path
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parent.parent / "config" / ".env", override=False)
+    load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env", override=False)
 except ImportError:
     pass
 

@@ -13,7 +13,7 @@ Colab 임베딩과 로컬 검색 품질 확인이 끝난 뒤, 팀원에게 공�
   confirm        : 실제 교체하려면 "PUBLISH" 입력 (dry_run이면 필요 없음)
 
 사전 준비 (최초 1회)
-  - EC2 키 파일을 de/config/ec2.pem 으로 복사
+  - EC2 키 파일을 config/ec2.pem (저장소 루트) 으로 복사
   - config/.env 에 EC2_HOST=43.200.194.39 (EC2_USER 기본 ubuntu, EC2_PG_PORT 기본 5433)
   - EC2 보안 그룹 22번(SSH)에 Airflow가 도는 PC의 IP가 열려 있어야 함
 """

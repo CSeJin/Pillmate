@@ -1,2 +1,0 @@
--r requirements-web-db.txt
-pytest==9.2.0

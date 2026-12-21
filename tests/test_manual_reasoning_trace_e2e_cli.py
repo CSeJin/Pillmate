@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from agents.config import AppConfig
 
-import tests.manual_reasoning_trace_e2e as e2e
+import tests.manual.manual_reasoning_trace_e2e as e2e
 
 
 def _fake_probe() -> e2e.InfraProbe:

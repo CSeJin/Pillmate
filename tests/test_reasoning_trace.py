@@ -255,13 +255,13 @@ class ReasoningTraceApiTests(unittest.TestCase):
             from fastapi.testclient import TestClient
         except ImportError:
             self.skipTest("fastapi not installed")
-        from api.diagnosis import router
+        from backend.api.diagnosis import router
 
         app = FastAPI()
         app.include_router(router)
-        from services.auth import current_member, Identity
+        from backend.services.auth import current_member, Identity
         app.dependency_overrides[current_member] = lambda: Identity('user', 'session', 'hash', 'test@example.invalid')
-        with patch('api.diagnosis.send') as send:
+        with patch('backend.api.diagnosis.send') as send:
             send.return_value = {'role': 'ai', 'content': '답변', 'debug_trace': None,
                 'data_sources': {'retrieval': 'mock', 'safety': 'mock', 'notes': []},
                 'reasoning_trace': {'trace_id': 't-1', 'steps': [], 'pipeline_status': 'completed'}}
