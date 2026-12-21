@@ -1,0 +1,36 @@
+name: 회귀 테스트 (실서버 문제)
+description: 실서버에서 발견한 잘못된 답변을 실패하는 테스트로 고정
+labels: ["regression"]
+body:
+  - type: input
+    id: question
+    attributes:
+      label: 질문
+      placeholder: 이부프로펜과 메토트렉세이트 같이 먹어도 돼?
+    validations:
+      required: true
+  - type: input
+    id: profile
+    attributes:
+      label: 사용자 조건
+      placeholder: 복용 중인 약, 나이대, 기저질환 (없으면 비움)
+  - type: input
+    id: expected
+    attributes:
+      label: 기대 판정
+      placeholder: BAN / CAUTION 높음·보통 / OK / 확인 불가
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 현재 답변
+      description: 실서버에서 실제로 나온 판정·문장
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 기준
+      value: |
+        - [ ] `tests/regression/`에 테스트 추가 (처음엔 실패해도 됨)
+        - [ ] 판정이 그래프(Neo4j) 경로에서 나옴
+        - [ ] 테스트 통과

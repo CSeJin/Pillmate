@@ -1,0 +1,44 @@
+name: 작업
+description: 로드맵 단계의 할 일
+labels: ["task"]
+body:
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 로드맵 단계
+      options:
+        - "0단계: 기준선 고정"
+        - "1단계: 안전 경로 차단과 판단 일원화"
+        - "2단계: FE 새로 작성"
+        - "3단계: 파이프라인·백엔드 운영 자동화"
+        - "4단계: 평가셋 구축"
+        - "5단계: 검색 품질 개선"
+        - "6단계: 병용 주의 커버리지 확장"
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: 파트
+      multiple: true
+      options: ["DE", "AI", "WEB", "운영"]
+  - type: textarea
+    id: goal
+    attributes:
+      label: 목표
+      description: 왜 하는지, 끝나면 무엇이 달라지는지
+    validations:
+      required: true
+  - type: textarea
+    id: todo
+    attributes:
+      label: 할 일
+      value: |
+        - [ ]
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 기준
+      description: 확인할 수 있는 결과 (테스트, 지표, 화면)
+    validations:
+      required: true
