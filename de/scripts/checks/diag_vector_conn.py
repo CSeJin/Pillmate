@@ -22,7 +22,7 @@ except ImportError:
     print("   (python-dotenv 없음 → OS 환경변수만 사용)")
 host = os.getenv("PG_HOST", "localhost"); port = int(os.getenv("PG_PORT", "5432"))
 db = os.getenv("VECTOR_DB", "drug_rag"); user = os.getenv("PG_USER", "airflow")
-print(f"   .env = {env_file}\n   → {user}@{host}:{port}/{db}  (PG_DB가 아니라 VECTOR_DB 를 읽음)")
+print(f"   .env = {env_file}\n   → {user}@{host}:{port}/{db}")
 if host in ("localhost", "127.0.0.1"):
     print("   ※ localhost = 로컬 docker postgres. 공용 서버는 43.200.194.39:5433 / drug_reader")
 
