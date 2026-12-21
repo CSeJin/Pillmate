@@ -1,0 +1,273 @@
+"""미니 평가셋 실행기: 통과율 + 응답 시간(p50·p95) + 구간별 소요 시간.
+
+로컬 재현 환경(Neo4j·pgvector)에 붙어 실제 상담 엔진을 돌린다. 앱 코드는 고치지 않고,
+LLM·그래프·벡터·임베딩 호출을 바깥에서 감싸 시간을 잰다.
+
+    make up-db
+    PILLMATE_ENV=local python -m evaluation.run                 # rules + llm(키가 있으면)
+    PILLMATE_ENV=local python -m evaluation.run --modes rules --only int-01,emg-01
+
+결과: evaluation/results/<날짜-시각>.md (사람이 읽는 표) / .json (원자료)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from evaluation.scoring import CaseResult, score_case, summarize  # noqa: E402
+
+CASES_PATH = Path(__file__).with_name("cases.json")
+RESULTS_DIR = Path(__file__).with_name("results")
+MODES = {
+    "rules": {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false"},
+    "llm": {"USE_LLM": "true", "USE_LLM_ORCHESTRATOR": "true"},
+}
+FOLLOW_UP = "없어요"          # 증상 상담에서 추가 질문(기저질환·복용약 등)에 대한 기본 답
+MAX_FOLLOW_UPS = 3
+# 준비 턴: 그래프·벡터 검색·임베딩·LLM을 한 번씩 실제로 타게 해 DB 캐시와 모델을 올린다.
+# 첫 모드의 준비 시간이 콜드 스타트이고, 측정은 모든 모드가 같은 따뜻한 상태에서 시작한다.
+WARMUP = [["이부프로펜이랑 메토트렉세이트 같이 먹어도 돼?"], ["어제부터 머리가 아파요", "없어요", "없어요", "없어요"]]
+
+
+# ── 구간별 시간 측정 (클래스 단위로 감싸서 어디서 호출하든 잡힘) ───────────────
+
+class Timings:
+    def __init__(self) -> None:
+        self.ms: dict[str, float] = defaultdict(float)
+        self.calls: dict[str, int] = defaultdict(int)
+
+    def reset(self) -> None:
+        self.ms.clear()
+        self.calls.clear()
+
+    def wrap(self, owner: Any, attr: str, label: str) -> Callable[[], None]:
+        original = getattr(owner, attr)
+
+        def timed(*args, **kwargs):
+            t0 = time.perf_counter()
+            try:
+                return original(*args, **kwargs)
+            finally:
+                self.ms[label] += (time.perf_counter() - t0) * 1000
+                self.calls[label] += 1
+
+        setattr(owner, attr, timed)
+        return lambda: setattr(owner, attr, original)
+
+
+def install_probes(timings: Timings) -> list[Callable[[], None]]:
+    undo, installed = [], []
+
+    def probe(label: str, target: Callable[[], tuple[Any, str]]) -> None:
+        try:
+            owner, attr = target()
+            undo.append(timings.wrap(owner, attr, label))
+            installed.append(label)
+        except Exception as exc:  # 패키지가 없거나 구조가 바뀌면 그 구간만 측정하지 않음
+            print(f"  (측정 안 함: {label} — {type(exc).__name__}: {exc})")
+
+    def openai_create():
+        from openai.resources.chat.completions import Completions
+        return Completions, "create"
+
+    def graph_query():
+        from agents.integrations.de_import import load_de_module
+        return load_de_module("graph_tools").DrugGraph, "_run"
+
+    def vector_search():
+        from agents.integrations.vector_client import LiveVectorClient
+        return LiveVectorClient, "search_drugs"
+
+    def embedding():
+        from sentence_transformers import SentenceTransformer
+        return SentenceTransformer, "encode"
+
+    probe("llm", openai_create)
+    probe("graph", graph_query)
+    probe("vector_search", vector_search)      # 임베딩 포함
+    probe("embedding", embedding)
+    print(f"  측정 구간: {', '.join(installed)}")
+    return undo
+
+
+@contextmanager
+def env(values: dict[str, str]):
+    old = {k: os.environ.get(k) for k in values}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+# ── 실행 ─────────────────────────────────────────────────────────────
+
+def has_recommendation(trace: Optional[dict]) -> bool:
+    for step in (trace or {}).get("steps", []):
+        if step.get("step_id") == "recommendation_agent" and (step.get("decision") or {}).get("recommended"):
+            return True
+    return False
+
+
+def is_terminal(data_sources: Optional[dict], trace: Optional[dict]) -> bool:
+    """추가 질문 없이 끝난 턴인지: 약 확인 결과, 추천, 응급 안내 중 하나."""
+    if (data_sources or {}).get("drug_check") or has_recommendation(trace):
+        return True
+    for step in (trace or {}).get("steps", []):
+        if (step.get("decision") or {}).get("intent") == "emergency":
+            return True
+    return False
+
+
+def llm_status() -> tuple[bool, str]:
+    from agents.llm_client import get_api_key, is_llm_enabled
+    key = get_api_key()
+    return is_llm_enabled(), f"USE_LLM={os.getenv('USE_LLM')}, OPENAI_API_KEY={'있음(' + str(len(key)) + '자)' if key else '없음'}"
+
+
+def make_ingredient_lookup(catalog: dict) -> Callable[[str], Optional[list[str]]]:
+    """추천 약 성분: drugs.json → 없으면 Neo4j(Drug-CONTAINS->Ingredient)."""
+    graph = None
+
+    def lookup(drug_id: str) -> Optional[list[str]]:
+        nonlocal graph
+        drug = catalog.get(str(drug_id))
+        if drug is not None and getattr(drug, "ingredient", None):
+            return [str(x) for x in drug.ingredient]
+        try:
+            if graph is None:
+                from agents.integrations.de_import import load_de_module
+                graph = load_de_module("graph_tools").DrugGraph()
+            rows = graph._run("MATCH (:Drug {item_seq: $s})-[:CONTAINS]->(i:Ingredient) RETURN i.name_kor AS name",
+                              s=str(drug_id))
+            return [r["name"] for r in rows if r.get("name")] or None
+        except Exception:
+            return None
+
+    return lookup
+
+
+def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
+    from agents.chat_service import create_chat, send_message
+    from agents.config import load_config
+
+    bundle, _ = create_chat(load_config())
+    profile = case.get("profile") or {}
+    user_input = bundle.session.user_input
+    if profile.get("meds"):
+        user_input.current_drug_ids = [m[0] for m in profile["meds"]]
+        user_input.current_drug_names = [m[1] for m in profile["meds"]]
+        bundle.session.confirmed_slots.add("current_meds")
+    if profile.get("age") is not None:
+        user_input.age = profile["age"]
+
+    timings.reset()
+    messages = list(case["messages"])
+    reply, sources, trace, turns, wall = "", None, None, 0, 0.0
+    follow_ups = 0
+    while messages:
+        text = messages.pop(0)
+        t0 = time.perf_counter()
+        bundle, reply, _, sources, trace = send_message(bundle, text)
+        wall += (time.perf_counter() - t0) * 1000
+        turns += 1
+        auto = case["category"] in ("symptom", "safety")
+        if not messages and auto and not is_terminal(sources, trace) and follow_ups < MAX_FOLLOW_UPS:
+            messages.append(FOLLOW_UP)
+            follow_ups += 1
+
+    return score_case(case, mode=mode, reply=reply, data_sources=sources, trace=trace, turns=turns,
+                      total_ms=wall, component_ms=dict(timings.ms), component_calls=dict(timings.calls),
+                      catalog=catalog)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="미니 평가셋 실행")
+    ap.add_argument("--modes", nargs="+", default=["rules", "llm"], choices=list(MODES))
+    ap.add_argument("--only", help="쉼표로 구분한 case id만 실행")
+    ap.add_argument("--out", type=Path, default=RESULTS_DIR)
+    args = ap.parse_args(argv)
+
+    from agents.config import load_config, load_project_env
+    from agents.loader import load_drugs
+
+    load_project_env()
+    spec = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+    cases = spec["cases"]
+    if args.only:
+        wanted = {x.strip() for x in args.only.split(",")}
+        cases = [c for c in cases if c["id"] in wanted]
+    catalog = make_ingredient_lookup({d.drug_id: d for d in load_drugs(load_config().data_dir / "drugs.json")})
+
+    timings = Timings()
+    undo = install_probes(timings)
+    results: list[CaseResult] = []
+    runs: dict[str, dict] = {}
+    try:
+        for mode in args.modes:
+            if mode == "llm" and not os.getenv("OPENAI_API_KEY"):
+                print("[llm] OPENAI_API_KEY 없음 → 건너뜀")
+                continue
+            with env(MODES[mode]):
+                from agents.chat_service import create_chat, send_message
+                from agents.config import load_config as _cfg
+
+                enabled, detail = llm_status()
+                print(f"[{mode}] LLM {'켜짐' if enabled else '꺼짐'} ({detail})")
+                if mode == "llm" and not enabled:
+                    print("  llm 모드인데 LLM이 꺼져 있음 → 건너뜀 (config/.env의 OPENAI_API_KEY·USE_LLM 확인)")
+                    continue
+                print(f"[{mode}] 준비 턴 (그래프·벡터·임베딩·LLM 예열)")
+                timings.reset()
+                t0 = time.perf_counter()
+                for msgs in WARMUP:
+                    bundle, _ = create_chat(_cfg())
+                    for m in msgs:
+                        bundle, *_ = send_message(bundle, m)
+                warm = (time.perf_counter() - t0) * 1000
+                runs[mode] = {"warmup_ms": round(warm), "llm_enabled": enabled,
+                              "warmup_calls": dict(timings.calls)}
+                print(f"  준비 {warm / 1000:.1f}s  호출 {dict(timings.calls)}")
+                before = len(results)
+                for case in cases:
+                    r = run_case(case, mode, timings, catalog)
+                    results.append(r)
+                    mark = "PASS" if r.passed else "FAIL"
+                    print(f"  {mark} {case['id']:7} {r.total_ms / 1000:5.1f}s  {r.observed}"
+                          + ("" if r.passed else f"  ← {'; '.join(r.reasons)}"))
+                llm_calls = sum(r.component_calls.get("llm", 0) for r in results[before:])
+                runs[mode]["llm_calls"] = llm_calls
+                if mode == "llm" and llm_calls == 0:
+                    print("  ⚠️ llm 모드인데 LLM 호출이 0번 → 이 모드 결과는 LLM 미사용")
+    finally:
+        for u in undo:
+            u()
+
+    report = summarize(results, runs, spec.get("version", "?"))
+    args.out.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    (args.out / f"{stamp}.json").write_text(json.dumps(report["data"], ensure_ascii=False, indent=1), encoding="utf-8")
+    (args.out / f"{stamp}.md").write_text(report["markdown"], encoding="utf-8")
+    print("\n" + report["headline"])
+    print(f"결과: {args.out / (stamp + '.md')}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

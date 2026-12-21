@@ -47,4 +47,5 @@ curl http://localhost:8000/           # 백엔드 확인
 - Windows에서 make가 없으면 Git Bash를 쓰거나, `Makefile`의 각 줄(`docker compose …`)을 그대로 실행하면 됩니다.
 - 백엔드 이미지는 CPU 전용 torch를 쓰고, E5 임베딩 모델(약 2.2GB)은 첫 검색 때 받아 `model-cache` 볼륨에 보관합니다.
 - Airflow 파이프라인(`de/docker`)과 포트가 겹치므로 둘 중 하나만 띄웁니다.
+- Git Bash + conda(Windows)에서는 `SSL_CERT_FILE`이 없는 파일(`…/envs/<환경>/ssl/cacert.pem`)을 가리켜 OpenAI 호출이 실패하고, 엔진이 조용히 규칙 기반으로 넘어갈 수 있다. `conda env config vars set SSL_CERT_FILE="$(python -m certifi)"` 후 환경을 다시 활성화한다. 평가 실행기(`python -m evaluation.run`)는 LLM 호출이 0번이면 경고한다.
 - Docker 없이 웹만 볼 때: `pip install -r requirements/test.txt` → `python run_local.py`

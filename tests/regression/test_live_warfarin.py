@@ -18,16 +18,15 @@ CASES = {
 }
 
 
+# (케이스, 모드) → 이유. conftest의 _known_failures가 strict xfail로 표시한다.
 KNOWN_FAILURES = {
-    # 앞 대화의 복용약이 다음 질문으로 이어지지 않음 → 복용 중 [] → "상호작용 없음"(놓친 경고). 1단계에서 수정
-    "previous_turn": "#7 앞 대화에서 말한 복용약을 상호작용 확인이 읽지 못함",
+    # rules: 앞 대화의 복용약이 다음 질문으로 이어지지 않음 → 복용 중 [] → "상호작용 없음"(놓친 경고).
+    # llm: LLM 턴 분석이 복용약을 이어받아 통과 (2026-12-21 평가 ctx-01)
+    ("previous_turn", "rules"): "#7 규칙 모드에서 앞 대화의 복용약을 상호작용 확인이 읽지 못함",
 }
 
 
-@pytest.mark.parametrize("case", [
-    pytest.param(c, marks=pytest.mark.xfail(strict=True, reason=KNOWN_FAILURES[c])) if c in KNOWN_FAILURES else c
-    for c in CASES
-])
+@pytest.mark.parametrize("case", list(CASES))
 def test_warfarin_acetaminophen_is_caution_moderate(ask, case):
     spec = CASES[case]
     v = ask(*spec["messages"], profile_meds=spec.get("profile_meds"))

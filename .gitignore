@@ -48,3 +48,6 @@ de/scripts/etl/label_interactions_review.csv
 
 # 팀 보고서·발표자료 원본 (저장소 밖에서 보관, 그림은 docs/architecture/)
 de/docs/
+
+# 평가 원자료 (기준선 .md만 커밋)
+evaluation/results/*.json
