@@ -4,6 +4,22 @@ from dataclasses import dataclass
 from pathlib import Path
 import os
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# 환경변수 파일은 config/.env 하나. 루트 .env는 이전 위치 호환용으로만 읽는다.
+ENV_FILES = (PROJECT_ROOT / "config" / ".env", PROJECT_ROOT / ".env")
+
+
+def load_project_env() -> list[Path]:
+    """config/.env(우선) → 루트 .env(호환) 순서로 읽는다. 이미 있는 OS 환경변수는 덮어쓰지 않는다."""
+    from dotenv import load_dotenv
+
+    loaded = []
+    for path in ENV_FILES:
+        if path.is_file():
+            load_dotenv(path, override=False)
+            loaded.append(path)
+    return loaded
+
 
 @dataclass(frozen=True)
 class AppConfig:
@@ -18,7 +34,7 @@ class AppConfig:
     enable_agent_trace: bool = False
     enable_reasoning_trace: bool = True
     show_reasoning: bool = True
-    use_chroma: bool = True
+    use_chroma: bool = False  # Chroma 경로는 제거됨. 1단계에서 관련 필드 정리
     chroma_top_n: int = 10
     chroma_score_weight: float = 5.0
     chroma_host: str = "localhost"
@@ -35,7 +51,7 @@ def load_config() -> AppConfig:
     base_dir = Path(__file__).resolve().parent
     project_root = base_dir.parent
     data_dir = Path(os.getenv("DATA_DIR", project_root / "data"))
-    de_root = Path(os.getenv("DE_ROOT", project_root / "database"))
+    de_root = Path(os.getenv("DE_ROOT", project_root / "de"))
 
     return AppConfig(
         base_dir=base_dir,
@@ -47,7 +63,7 @@ def load_config() -> AppConfig:
         enable_reasoning_trace=os.getenv("ENABLE_REASONING_TRACE", "true").lower()
         in {"1", "true", "yes"},
         show_reasoning=os.getenv("SHOW_REASONING", "true").lower() in {"1", "true", "yes"},
-        use_chroma=os.getenv("USE_CHROMA", "true").lower() in {"1", "true", "yes"},
+        use_chroma=os.getenv("USE_CHROMA", "false").lower() in {"1", "true", "yes"},
         chroma_top_n=int(os.getenv("CHROMA_TOP_N", "10")),
         chroma_score_weight=float(os.getenv("CHROMA_SCORE_WEIGHT", "5.0")),
         chroma_host=os.getenv("CHROMA_HOST", "localhost"),

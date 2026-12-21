@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.medicines import router
-from services.medicines import (
+from backend.api.medicines import router
+from backend.services.medicines import (
     MedicineDatabaseUnavailable, MedicineRepository, database_settings, medicine_repository,
 )
 
@@ -76,7 +76,7 @@ class ApiTests(unittest.TestCase):
         @contextmanager
         def fake_repository():
             yield self.repository
-        self.patcher = patch('api.medicines.medicine_repository', fake_repository)
+        self.patcher = patch('backend.api.medicines.medicine_repository', fake_repository)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
 
@@ -98,7 +98,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(self.client.get(url).status_code, 422)
 
     def test_validation_does_not_open_database(self):
-        with patch('api.medicines.medicine_repository') as factory:
+        with patch('backend.api.medicines.medicine_repository') as factory:
             self.assertEqual(self.client.get('/api/medicines/not-an-id').status_code, 422)
             self.assertEqual(self.client.get('/api/medicines?limit=0').status_code, 422)
             factory.assert_not_called()
@@ -111,7 +111,7 @@ class ApiTests(unittest.TestCase):
 
 
 class ConnectionTests(unittest.TestCase):
-    @patch('services.medicines.dotenv_values', return_value={})
+    @patch('backend.services.medicines.dotenv_values', return_value={})
     @patch.dict('os.environ', {}, clear=True)
     def test_missing_settings_fail_explicitly(self, _values):
         with self.assertRaises(MedicineDatabaseUnavailable):
@@ -119,14 +119,14 @@ class ConnectionTests(unittest.TestCase):
 
     @patch.dict('os.environ', {'PG_HOST': 'process-host', 'PG_PORT': '5433',
                               'PG_USER': 'reader', 'PG_PASSWORD': 'secret'}, clear=True)
-    @patch('services.medicines.dotenv_values', side_effect=[{'PG_HOST': 'root'}, {'PG_HOST': 'config'}])
+    @patch('backend.services.medicines.dotenv_values', side_effect=[{'PG_HOST': 'root'}, {'PG_HOST': 'config'}])
     def test_environment_precedence_and_readonly(self, _values):
         settings = database_settings()
         self.assertEqual(settings['host'], 'process-host')
         self.assertIn('default_transaction_read_only=on', settings['options'])
         self.assertIn('statement_timeout', settings['options'])
 
-    @patch('services.medicines.database_settings', return_value={})
+    @patch('backend.services.medicines.database_settings', return_value={})
     @patch('psycopg2.connect')
     def test_connection_closed_on_success_and_http_error(self, connect, _settings):
         from fastapi import HTTPException
@@ -140,7 +140,7 @@ class ConnectionTests(unittest.TestCase):
                 raise HTTPException(404)
         connection.close.assert_called_once()
 
-    @patch('services.medicines.database_settings', return_value={})
+    @patch('backend.services.medicines.database_settings', return_value={})
     @patch('psycopg2.connect')
     def test_query_failure_closes_connection(self, connect, _settings):
         import psycopg2

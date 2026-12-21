@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from api.pharmacies import router
+from backend.api.pharmacies import router
 
 app = FastAPI()
 app.include_router(router)
@@ -22,7 +22,7 @@ class PharmacyTests(unittest.TestCase):
             self.assertEqual(client.get('/api/pharmacies', params=params).status_code, 422)
         self.assertEqual(client.get('/api/locations', params={"query": "  "}).status_code, 422)
 
-    @patch('api.pharmacies.kakao_search', new_callable=AsyncMock)
+    @patch('backend.api.pharmacies.kakao_search', new_callable=AsyncMock)
     def test_mapping_and_pagination(self, search):
         search.return_value = {"documents": [DOC], "meta": {"is_end": False}}
         response = client.get('/api/pharmacies?lat=37.5&lng=127.1&page=2')
@@ -36,14 +36,14 @@ class PharmacyTests(unittest.TestCase):
         self.assertEqual((params['x'], params['y'], params['category_group_code'], params['sort']),
                          (127.1, 37.5, 'PM9', 'distance'))
 
-    @patch('api.pharmacies.kakao_search', new_callable=AsyncMock)
+    @patch('backend.api.pharmacies.kakao_search', new_callable=AsyncMock)
     def test_locations_include_addresses(self, search):
         search.side_effect = [{"documents": [DOC]}, {"documents": [{"x": "127", "y": "37", "address_name": "서울"}]}]
         response = client.get('/api/locations?query=서울')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()['items']), 2)
 
-    @patch('api.pharmacies.kakao_search', new_callable=AsyncMock)
+    @patch('backend.api.pharmacies.kakao_search', new_callable=AsyncMock)
     def test_empty_and_bad_upstream_data(self, search):
         search.return_value = {"documents": [], "meta": {"is_end": True}}
         self.assertEqual(client.get('/api/pharmacies?lat=37&lng=127').json()['has_next'], False)
@@ -55,7 +55,7 @@ class PharmacyTests(unittest.TestCase):
         self.assertEqual(client.get('/api/pharmacies?lat=37&lng=127').status_code, 503)
 
     @patch.dict(os.environ, {"KAKAO_REST_API_KEY": "test-only"})
-    @patch('api.pharmacies.httpx.AsyncClient.get', new_callable=AsyncMock)
+    @patch('backend.api.pharmacies.httpx.AsyncClient.get', new_callable=AsyncMock)
     def test_upstream_errors(self, get):
         get.side_effect = httpx.ReadTimeout('timeout')
         self.assertEqual(client.get('/api/pharmacies?lat=37&lng=127').status_code, 504)

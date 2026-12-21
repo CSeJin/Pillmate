@@ -2,8 +2,8 @@ version: '3.8'
 
 # ============================================================
 # drug-rag-de : Airflow + 로컬 Neo4j (+ 로컬 PostgreSQL)
-# 최초 1회: docker compose --env-file ../config/.env build
-# 실행:     docker compose --env-file ../config/.env up -d
+# 최초 1회: docker compose --env-file ../../config/.env build
+# 실행:     docker compose --env-file ../../config/.env up -d
 # Airflow UI: http://localhost:8080 (admin / admin)
 # DAG:
 #   drug_rag_pipeline : 수집 → ETL → 품질 검사 → 로컬 그래프 검증 (수동 실행)
@@ -15,9 +15,9 @@ x-airflow-common: &airflow-common
     context: ..
     dockerfile: docker/Dockerfile.airflow
   image: drug-rag-airflow:2.9.1
-  # AWS 키, PUBLIC_API_KEY, NEO4J_* 등 config/.env 전체를 컨테이너 환경변수로 전달
+  # AWS 키, PUBLIC_API_KEY, NEO4J_* 등 저장소 루트 config/.env 전체를 컨테이너 환경변수로 전달
   env_file:
-    - ../config/.env
+    - ../../config/.env
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
@@ -36,7 +36,7 @@ x-airflow-common: &airflow-common
   volumes:
     - ../dags:/opt/airflow/dags
     - ../scripts:/opt/airflow/scripts
-    - ../config:/opt/airflow/secrets:ro
+    - ../../config:/opt/airflow/secrets:ro
     - airflow-logs:/opt/airflow/logs
   depends_on:
     postgres:

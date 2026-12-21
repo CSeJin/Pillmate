@@ -36,7 +36,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from loguru import logger
 
-load_dotenv(Path(__file__).resolve().parent.parent / "config" / ".env", override=True)
+load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env", override=True)
 from utils_s3 import list_keys, download_json
 
 from neo4j import GraphDatabase

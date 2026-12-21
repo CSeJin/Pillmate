@@ -18,7 +18,7 @@ from datetime import datetime
 from loguru import logger
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).parent.parent.parent / "config" / ".env")
+load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env")
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils_s3 import list_keys, dated_keys, download_json, upload_json, silver_key
 

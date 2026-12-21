@@ -7,12 +7,10 @@ import os
 import re
 from typing import List, Optional
 
-from dotenv import load_dotenv
+from agents.config import load_project_env
 from agents.prompts import CONVERSATION_SYSTEM_PROMPT
 
-_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-load_dotenv(os.path.join(_PROJECT_ROOT, ".env"))
-load_dotenv(os.path.join(_PROJECT_ROOT, "database", ".env"))
+load_project_env()
 
 
 def get_api_key() -> str:

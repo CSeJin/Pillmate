@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from api.interaction_graph import router
+from backend.api.interaction_graph import router
 from agents.integrations.graph_client import LiveGraphClient, MockGraphClient
 from agents.interaction_graph import build_interaction_graph
 
@@ -33,7 +33,7 @@ class GraphAvailabilityTests(unittest.TestCase):
             return False
         app = FastAPI()
         app.include_router(router)
-        with patch.object(graph, '_ensure', side_effect=fail), patch('api.interaction_graph.create_graph_client', return_value=graph):
+        with patch.object(graph, '_ensure', side_effect=fail), patch('backend.api.interaction_graph.create_graph_client', return_value=graph):
             response = TestClient(app).post('/api/drug-interaction-graph', json={'drug_ids':['200402374']})
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()['detail']['mapping'][0]['mapping_status'], 'UNAVAILABLE')

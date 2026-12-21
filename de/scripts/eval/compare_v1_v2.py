@@ -30,7 +30,7 @@ from pathlib import Path
 DE_DIR = Path(__file__).resolve().parent.parent.parent
 try:
     from dotenv import load_dotenv
-    load_dotenv(DE_DIR / "config" / ".env", override=True)
+    load_dotenv(DE_DIR.parent / "config" / ".env", override=True)
 except ImportError:
     pass
 

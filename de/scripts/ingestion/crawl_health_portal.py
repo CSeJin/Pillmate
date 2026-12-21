@@ -40,7 +40,7 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from webdriver_manager.chrome import ChromeDriverManager
 
-load_dotenv(Path(__file__).resolve().parent.parent.parent / "config" / ".env")
+load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils_s3 import bronze_key, upload_json, key_exists  # noqa: E402
 

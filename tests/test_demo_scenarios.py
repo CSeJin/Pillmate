@@ -93,7 +93,7 @@ if __name__ == "__main__":
 
 class NavigationActionTests(unittest.TestCase):
     def test_interaction_navigation_uses_answer_and_citations(self):
-        from services.chat_actions import chat_action
+        from backend.services.chat_actions import chat_action
         cited = [{"item_seq": "123456789", "name": "출처 약품"}]
         sources = {"drug_check": {"interaction_only": True, "cited_products": cited}}
         action = chat_action("네", {}, sources)
@@ -104,7 +104,7 @@ class NavigationActionTests(unittest.TestCase):
         self.assertFalse(chat_action("상호작용 조회", {}, sources)["auto_navigate"])
 
     def test_pharmacy_action_auto_searches_current_location(self):
-        from services.chat_actions import chat_action
+        from backend.services.chat_actions import chat_action
         a = chat_action("주변 약국 찾아줘", {"turns": []})
         self.assertEqual((a["kind"], a["search_mode"], a["auto_search"], a["auto_navigate"]),
                          ("pharmacies", "current_location", True, True))
@@ -121,7 +121,7 @@ class NavigationActionTests(unittest.TestCase):
         bundle, reply, _, src, trace = send_message(bundle, "와파린과 이부프로펜 병용금기 그래프 보여줘")
         self.assertIn("그래프 페이지로 이동", reply)
         self.assertEqual(src["navigation"]["drug_names"], ["와파린", "이부프로펜"])
-        from services.chat_actions import chat_action
+        from backend.services.chat_actions import chat_action
         action = chat_action("", {}, src)
         self.assertTrue(action["auto_navigate"])
         self.assertNotIn("drug_names", action)
