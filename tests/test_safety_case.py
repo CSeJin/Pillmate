@@ -4,8 +4,9 @@ import unittest
 from tests.regression.safety_case import verdict_from
 
 
-def _sources(*findings, target="메토트렉세이트", current=("이부프로펜",)):
-    return {"drug_check": {"target": target, "current": list(current), "risk_level": "x", "findings": list(findings)}}
+def _sources(*findings, target="메토트렉세이트", current=("이부프로펜",), interaction_only=False):
+    return {"drug_check": {"target": target, "current": list(current), "risk_level": "x", "findings": list(findings),
+                           "interaction_only": interaction_only}}
 
 
 BAN = {"pair": ["이부프로펜", "메토트렉세이트"], "level": "ban", "severity": "high", "type": "contraindication"}
@@ -37,6 +38,11 @@ class VerdictTests(unittest.TestCase):
         v = verdict_from(_sources(CATALOG_BAN), "")
         self.assertEqual(v.kind, "BAN")
         self.assertFalse(v.from_graph)
+
+    def test_layout_from_interaction_only(self):
+        self.assertEqual(verdict_from(_sources(BAN), "").layout, "drug_check")
+        self.assertEqual(verdict_from(_sources(BAN, interaction_only=True), "").layout, "interaction_table")
+        self.assertIsNone(verdict_from({}, "").layout)
 
     def test_has_pair_needs_both_names(self):
         v = verdict_from(_sources(CAUTION_MID), "")
