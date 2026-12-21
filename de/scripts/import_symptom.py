@@ -12,7 +12,7 @@ load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env")
 
 PG_HOST = os.getenv("PG_HOST", "localhost")
 PG_PORT = os.getenv("PG_PORT", "5432")
-PG_DB   = os.getenv("PG_DB", "drug_rag")
+PG_DB   = os.getenv("VECTOR_DB", "drug_rag")   # 다른 코드와 같은 이름 (PG_DB는 더 쓰지 않음)
 PG_USER = os.getenv("PG_USER", "airflow")
 PG_PASS = os.getenv("PG_PASSWORD", "airflow")
 
