@@ -33,6 +33,27 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+@pytest.fixture(autouse=True)
+def _known_failures(request):
+    """테스트 모듈의 KNOWN_FAILURES 표로 '알려진 실패'를 (케이스, 모드)별로 표시한다.
+
+    키: (매개변수 값 또는 테스트 함수 이름, 모드). 모드 자리에 "*"면 두 모드 모두.
+    strict라서 고쳐지면 XPASS로 실패한다 → 그때 표에서 지운다.
+    """
+    table = getattr(request.module, "KNOWN_FAILURES", None)
+    if not table:
+        return
+    callspec = getattr(request.node, "callspec", None)
+    params = callspec.params if callspec else {}
+    mode = params.get("mode")
+    keys = [str(v) for k, v in params.items() if k != "mode"] + [request.node.originalname]
+    for key in keys:
+        reason = table.get((key, mode)) or table.get((key, "*"))
+        if reason:
+            request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
+            return
+
+
 @pytest.fixture(scope="session")
 def project_env():
     from agents.config import load_project_env
