@@ -1,0 +1,65 @@
+"""실서버 회귀 테스트 실행 조건과 공용 fixture.
+
+`live` 표시가 붙은 테스트는 로컬 재현 환경(Neo4j·pgvector)에 붙어 실제 상담 엔진을 돌린다.
+CI에는 그래프 데이터가 없으므로 RUN_REGRESSION=1 일 때만 실행한다.
+
+    make up-db
+    RUN_REGRESSION=1 PILLMATE_ENV=local python -m pytest -q tests/regression -m live -rxX
+
+판정 모드는 두 가지로 돌린다.
+- rules: LLM 끔. 결과가 매번 같다 (항상 실행)
+- llm  : LLM 켬. OPENAI_API_KEY가 있을 때만 실행 (실서버와 같은 조건)
+"""
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from tests.regression.safety_case import Verdict, verdict_from
+
+MODES = {
+    "rules": {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false"},
+    "llm": {"USE_LLM": "true", "USE_LLM_ORCHESTRATOR": "true"},
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    if os.getenv("RUN_REGRESSION") == "1":
+        return
+    skip = pytest.mark.skip(reason="실서버 회귀 테스트: 로컬 재현 환경에서 RUN_REGRESSION=1 로 실행")
+    for item in items:
+        if "live" in item.keywords:
+            item.add_marker(skip)
+
+
+@pytest.fixture(scope="session")
+def project_env():
+    from agents.config import load_project_env
+
+    load_project_env()
+
+
+@pytest.fixture(params=list(MODES))
+def mode(request, monkeypatch, project_env):
+    if request.param == "llm" and not os.getenv("OPENAI_API_KEY"):
+        pytest.skip("OPENAI_API_KEY 없음 → LLM 모드 생략")
+    for key, value in MODES[request.param].items():
+        monkeypatch.setenv(key, value)
+    return request.param
+
+
+@pytest.fixture
+def ask(mode):
+    """질문마다 새 대화를 열어 묻는다 (앞 대화의 알레르기·복용약 인식이 섞이지 않게)."""
+    from agents.chat_service import create_chat, send_message
+    from agents.config import load_config
+
+    def _ask(*messages: str) -> Verdict:
+        bundle, _ = create_chat(load_config())
+        reply, sources = "", None
+        for text in messages:
+            bundle, reply, _, sources, _ = send_message(bundle, text)
+        return verdict_from(sources, reply)
+
+    return _ask

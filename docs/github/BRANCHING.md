@@ -9,6 +9,7 @@
 | `main` | 기준 브랜치. 직접 push 금지, PR로만 합침 | |
 | `feature/<이슈번호>-<요약>` | 새 기능 | `feature/12-graph-only-safety` |
 | `fix/<이슈번호>-<요약>` | 버그 수정, 회귀 테스트 통과시키기 | `fix/4-ibuprofen-mtx-ban` |
+| `test/<이슈번호>-<요약>` | 테스트만 추가 (회귀 테스트로 문제 고정 등) | `test/6-regression-ban` |
 | `chore/<요약>` | 구조·설정·문서·CI | `chore/ci` |
 | `data/<요약>` | DE 데이터 재수집·그래프 재적재처럼 데이터가 바뀌는 작업 | `data/2027-01-silver` |
 
