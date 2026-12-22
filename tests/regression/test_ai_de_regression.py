@@ -120,7 +120,8 @@ class StubDrugTests(unittest.TestCase):
         ]
         ctx = DeIntegrationContext(
             vector=MockVectorClient(rows=stub_rows),
-            graph=MockGraphClient(fixed_verdict={"999999999": "OK"}),
+            # 성분 정보가 없는 약(Neo4j UNKNOWN)만 stub으로 남는다 (#24: 성분이 있으면 DE 데이터로 보강)
+            graph=MockGraphClient(fixed_verdict={"999999999": "OK"}, status_map={"999999999": "UNKNOWN"}),
             fallback_legacy=True,
             prefer_de=True,
         )

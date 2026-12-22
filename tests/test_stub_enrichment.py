@@ -1,0 +1,70 @@
+"""drugs.json에 없는 검색 후보를 DE 데이터로 채운다 (#24-1). 평가 sym-04~07: 후보가 전부 stub으로 제외되던 문제."""
+import unittest
+from dataclasses import replace
+
+from agents.config import load_config
+from agents.integrations.context import DeIntegrationContext
+from agents.integrations.graph_client import MockGraphClient
+from agents.integrations.mapping import drug_from_de_row, enrich_from_de
+from agents.integrations.vector_client import MockVectorClient
+from agents.models import UserInput
+from agents.recommendation_agent import decide_recommendations
+from agents.reranker import rerank_results
+from agents.retriever import retrieve_candidates
+
+ROW = {"item_seq": "900000001", "name": "설멈츄정", "score": 0.9, "doc_type": "drug_efficacy", "text": "설사"}
+INFO = {"name": "설멈츄정", "item_seq": "900000001",
+        "sections": {"efficacy": "설사", "usage": "1회 1정", "caution": "2세 미만 금지"}}
+
+
+def vector():
+    v = MockVectorClient(rows=[ROW])
+    v.infos = {"900000001": INFO}
+    return v
+
+
+class EnrichTests(unittest.TestCase):
+    def test_stub_enriched_with_graph_and_pg(self):
+        stub, kind = drug_from_de_row(ROW, [])
+        self.assertEqual(kind, "stub")
+        drug, kind = enrich_from_de(stub, ROW, vector=vector(), graph=MockGraphClient())
+        self.assertEqual(kind, "de")
+        self.assertEqual(drug.ingredient, ["mock-ing"])
+        self.assertEqual((drug.indications, drug.dosage), ("설사", "1회 1정"))
+        self.assertIn("2세 미만", drug.warnings)
+
+    def test_no_ingredients_stays_stub(self):
+        stub, _ = drug_from_de_row(ROW, [])
+        for st in ("NOT_FOUND", "UNKNOWN"):
+            with self.subTest(status=st):
+                graph = MockGraphClient(status_map={"900000001": st})
+                self.assertEqual(enrich_from_de(stub, ROW, vector=vector(), graph=graph)[1], "stub")
+
+    def test_graph_down_stays_stub(self):
+        class Down(MockGraphClient):
+            def check_status(self, item_seq):
+                return {"item_seq": item_seq, "status": "UNAVAILABLE", "drug": None, "ingredients": []}
+
+        stub, _ = drug_from_de_row(ROW, [])
+        self.assertEqual(enrich_from_de(stub, ROW, vector=vector(), graph=Down())[1], "stub")
+
+    def test_pg_info_missing_uses_search_snippet(self):
+        stub, _ = drug_from_de_row(ROW, [])
+        drug, kind = enrich_from_de(stub, ROW, vector=MockVectorClient(rows=[ROW]), graph=MockGraphClient())
+        self.assertEqual((kind, drug.indications), ("de", "설사"))
+
+
+class PipelineTests(unittest.TestCase):
+    def test_enriched_candidate_is_recommendable(self):
+        cfg = replace(load_config(), use_de_vector=True, use_de_graph=True, use_chroma=False, de_mock=True)
+        ctx = DeIntegrationContext(vector=vector(), graph=MockGraphClient(), fallback_legacy=False, prefer_de=True)
+        ui = UserInput(symptoms=["성인의 설사"], current_drug_names=["없음"], allergies=["없음"])
+        retrieved, _, _ = retrieve_candidates(ui, [], top_k=3, config=cfg, de_ctx=ctx, user_text="설사", use_chroma=False)
+        self.assertEqual([r.catalog_match for r in retrieved], ["de"])
+        reranked = rerank_results(ui, retrieved, [], graph_client=ctx.graph, de_fallback_legacy=False)
+        self.assertFalse(reranked[0].needs_extra_verification, reranked[0].rerank_reasons)
+        self.assertEqual([x.retrieval.drug.name_ko for x in decide_recommendations(reranked).recommended], ["설멈츄정"])
+
+
+if __name__ == "__main__":
+    unittest.main()

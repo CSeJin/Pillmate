@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from agents.config import AppConfig
     from agents.integrations.context import DeIntegrationContext
 
-from agents.integrations.mapping import build_symptom_queries, drug_from_de_row
+from agents.integrations.mapping import build_symptom_queries, drug_from_de_row, enrich_from_de
 from agents.integrations.types import DataBackend, VectorSearchOutcome
 
 
@@ -237,6 +237,8 @@ def _retrieve_from_postgresql(
     results: List[RetrievalResult] = []
     for row in outcome.rows:
         drug, match_kind = drug_from_de_row(row, drugs)
+        if match_kind == "stub":   # drugs.json에 없으면 Neo4j 성분·PostgreSQL 제품 문서로 채운다 (#24)
+            drug, match_kind = enrich_from_de(drug, row, vector=de_ctx.vector, graph=de_ctx.graph)
         de_score = float(row.get("score") or 0.0)
         rule = score_drug(user_input, drug)
         total = de_score * de_vector_weight + rule.score * 0.25
@@ -245,7 +247,9 @@ def _retrieve_from_postgresql(
             f"retrieval_source={outcome.backend.value}",
         ]
         if match_kind == "stub":
-            reasons.append("catalog 미매칭 stub — legacy 상세 정보 없음")
+            reasons.append("catalog 미매칭 stub — 성분 정보 없음(Neo4j)")
+        elif match_kind == "de":
+            reasons.append("DE 데이터로 보강 (성분: Neo4j, 문서: PostgreSQL)")
         results.append(
             RetrievalResult(
                 drug=drug,
