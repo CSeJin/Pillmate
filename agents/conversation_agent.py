@@ -28,7 +28,7 @@ from agents.conversation_formatter import (
 from agents.trace_sink import NullTraceSink, TraceSink
 from agents.off_topic import has_off_topic_keyword, is_medical_related
 from agents.slot_extractor import SlotExtractionResult
-from agents.llm_client import extract_symptoms_llm, is_llm_enabled, polish_response_llm
+from agents.llm_client import begin_turn, extract_symptoms_llm, is_llm_enabled, polish_response_llm, turn_summary
 from agents.llm_orchestrator import (
     TurnPlan,
     generate_rag_reply_llm,
@@ -508,7 +508,23 @@ class ConversationalAgent:
         session: ConversationSession,
         user_message: str,
     ) -> ConversationResponse:
-        """사용자 메시지 1턴을 처리합니다."""
+        """사용자 메시지 1턴을 처리합니다. 이번 턴의 LLM 사용·실패를 reasoning trace["llm"]에 붙입니다."""
+        begin_turn()
+        response = self._process_message_turn(session, user_message)
+        summary = turn_summary()
+        if isinstance(response.reasoning_trace, dict):
+            response.reasoning_trace["llm"] = summary
+        elif summary["calls"] and self.config.enable_reasoning_trace:
+            # LLM이 대화를 이끈 턴은 단계 기록이 없지만, LLM 사용·실패는 남긴다 (기존 형식과 맞춰 steps는 빈 목록)
+            response.reasoning_trace = {"steps": [], "llm": summary}
+        return response
+
+    def _process_message_turn(
+        self,
+        session: ConversationSession,
+        user_message: str,
+    ) -> ConversationResponse:
+        """사용자 메시지 1턴 처리 본체."""
         text = (user_message or "").strip()
         session.turn_count += 1
         session.turns.append(ConversationTurn(role="user", content=text))

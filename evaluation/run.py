@@ -180,6 +180,7 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     timings.reset()
     messages = list(case["messages"])
     reply, sources, trace, turns, wall = "", None, None, 0, 0.0
+    llm_failures: dict[str, int] = defaultdict(int)
     follow_ups = 0
     while messages:
         text = messages.pop(0)
@@ -187,13 +188,16 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
         bundle, reply, _, sources, trace = send_message(bundle, text)
         wall += (time.perf_counter() - t0) * 1000
         turns += 1
+        for failure in ((trace or {}).get("llm") or {}).get("failures") or []:   # #18: 엔진이 남긴 LLM 실패
+            llm_failures[failure.get("kind", "other")] += 1
         auto = case["category"] in ("symptom", "safety")
         if not messages and auto and not is_terminal(sources, trace) and follow_ups < MAX_FOLLOW_UPS:
             messages.append(FOLLOW_UP)
             follow_ups += 1
 
     return score_case(case, mode=mode, reply=reply, data_sources=sources, trace=trace, turns=turns,
-                      total_ms=wall, component_ms=dict(timings.ms), component_calls=dict(timings.calls),
+                      total_ms=wall, component_ms=dict(timings.ms),
+                      component_calls={**timings.calls, **{f"llm_failed:{k}": v for k, v in llm_failures.items()}},
                       catalog=catalog)
 
 
@@ -253,6 +257,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                           + ("" if r.passed else f"  ← {'; '.join(r.reasons)}"))
                 llm_calls = sum(r.component_calls.get("llm", 0) for r in results[before:])
                 runs[mode]["llm_calls"] = llm_calls
+                failed: dict[str, int] = defaultdict(int)
+                for r in results[before:]:
+                    for key, n in r.component_calls.items():
+                        if key.startswith("llm_failed:"):
+                            failed[key.split(":", 1)[1]] += n
+                runs[mode]["llm_failures"] = dict(failed)
+                if failed:
+                    print(f"  ⚠️ LLM 실패 {sum(failed.values())}회 {dict(failed)} → 해당 턴은 규칙 기반으로 처리됨")
                 if mode == "llm" and llm_calls == 0:
                     print("  ⚠️ llm 모드인데 LLM 호출이 0번 → 이 모드 결과는 LLM 미사용")
     finally:
