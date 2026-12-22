@@ -1,0 +1,34 @@
+"""약 이름 사전 (#22). de/scripts/pipeline/export_drug_lexicon.py가 Neo4j에서 만든 data/drug_lexicon.json을 읽는다.
+
+라우터(service_router)와 정보 추출기(slot_extractor)가 이 사전 하나를 쓰게 하는 것이 목표다 (연결은 #23).
+"""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Dict, List, Optional
+
+DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "drug_lexicon.json"
+
+
+@lru_cache(maxsize=4)
+def load_lexicon(path: Optional[str] = None) -> Dict[str, Dict[str, List[str]]]:
+    """{"ingredients": {별칭: [성분명]}, "products": {별칭: [성분명]}}. 파일이 없으면 빈 사전."""
+    p = Path(path) if path else DEFAULT_PATH
+    if not p.exists():
+        return {"ingredients": {}, "products": {}}
+    data = json.loads(p.read_text(encoding="utf-8"))
+    return {"ingredients": data.get("ingredients", {}), "products": data.get("products", {})}
+
+
+def lexicon_names(path: Optional[str] = None) -> List[str]:
+    """긴 이름 우선 정렬 (겹치면 긴 이름이 이김)."""
+    lex = load_lexicon(path)
+    return sorted({*lex["ingredients"], *lex["products"]}, key=len, reverse=True)
+
+
+def ingredients_of_name(name: str, path: Optional[str] = None) -> List[str]:
+    """별칭 → 그래프 성분명. 성분 별칭을 제품 별칭보다 먼저 본다."""
+    lex = load_lexicon(path)
+    return lex["ingredients"].get(name) or lex["products"].get(name) or []

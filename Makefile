@@ -29,8 +29,9 @@ logs:  ## 백엔드 로그
 restore:  ## S3 최신 벡터 덤프 → 로컬 pgvector (ARGS="--force" 등)
 	$(TOOLS) python pipeline/restore_vector_local.py $(ARGS)
 
-graph:  ## S3 최신 silver → 로컬 Neo4j 재적재
+graph:  ## S3 최신 silver → 로컬 Neo4j 재적재 & 약 이름 사전 갱신
 	$(TOOLS) python load_graph.py --reset --local
+	$(TOOLS) python pipeline/export_drug_lexicon.py
 
 app-db:  ## 로컬 회원 DB 생성·migration
 	$(TOOLS) bash /work/docker/local/app-db.sh
