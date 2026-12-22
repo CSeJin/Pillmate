@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from agents.drug_lexicon import lexicon_names
+
 
 class ServiceIntent(str, Enum):
     EMERGENCY = "emergency"
@@ -124,11 +126,13 @@ _lexicon_cache: Optional[List[str]] = None
 
 
 def build_drug_lexicon(drugs: Iterable) -> List[str]:
-    """카탈로그 제품명 괄호 안 성분명 + 대표 성분명으로 사전 구성 (긴 이름 우선)."""
+    """약 이름 사전 (긴 이름 우선): Neo4j에서 export한 data/drug_lexicon.json (#22)
+    + 카탈로그 제품명 괄호 안 성분명 + 대표 성분명."""
     global _lexicon_cache
     if _lexicon_cache is not None:
         return _lexicon_cache
     names = set(n for n in COMMON_RX_DRUGS if re.fullmatch(r"[가-힣A-Za-z0-9]+", n))
+    names.update(lexicon_names())
     for d in drugs or []:
         for inner in re.findall(r"\(([^()]+)\)", getattr(d, "name_ko", "") or ""):
             inner = inner.strip()
@@ -144,6 +148,8 @@ def find_drug_mentions(text: str, lexicon: List[str]) -> List[Tuple[str, int]]:
     found: List[Tuple[str, int]] = []
     taken: List[Tuple[int, int]] = []
     for name in lexicon:
+        if name not in text:          # 사전이 5만 개라 정규식 전에 부분 문자열로 거른다
+            continue
         for m in re.finditer(re.escape(name), text):
             s, e = m.span()
             if any(s < te and e > ts for ts, te in taken):
@@ -172,8 +178,11 @@ def says_no_conditions(text: str) -> bool:
     return bool(re.search(r"기저\s*질환[^.?!]{0,10}없|(약이나|약과)\s*기저\s*질환[^.?!]{0,6}없", text))
 
 
-_CURRENT_CUE = r"(복용\s*(하고|중|하는|해\s*오|합니다|해요)|먹고\s*있|먹는\s*중|먹고\s*있는|먹는데|먹고\s*있는데|처방\s*받아\s*먹|처방받은|먹어요|먹습니다|드시고|드시는)"
-_TARGET_CUE = r"(먹어도|복용해도|같이\s*먹|함께\s*먹|먹으면|복용하면|될까|괜찮|드셔도|써도)"
+_CURRENT_CUE = r"(복용\s*(하고|중|하는|해\s*오|합니다|해요)|먹고\s*있|먹는\s*중|먹고\s*있는|먹는데|먹고\s*있는데|처방\s*받아\s*먹|처방받은|먹어요|먹습니다|드시고|드시는|쓰고\s*있|쓰는데|바르고\s*있|맞고\s*있)"
+_TARGET_CUE = (
+    r"(먹어도|복용해도|같이\s*먹|함께\s*먹|먹으면|복용하면|될까|괜찮|드셔도|써도|사용해도|발라도|마셔도|"
+    r"먹어도\s*돼|돼\s*\?|되나|되나요|돼요\?|가능해|가능한가|상관\s*없|문제\s*없)"
+)
 
 
 def split_current_and_target(text: str, lexicon: List[str]) -> Tuple[List[str], List[str]]:
@@ -217,7 +226,10 @@ def wants_current_location(text: str) -> bool:
 _PHARMACY_RE = re.compile(r"약국")
 _PHARMACY_ACTION_RE = re.compile(r"(찾|검색|알려|어디|근처|주변|가까운|근방|위치|조회|추천)")
 _SCHEDULE_RE = re.compile(r"(스케줄|스케쥴|시간표|복용\s*시간|복약\s*시간|먹는\s*시간|복용\s*일정|알람|언제\s*먹)")
-_INTERACTION_RE = re.compile(r"(상호\s*작용|병용\s*금기|같이\s*먹어도|함께\s*먹어도|같이\s*복용|함께\s*복용)")
+_INTERACTION_RE = re.compile(
+    r"(상호\s*작용|병용\s*금기|병용|"
+    r"(같이|함께|동시에|겹쳐|섞어).{0,6}(먹|복용|써|쓰|사용|드셔|드시|마셔|발라|맞))"
+)
 _DRUG_CHECK_RE = re.compile(_TARGET_CUE)
 
 
@@ -227,6 +239,7 @@ class RouteDecision:
     reason: str
     emergency: EmergencySignal
     drug_mentions: List[str] = field(default_factory=list)
+    current_mentions: List[str] = field(default_factory=list)   # 복용 중이라고 말한 약 (상태 저장용)
 
     def to_dict(self) -> Dict[str, object]:
         return {
@@ -234,6 +247,7 @@ class RouteDecision:
             "reason": self.reason,
             "emergency": self.emergency.to_dict(),
             "drug_mentions": self.drug_mentions,
+            "current_mentions": self.current_mentions,
         }
 
 
@@ -268,6 +282,10 @@ def route_message(
         if target:
             return RouteDecision(ServiceIntent.DRUG_CHECK, f"특정 약물({', '.join(target)}) 복용 가능 여부 질문", emergency, mentions)
 
+    # 약 이름 2개 이상이면 표현과 무관하게 조합 판정 ("이부프로펜 메토트렉세이트", #8·평가 phr-01·03)
+    if len(set(mentions)) >= 2 and active_service != ServiceIntent.SCHEDULE.value:
+        return RouteDecision(ServiceIntent.INTERACTION, "약물명 2개 이상 → 조합 판정", emergency, mentions)
+
     # 직전 기능의 추가 정보 답변이면 해당 기능 유지
     if active_service == ServiceIntent.SCHEDULE.value and (
         mentions or re.search(r"(\d{1,2}\s*시|\d{1,2}:\d{2}|식전|식후|하루|1일|회|번|아침|점심|저녁|취침)", text)
@@ -275,5 +293,12 @@ def route_message(
         return RouteDecision(ServiceIntent.SCHEDULE, "복용 스케줄 추가 정보 답변", emergency, mentions)
     if active_service == ServiceIntent.PHARMACY.value and not mentions and len(text) <= 60:
         return RouteDecision(ServiceIntent.PHARMACY, "약국 검색 위치 추가 정보 답변", emergency, mentions)
+
+    # "와파린 먹고 있어"처럼 복용약만 말한 턴: 기능 분기는 없지만 복용약은 대화 상태에 남긴다 (#7)
+    if mentions:
+        current, _ = split_current_and_target(text, lexicon)
+        if current:
+            return RouteDecision(ServiceIntent.NONE, f"복용약 진술({', '.join(current)}) → 상태 저장 후 상담 흐름",
+                                 emergency, mentions, current_mentions=current)
 
     return RouteDecision(ServiceIntent.NONE, "기능 키워드 없음 → 증상 기반 상담 흐름", emergency, mentions)

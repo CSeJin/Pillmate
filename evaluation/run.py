@@ -142,7 +142,7 @@ def turn_record(user: str, reply: str, trace: Optional[dict], sources: Optional[
         "drug_check": bool((sources or {}).get("drug_check")),
         "llm_calls": llm.get("calls", 0),
         "llm_failures": [f.get("kind") for f in llm.get("failures") or []],
-        "guarded": len(llm.get("guarded") or []),
+        "guarded": [x for g in llm.get("guarded") or [] for x in g.get("sentences", [])],   # 걸러낸 문장 (오탐 확인용)
     }
 
 
@@ -161,7 +161,9 @@ def print_turn_log(log: list[dict]) -> None:
                 print(f"           ✗ {r.get('drug_name')} blocked={r.get('blocked')} "
                       f"verify={r.get('needs_extra_verification')} risk={r.get('risk_level')} {r.get('reason_hints') or ''}")
         print(f"       LLM 호출 {t['llm_calls']}회" + (f", 실패 {t['llm_failures']}" if t["llm_failures"] else "")
-              + (f", 단정 차단 {t['guarded']}" if t["guarded"] else ""))
+              + (f", 단정 차단 {len(t['guarded'])}" if t["guarded"] else ""))
+        for g in t["guarded"]:
+            print(f"           🛡️ {g}")
 
 
 def has_recommendation(trace: Optional[dict]) -> bool:
