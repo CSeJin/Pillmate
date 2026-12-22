@@ -160,7 +160,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
         rows = [{"item_seq": "999999999", "name": "UnknownDrug", "score": 0.95, "text": "두통"}]
         ctx = DeIntegrationContext(
             vector=MockVectorClient(rows=rows),
-            graph=MockGraphClient(),
+            graph=MockGraphClient(status_map={"999999999": "UNKNOWN"}),  # 성분 없음 → stub (#24)
             fallback_legacy=True,
             prefer_de=True,
         )

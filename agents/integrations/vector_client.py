@@ -110,6 +110,11 @@ class DrugVectorClient(ABC):
     def search_drugs(self, query: Union[str, List[str]], top_k: int = 5) -> VectorSearchOutcome:
         ...
 
+    def get_drug_info(self, item_seq: str) -> Optional[dict]:
+        """품목기준코드 → {'name', 'item_seq', 'sections': {efficacy|usage|caution|side_effect|permit_*: text}}.
+        못 찾거나 지원하지 않으면 None (#24: drugs.json 대신 제품 정보를 PostgreSQL에서 가져온다)."""
+        return None
+
     def close(self) -> None:
         pass
 
@@ -192,6 +197,15 @@ class LiveVectorClient(DrugVectorClient):
                 attempted_postgresql=True,
             )
 
+    def get_drug_info(self, item_seq: str) -> Optional[dict]:
+        if not item_seq or not self._ensure():
+            return None
+        try:
+            info = self._db.get_drug_info(item_seq=item_seq)
+        except Exception:
+            return None
+        return info if info and info.get("found") else None
+
     def close(self) -> None:
         if self._db is not None:
             try:
@@ -252,3 +266,7 @@ class MockVectorClient(DrugVectorClient):
             backend=DataBackend.MOCK,
             attempted_postgresql=True,
         )
+
+    def get_drug_info(self, item_seq: str) -> Optional[dict]:
+        info = (getattr(self, "infos", None) or {}).get(item_seq)
+        return dict(info, found=True) if info else None

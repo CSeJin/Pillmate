@@ -89,6 +89,52 @@ def drug_from_de_row(row: dict, catalog: List[Drug]) -> Tuple[Drug, str]:
     return stub, "stub"
 
 
+def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[Drug, str]:
+    """drugs.json에 없는 검색 후보(stub)를 DE 데이터로 채운다 (#24).
+
+    성분: Neo4j CONTAINS (check_status). 효능·용법·주의사항: PostgreSQL 제품 문서 (get_drug_info).
+    성분을 찾으면 match_kind "de" — 안전 검사(알레르기·병용·연령)를 할 수 있으므로 더 이상 stub으로 제외하지 않는다.
+    성분을 못 찾으면 그대로 stub (검사할 수 없는 약은 추천하지 않는다).
+    """
+    item_seq = item_seq_from_drug_id(drug.drug_id)
+    ingredients: List[str] = []
+    if graph is not None and item_seq:
+        try:
+            status = graph.check_status(item_seq)
+            if status.get("status") == "CHECKABLE":
+                ingredients = [str(i.get("name") or i.get("name_kor")) for i in status.get("ingredients") or []
+                               if isinstance(i, dict) and (i.get("name") or i.get("name_kor"))]
+        except Exception:
+            ingredients = []
+    if not ingredients:
+        return drug, "stub"
+
+    sections: dict = {}
+    if vector is not None and hasattr(vector, "get_drug_info"):
+        try:
+            sections = (vector.get_drug_info(item_seq) or {}).get("sections") or {}
+        except Exception:
+            sections = {}
+    snippet = str(row.get("text") or "")
+    indications = sections.get("efficacy") or sections.get("permit_summary") or snippet
+    warnings = " ".join(x for x in (sections.get("caution"), sections.get("permit_caution"), sections.get("side_effect")) if x)
+    enriched = Drug(
+        drug_id=drug.drug_id,
+        name_ko=drug.name_ko,
+        name_en=None,
+        ingredient=ingredients,
+        indications=indications[:2000],
+        dosage=(sections.get("usage") or "")[:2000],
+        warnings=warnings[:4000],
+        category=None,
+        updated_date=None,
+        combination_contraindication=[],   # 병용금기는 Neo4j가 판정한다
+        parent_text=indications[:2000],
+        child_chunks=[],
+    )
+    return enriched, "de"
+
+
 def resolve_current_item_seqs(
     user_input: UserInput,
     drugs: List[Drug],
