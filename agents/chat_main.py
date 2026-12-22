@@ -16,13 +16,11 @@ def main() -> None:
 
     print("=" * 70)
     print("💬 Agentic-RAG 대화형 복약 상담 (터미널)")
-    print("ChatGPT형 웹 UI: python chat_web.py")
-    print(f"ChromaDB: {'ON' if config.use_chroma else 'OFF'}")
     print(f"Reasoning trace: {'ON' if config.show_reasoning else 'OFF'} (SHOW_REASONING=false 로 끄기)")
-    from agents.llm_client import is_llm_enabled
+    from agents.llm_client import llm_startup_check
     from agents.conversation_agent import _use_llm_orchestrator
-    llm_on = is_llm_enabled()
-    print(f"LLM: {'ON' if llm_on else 'OFF (OPENAI_API_KEY 필요)'}")
+    status = llm_startup_check()
+    print(f"LLM: {'ON' if status['enabled'] else 'OFF'} ({status['reason']})")
     print(f"LLM orchestrator: {'ON' if _use_llm_orchestrator() else 'OFF'}")
     print("=" * 70)
     print()
@@ -44,7 +42,10 @@ def main() -> None:
             print(f"\nAssistant: {welcome}\n")
             continue
 
-        bundle, reply, trace, _sources, _reasoning = send_message(bundle, user_text)
+        bundle, reply, trace, _sources, reasoning = send_message(bundle, user_text)
+
+        for failure in ((reasoning or {}).get("llm") or {}).get("failures") or []:
+            print(f"⚠️ LLM 실패 → 규칙 기반으로 대체: {failure.get('purpose')} / {failure.get('kind')} — {failure.get('detail', '')}")
 
         if trace and config.enable_agent_trace:
             print(f"\n--- [Debug] ---\n{trace}\n")

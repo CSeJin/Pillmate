@@ -178,6 +178,10 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
         if mode == "llm":
             calls = info.get("llm_calls")
             lines.append(f"- LLM 호출: {calls}회" + (" ⚠️ 0회 → 이 결과는 LLM 미사용" if calls == 0 else ""))
+        failed = info.get("llm_failures") or {}
+        if failed:
+            lines.append(f"- ⚠️ LLM 실패: {sum(failed.values())}회 "
+                         + ", ".join(f"{k} {v}" for k, v in sorted(failed.items())) + " (해당 턴은 규칙 기반)")
         lines.append("")
         lines.append("| 범주 | 통과 | p50 |")
         lines.append("| --- | --- | --- |")

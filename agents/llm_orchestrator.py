@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from agents.llm_client import _client, is_llm_enabled
+from agents.llm_client import chat_completion, is_llm_enabled, note_exception, report_llm_failure
 from agents.models import ConversationSession, PipelineResult
 from agents.prompts import CONVERSATION_SYSTEM_PROMPT
 
@@ -117,7 +117,8 @@ def orchestrate_turn_llm(
 """
 
     try:
-        resp = _client().chat.completions.create(
+        resp = chat_completion(
+            "orchestrate_turn",
             model=model,
             temperature=0.3,
             messages=[
@@ -127,6 +128,7 @@ def orchestrate_turn_llm(
         )
         data = _parse_json((resp.choices[0].message.content or "").strip())
         if not data:
+            report_llm_failure("orchestrate_turn", "parse", "응답에 JSON 없음")
             return None
         return TurnPlan(
             is_off_topic=bool(data.get("is_off_topic")),
@@ -146,7 +148,8 @@ def orchestrate_turn_llm(
             reply=str(data.get("reply") or "").strip(),
             reasoning=str(data.get("reasoning") or "").strip(),
         )
-    except Exception:
+    except Exception as exc:
+        note_exception("orchestrate_turn", exc)
         return None
 
 
@@ -178,7 +181,8 @@ def generate_rag_reply_llm(
 {draft_message}
 """
     try:
-        resp = _client().chat.completions.create(
+        resp = chat_completion(
+            "rag_reply",
             model=model,
             temperature=0.4,
             messages=[
@@ -188,5 +192,6 @@ def generate_rag_reply_llm(
         )
         text = (resp.choices[0].message.content or "").strip()
         return text or None
-    except Exception:
+    except Exception as exc:
+        note_exception("rag_reply", exc)
         return None

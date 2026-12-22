@@ -1,5 +1,6 @@
 # 실행: 저장소 루트에서 `uvicorn backend.main:app --reload` 또는 `python run_local.py`
 
+import logging
 import os
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -19,8 +20,24 @@ from backend.api import diagnosis, user, medicines, pharmacies, interaction_grap
 from agents.loader import load_drugs, load_symptoms
 from backend.db import close_pool
 
+def configure_app_logging() -> None:
+    """앱 로거(pillmate.*)를 INFO부터 출력한다. 설정이 없으면 Python 기본값대로 WARNING 이상만 보여
+    기동 시 'LLM 사용 가능' 같은 정상 상태가 로그에 남지 않았다 (#18)."""
+    logger = logging.getLogger("pillmate")
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+        logger.addHandler(handler)
+    logger.setLevel(os.getenv("APP_LOG_LEVEL", "INFO").upper())
+    logger.propagate = False
+
+
 @asynccontextmanager
 async def lifespan(app):
+    # LLM 설정 점검: 쓸 수 없으면 모든 상담이 조용히 규칙 기반으로 동작하므로 기동 로그에 남긴다 (#18)
+    from agents.llm_client import log_llm_startup_check
+    configure_app_logging()
+    app.state.LLM_STATUS = log_llm_startup_check()
     yield
     close_pool()
 

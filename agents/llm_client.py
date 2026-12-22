@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
-from typing import List, Optional
+import threading
+from typing import Any, Dict, List, Optional
 
 from agents.config import load_project_env
 from agents.prompts import CONVERSATION_SYSTEM_PROMPT
@@ -27,6 +29,130 @@ def _client():
     return OpenAI(api_key=get_api_key())
 
 
+# ── LLM 호출 기록 ─────────────────────────────────────────────
+# LLM이 실패하면 엔진은 규칙 기반으로 넘어간다. 그 자체는 의도된 동작이지만, 예전에는 아무 기록도
+# 남지 않아 키 만료·한도 초과·인증서 설정 오류가 나도 품질만 조용히 떨어졌다 (#18).
+# 호출은 모두 chat_completion()을 거치고, 실패는 종류별로 로그와 턴 기록(trace["llm"])에 남긴다.
+
+log = logging.getLogger("pillmate.llm")
+_turn = threading.local()
+
+FAILURE_KINDS = {
+    "config": "설정 오류 (키·인증서·패키지)",
+    "auth": "인증 실패 (키가 틀렸거나 만료)",
+    "quota": "사용 한도·크레딧 부족",
+    "rate_limit": "요청 속도 제한",
+    "timeout": "응답 시간 초과",
+    "connection": "연결 실패",
+    "model": "모델 없음",
+    "parse": "응답 형식 오류",
+    "other": "기타 오류",
+}
+
+
+def classify_llm_error(exc: BaseException) -> str:
+    """OpenAI 예외를 종류로 나눈다. openai 패키지 버전에 덜 묶이도록 클래스 이름으로 본다."""
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    text = str(exc)
+    if names & {"AuthenticationError", "PermissionDeniedError"}:
+        return "auth"
+    if "RateLimitError" in names:
+        return "quota" if "insufficient_quota" in text else "rate_limit"
+    if "APITimeoutError" in names or isinstance(exc, TimeoutError):
+        return "timeout"
+    if "APIConnectionError" in names:
+        return "connection"
+    if "NotFoundError" in names:
+        return "model"
+    if isinstance(exc, (json.JSONDecodeError, KeyError, ValueError, TypeError, AttributeError, IndexError)):
+        return "parse"
+    if "OpenAIError" in names or isinstance(exc, (OSError, ImportError)):
+        return "config"
+    return "other"
+
+
+def begin_turn() -> None:
+    """대화 한 턴의 LLM 호출 기록을 새로 시작한다."""
+    _turn.events = []
+
+
+def _record(event: Dict[str, Any]) -> None:
+    events = getattr(_turn, "events", None)
+    if events is not None:
+        events.append(event)
+
+
+def report_llm_failure(purpose: str, failure, detail: str = "") -> None:
+    """LLM 실패를 로그와 턴 기록에 남긴다. failure: 예외 또는 종류 문자열."""
+    if isinstance(failure, BaseException):
+        kind, detail = classify_llm_error(failure), detail or f"{type(failure).__name__}: {failure}"
+    else:
+        kind = str(failure)
+    log.warning("LLM 호출 실패 → 규칙 기반으로 대체: purpose=%s kind=%s (%s) %s",
+                purpose, kind, FAILURE_KINDS.get(kind, kind), detail[:300])
+    _record({"purpose": purpose, "ok": False, "kind": kind, "detail": detail[:200]})
+
+
+def note_exception(purpose: str, exc: BaseException) -> None:
+    """호출부의 except에서 부른다. chat_completion에서 이미 기록한 예외는 다시 기록하지 않는다."""
+    if not getattr(exc, "_llm_reported", False):
+        report_llm_failure(purpose, exc)
+
+
+def chat_completion(purpose: str, **kwargs):
+    """OpenAI chat.completions.create 공용 호출. 성공·실패를 기록하고, 실패는 다시 던진다."""
+    try:
+        response = _client().chat.completions.create(**kwargs)
+    except Exception as exc:
+        report_llm_failure(purpose, exc)
+        try:
+            exc._llm_reported = True
+        except Exception:
+            pass
+        raise
+    _record({"purpose": purpose, "ok": True})
+    return response
+
+
+def turn_summary() -> Dict[str, Any]:
+    """이번 턴의 LLM 상태: 켜짐 여부, 호출 수, 실패 목록 (reasoning trace의 "llm")."""
+    events = list(getattr(_turn, "events", None) or [])
+    failures = [e for e in events if not e.get("ok")]
+    return {
+        "enabled": is_llm_enabled(),
+        "calls": len(events),
+        "failures": failures,
+        "fallback_to_rules": bool(failures),
+    }
+
+
+def llm_startup_check() -> Dict[str, Any]:
+    """기동 시 LLM 설정 점검 (비용이 드는 실제 API 호출은 하지 않음).
+    클라이언트를 만들어 보는 것만으로 키 누락·인증서 경로 오류(SSL_CERT_FILE) 같은 설정 문제가 드러난다."""
+    if os.getenv("USE_LLM", "true").lower() not in {"1", "true", "yes"}:
+        return {"enabled": False, "reason": "USE_LLM=false (규칙 기반으로 동작)"}
+    if not get_api_key():
+        return {"enabled": False, "reason": "OPENAI_API_KEY 없음 (규칙 기반으로 동작)"}
+    try:
+        _client()
+    except Exception as exc:
+        kind = classify_llm_error(exc)
+        return {"enabled": False, "kind": kind,
+                "reason": f"{FAILURE_KINDS.get(kind, kind)}: {type(exc).__name__}: {exc}"[:300]}
+    return {"enabled": True, "reason": "클라이언트 생성 확인"}
+
+
+def log_llm_startup_check() -> Dict[str, Any]:
+    status = llm_startup_check()
+    if status["enabled"]:
+        log.info("LLM 사용 가능: %s", status["reason"])
+    elif status.get("kind"):
+        log.error("LLM을 쓸 수 없음 → 모든 상담이 규칙 기반으로 동작: %s", status["reason"])
+    else:
+        log.info("LLM 꺼짐: %s", status["reason"])
+    return status
+
+
 def extract_symptoms_llm(
     message: str,
     known_symptoms: List[str],
@@ -46,7 +172,8 @@ def extract_symptoms_llm(
         'JSON만 출력: {"symptoms":["..."]}'
     )
     try:
-        resp = _client().chat.completions.create(
+        resp = chat_completion(
+            "extract_symptoms",
             model=model,
             temperature=0,
             messages=[
@@ -57,11 +184,13 @@ def extract_symptoms_llm(
         text = (resp.choices[0].message.content or "").strip()
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if not match:
+            report_llm_failure("extract_symptoms", "parse", "응답에 JSON 없음")
             return None
         data = json.loads(match.group())
         symptoms = data.get("symptoms") or []
         return [s.strip() for s in symptoms if isinstance(s, str) and s.strip()]
-    except Exception:
+    except Exception as exc:
+        note_exception("extract_symptoms", exc)
         return None
 
 
@@ -85,7 +214,8 @@ def polish_response_llm(
         f"초안:\n{draft}"
     )
     try:
-        resp = _client().chat.completions.create(
+        resp = chat_completion(
+            "polish_response",
             model=model,
             temperature=0.4,
             messages=[
@@ -95,5 +225,6 @@ def polish_response_llm(
         )
         text = (resp.choices[0].message.content or "").strip()
         return text or None
-    except Exception:
+    except Exception as exc:
+        note_exception("polish_response", exc)
         return None
