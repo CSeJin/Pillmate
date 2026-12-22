@@ -27,8 +27,9 @@ from agents.conversation_formatter import (
 )
 from agents.trace_sink import NullTraceSink, TraceSink
 from agents.off_topic import has_off_topic_keyword, is_medical_related
-from agents.slot_extractor import SlotExtractionResult
-from agents.llm_client import begin_turn, extract_symptoms_llm, is_llm_enabled, polish_response_llm, turn_summary
+from agents.slot_extractor import SlotExtractionResult, canonical_symptom
+from agents.llm_client import begin_turn, extract_symptoms_llm, is_llm_enabled, note_guard, polish_response_llm, turn_summary
+from agents.assertion_guard import guard_polished, strip_assertions
 from agents.llm_orchestrator import (
     TurnPlan,
     generate_rag_reply_llm,
@@ -247,7 +248,10 @@ class ConversationalAgent:
             session.confirmed_slots.add("conditions")
 
     def _apply_turn_plan(self, session: ConversationSession, plan: TurnPlan) -> None:
-        patch = UserInput(symptoms=plan.symptoms or [])
+        names = [x.name for x in self.symptoms if x.name]
+        context = " ".join(t.content for t in session.turns if t.role == "user")
+        symptoms = list(dict.fromkeys(canonical_symptom(x, names, context) for x in (plan.symptoms or [])))
+        patch = UserInput(symptoms=symptoms)
         if plan.current_drug_names:
             patch.current_drug_names = plan.current_drug_names
         if plan.allergies:
@@ -264,11 +268,27 @@ class ConversationalAgent:
         if result and session and _use_llm_orchestrator():
             refined = generate_rag_reply_llm(user_message, session, result, draft)
             if refined:
-                return refined
+                return self._guard_polished(refined, draft, "rag_reply")
         if is_llm_enabled():
             polished = polish_response_llm(draft, user_message)
-            return polished or draft
+            return self._guard_polished(polished, draft, "polish") if polished else draft
         return draft
+
+    @staticmethod
+    def _guard_polished(text: str, draft: str, purpose: str) -> str:
+        """판정 초안에 없던 복용 가능 단정이 생기면 초안으로 되돌린다 (#21)."""
+        text, found = guard_polished(text, draft)
+        if found:
+            note_guard(purpose, found)
+        return text
+
+    @staticmethod
+    def _guard_plan_reply(reply: str) -> str:
+        """그래프 판정 없이 LLM이 쓴 답변에서 단정 문장을 뺀다 (#21)."""
+        text, found = strip_assertions(reply)
+        if found:
+            note_guard("orchestrate_turn", found)
+        return text
 
     def _process_message_llm(
         self,
@@ -305,7 +325,7 @@ class ConversationalAgent:
             return ConversationResponse(message=msg, session=new_session, phase=new_session.phase)
 
         if plan.is_off_topic and not (plan.symptoms or plan.current_drug_names or plan.conditions):
-            msg = plan.reply or OFF_TOPIC_MESSAGE
+            msg = self._guard_plan_reply(plan.reply) if plan.reply else OFF_TOPIC_MESSAGE
             return self._respond(session, msg)
 
         self._apply_turn_plan(session, plan)
@@ -316,7 +336,7 @@ class ConversationalAgent:
         if self._last_pipeline_result and not plan.run_recommendation:
             if plan.reply:
                 session.phase = ConversationPhase.FOLLOW_UP
-                return self._respond(session, plan.reply)
+                return self._respond(session, self._guard_plan_reply(plan.reply))
 
         if plan.run_recommendation and session.user_input.symptoms:
             return self._run_recommendation(session, user_text=text)
@@ -327,7 +347,7 @@ class ConversationalAgent:
         if self._clarify_limit_reached(session):
             return self._run_recommendation(session, user_text=text)
 
-        msg = plan.reply
+        msg = self._guard_plan_reply(plan.reply) if plan.reply else ""
         if not msg:
             next_slot = get_next_slot(session)
             msg = SLOT_QUESTIONS.get(next_slot or "symptoms", WELCOME_MESSAGE)

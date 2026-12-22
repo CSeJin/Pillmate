@@ -58,7 +58,65 @@ SYMPTOM_ALIASES: dict[str, str] = {
     "메스꺼": "성인의 메스꺼움 및 구토",
     "구역": "성인의 메스꺼움 및 구토",
     "복부": "통증",
+    # 일상 표현 (#21 진단: sym-04~07이 증상으로 인식되지 않아 추천 단계까지 못 감)
+    "근육통": "사지 통증",
+    "근육이아파": "사지 통증",
+    "근육이아픈": "사지 통증",
+    "근육이뭉": "사지 통증",
+    "허벅지": "사지 통증",
+    "종아리": "사지 통증",
+    "다리가아파": "사지 통증",
+    "팔이아파": "사지 통증",
+    "알이배": "사지 통증",
+    "콧물": "코 충혈 분비물",
+    "코막힘": "코 충혈 분비물",
+    "코가막혀": "코 충혈 분비물",
+    "속쓰림": "소화가 되지 않음, 소화불량",
+    "속이쓰려": "소화가 되지 않음, 소화불량",
+    "더부룩": "소화가 되지 않음, 소화불량",
 }
+
+# 증상 DB 이름은 "성인의 설사", "소아 기침"처럼 대상이 붙어 있어 사용자가 "설사"라고만 하면 못 찾는다.
+# 대상을 뗀 핵심어로도 찾고, 아이 이야기면 소아 항목을, 아니면 성인 항목을 고른다.
+_AGE_PREFIX = re.compile(r"^(성인의|성인에서의|영아\s*및\s*소아의|소아의|소아)\s*")
+_CHILD_CUES = ("아이", "아기", "애기", "우리애", "소아", "유아", "어린이", "딸", "아들", "개월")
+
+
+def _core_symptom_map(names: Iterable[str]) -> dict[str, dict[str, str]]:
+    """핵심어 → {"adult": DB 이름, "child": DB 이름}."""
+    out: dict[str, dict[str, str]] = {}
+    for name in names:
+        m = _AGE_PREFIX.match(name or "")
+        if not m:
+            continue
+        core = name[m.end():].strip()
+        if core.startswith("급성 "):
+            core = core[3:]
+        if len(core) < 2 and core != "열":
+            continue
+        who = "adult" if m.group(1).startswith("성인") else "child"
+        out.setdefault(core, {})[who] = name
+    out.pop("열", None)   # "열"은 별칭(발열)으로 처리, 한 글자라 오탐 위험
+    return out
+
+
+def canonical_symptom(term: str, names: Iterable[str], context: str = "") -> str:
+    """LLM·사용자가 쓴 증상어를 증상 DB 이름으로 맞춘다. 못 맞추면 그대로."""
+    names = list(names)
+    if term in names:
+        return term
+    norm = _normalize(term)
+    for alias, canonical in sorted(SYMPTOM_ALIASES.items(), key=lambda kv: -len(kv[0])):
+        if alias == norm:
+            return canonical
+    child = any(c in _normalize(context + term) for c in _CHILD_CUES)
+    for core, variants in sorted(_core_symptom_map(names).items(), key=lambda kv: -len(kv[0])):
+        if _normalize(core) in norm:
+            return variants.get("child" if child else "adult") or next(iter(variants.values()))
+    for alias, canonical in sorted(SYMPTOM_ALIASES.items(), key=lambda kv: -len(kv[0])):
+        if len(alias) >= 2 and alias in norm:
+            return canonical
+    return term
 
 SYMPTOM_SPECIFICITY: dict[str, int] = {
     "통증": 1,
@@ -169,6 +227,13 @@ def _extract_symptoms(text: str, symptoms: List[Symptom]) -> List[str]:
     for alias, canonical in SYMPTOM_ALIASES.items():
         if alias in norm and canonical not in found:
             found.append(canonical)
+
+    if not found:
+        child = any(c in norm for c in _CHILD_CUES)
+        for core, variants in sorted(_core_symptom_map(known).items(), key=lambda kv: -len(kv[0])):
+            if _normalize(core) in norm:
+                found.append(variants.get("child" if child else "adult") or next(iter(variants.values())))
+                break
 
     if "목" in norm and any(k in norm for k in ("아파", "아프", "아픈", "통증", "따끔")):
         if "목 통증" not in found:

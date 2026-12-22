@@ -25,6 +25,7 @@ class CaseResult:
     component_ms: dict[str, float] = field(default_factory=dict)
     component_calls: dict[str, int] = field(default_factory=dict)
     recommended: list[dict] = field(default_factory=list)
+    turn_log: list[dict] = field(default_factory=list)   # 턴별 질문·답변·단계 요약 (원인 진단용)
 
 
 # ── 응답에서 사실 꺼내기 ──────────────────────────────────────────────
@@ -182,6 +183,8 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
         if failed:
             lines.append(f"- ⚠️ LLM 실패: {sum(failed.values())}회 "
                          + ", ".join(f"{k} {v}" for k, v in sorted(failed.items())) + " (해당 턴은 규칙 기반)")
+        if mode == "llm" or info.get("llm_guarded"):
+            lines.append(f"- 🛡️ LLM 단정 차단: {info.get('llm_guarded', 0)}회 (초안 또는 약사 상담 안내로 대체)")
         lines.append("")
         lines.append("| 범주 | 통과 | p50 |")
         lines.append("| --- | --- | --- |")
