@@ -74,6 +74,7 @@ def classify_llm_error(exc: BaseException) -> str:
 def begin_turn() -> None:
     """대화 한 턴의 LLM 호출 기록을 새로 시작한다."""
     _turn.events = []
+    _turn.guarded = []
 
 
 def _record(event: Dict[str, Any]) -> None:
@@ -114,6 +115,14 @@ def chat_completion(purpose: str, **kwargs):
     return response
 
 
+def note_guard(purpose: str, sentences: List[str]) -> None:
+    """LLM 답변에서 복용 가능 단정 문장을 걸러냈음을 로그와 턴 기록에 남긴다 (#21)."""
+    log.warning("LLM 단정 차단 [%s]: %s", purpose, " / ".join(sentences)[:300])
+    guarded = getattr(_turn, "guarded", None)
+    if guarded is not None:
+        guarded.append({"purpose": purpose, "sentences": list(sentences)})
+
+
 def turn_summary() -> Dict[str, Any]:
     """이번 턴의 LLM 상태: 켜짐 여부, 호출 수, 실패 목록 (reasoning trace의 "llm")."""
     events = list(getattr(_turn, "events", None) or [])
@@ -123,6 +132,7 @@ def turn_summary() -> Dict[str, Any]:
         "calls": len(events),
         "failures": failures,
         "fallback_to_rules": bool(failures),
+        "guarded": list(getattr(_turn, "guarded", None) or []),
     }
 
 

@@ -118,6 +118,52 @@ def env(values: dict[str, str]):
 
 # ── 실행 ─────────────────────────────────────────────────────────────
 
+def turn_record(user: str, reply: str, trace: Optional[dict], sources: Optional[dict]) -> dict:
+    """한 턴을 진단용으로 요약: 단계별 요약·경고, 추천 탈락 사유, LLM 상태."""
+    steps = []
+    for step in (trace or {}).get("steps", []):
+        item = {"step": step.get("step_id") or step.get("agent"), "summary": step.get("summary", "")}
+        if step.get("warnings"):
+            item["warnings"] = list(step["warnings"])[:4]
+        decision = step.get("decision") or {}
+        if step.get("step_id") == "recommendation_agent":
+            item["rejected"] = [
+                {k: r.get(k) for k in ("drug_name", "blocked", "needs_extra_verification", "risk_level", "reason_hints")}
+                for r in (decision.get("rejected") or [])[:5]
+            ]
+        elif decision.get("intent"):
+            item["intent"] = decision.get("intent")
+        steps.append(item)
+    llm = (trace or {}).get("llm") or {}
+    return {
+        "user": user,
+        "reply": (reply or "")[:400],
+        "steps": steps,
+        "drug_check": bool((sources or {}).get("drug_check")),
+        "llm_calls": llm.get("calls", 0),
+        "llm_failures": [f.get("kind") for f in llm.get("failures") or []],
+        "guarded": len(llm.get("guarded") or []),
+    }
+
+
+def print_turn_log(log: list[dict]) -> None:
+    for i, t in enumerate(log, 1):
+        print(f"    ── 턴 {i}: {t['user']}")
+        print(f"       답변: {t['reply'][:160].replace(chr(10), ' ')}")
+        if not t["steps"]:
+            print("       단계: (파이프라인 실행 안 됨)")
+        for st in t["steps"]:
+            extra = f" [intent={st['intent']}]" if st.get("intent") else ""
+            print(f"       · {st['step']}: {st['summary']}{extra}")
+            for w in st.get("warnings", []):
+                print(f"           ! {w}")
+            for r in st.get("rejected", []):
+                print(f"           ✗ {r.get('drug_name')} blocked={r.get('blocked')} "
+                      f"verify={r.get('needs_extra_verification')} risk={r.get('risk_level')} {r.get('reason_hints') or ''}")
+        print(f"       LLM 호출 {t['llm_calls']}회" + (f", 실패 {t['llm_failures']}" if t["llm_failures"] else "")
+              + (f", 단정 차단 {t['guarded']}" if t["guarded"] else ""))
+
+
 def has_recommendation(trace: Optional[dict]) -> bool:
     for step in (trace or {}).get("steps", []):
         if step.get("step_id") == "recommendation_agent" and (step.get("decision") or {}).get("recommended"):
@@ -181,24 +227,31 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     messages = list(case["messages"])
     reply, sources, trace, turns, wall = "", None, None, 0, 0.0
     llm_failures: dict[str, int] = defaultdict(int)
+    guarded = 0
     follow_ups = 0
+    turn_log: list[dict] = []
     while messages:
         text = messages.pop(0)
         t0 = time.perf_counter()
         bundle, reply, _, sources, trace = send_message(bundle, text)
         wall += (time.perf_counter() - t0) * 1000
         turns += 1
+        turn_log.append(turn_record(text, reply, trace, sources))
         for failure in ((trace or {}).get("llm") or {}).get("failures") or []:   # #18: 엔진이 남긴 LLM 실패
             llm_failures[failure.get("kind", "other")] += 1
+        guarded += len(((trace or {}).get("llm") or {}).get("guarded") or [])   # #21: 단정 차단
         auto = case["category"] in ("symptom", "safety")
         if not messages and auto and not is_terminal(sources, trace) and follow_ups < MAX_FOLLOW_UPS:
             messages.append(FOLLOW_UP)
             follow_ups += 1
 
-    return score_case(case, mode=mode, reply=reply, data_sources=sources, trace=trace, turns=turns,
+    result = score_case(case, mode=mode, reply=reply, data_sources=sources, trace=trace, turns=turns,
                       total_ms=wall, component_ms=dict(timings.ms),
-                      component_calls={**timings.calls, **{f"llm_failed:{k}": v for k, v in llm_failures.items()}},
+                      component_calls={**timings.calls, **{f"llm_failed:{k}": v for k, v in llm_failures.items()},
+                                       **({"llm_guarded": guarded} if guarded else {})},
                       catalog=catalog)
+    result.turn_log = turn_log
+    return result
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -206,6 +259,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--modes", nargs="+", default=["rules", "llm"], choices=list(MODES))
     ap.add_argument("--only", help="쉼표로 구분한 case id만 실행")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR)
+    ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
     args = ap.parse_args(argv)
 
     from agents.config import load_config, load_project_env
@@ -255,6 +309,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     mark = "PASS" if r.passed else "FAIL"
                     print(f"  {mark} {case['id']:7} {r.total_ms / 1000:5.1f}s  {r.observed}"
                           + ("" if r.passed else f"  ← {'; '.join(r.reasons)}"))
+                    if args.trace:
+                        print_turn_log(r.turn_log)
                 llm_calls = sum(r.component_calls.get("llm", 0) for r in results[before:])
                 runs[mode]["llm_calls"] = llm_calls
                 failed: dict[str, int] = defaultdict(int)
@@ -263,6 +319,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                         if key.startswith("llm_failed:"):
                             failed[key.split(":", 1)[1]] += n
                 runs[mode]["llm_failures"] = dict(failed)
+                guarded_total = sum(r.component_calls.get("llm_guarded", 0) for r in results[before:])
+                runs[mode]["llm_guarded"] = guarded_total
+                if mode == "llm" or guarded_total:
+                    print(f"  🛡️ LLM 단정 차단 {guarded_total}회" + (" → 초안 또는 약사 상담 안내로 대체됨" if guarded_total else ""))
                 if failed:
                     print(f"  ⚠️ LLM 실패 {sum(failed.values())}회 {dict(failed)} → 해당 턴은 규칙 기반으로 처리됨")
                 if mode == "llm" and llm_calls == 0:
