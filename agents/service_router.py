@@ -28,12 +28,26 @@ class ServiceIntent(str, Enum):
 # 응급 위험 신호
 # ---------------------------------------------------------------------------
 
+# 호흡곤란: "숨쉬기가 너무 힘들어요"처럼 사이에 말이 끼어도 잡는다 (#20, 평가 emg-03)
+_BREATHING = (
+    r"숨.{0,3}(쉬기|쉬는\s*(게|것)).{0,8}(힘들|힘든|힘듦|어렵|어려|곤란|버거|벅차)"
+    r"|숨이.{0,8}(차|막히|막혀|가빠|가쁘|안\s*쉬어|잘\s*안\s*쉬|넘어가|턱\s*끝)"
+    r"|숨을.{0,6}(못\s*쉬|쉴\s*수\s*(가\s*)?없)|숨\s*막혀|숨.{0,6}(차|막히|막혀|못\s*쉬)"
+    r"|호흡.{0,6}(곤란|힘들|힘든|어렵|가빠|가쁘)|숨을\s*헐떡|헐떡거"
+)
+# 코막힘 때문에 숨쉬기 불편한 건 감기 증상 → 호흡곤란으로 보지 않음 (오탐 방지)
+_NASAL = r"코.{0,4}(막혀|막히|막힘|맥혀)|코막힘|비염"
+
+# 고열 + 목 경직(수막염 의심): 둘이 함께일 때만 응급 (#20, 평가 emg-04). 목 경직만으로는 흔한 근육 긴장
+_HIGH_FEVER = r"고열|열이?.{0,4}(39|40|41)(\.\d)?\s*도|(39|40|41)(\.\d)?\s*도|열이\s*(펄펄|많이|심하게|엄청)"
+_NECK_STIFF = r"(목|뒷목).{0,8}(뻣뻣|굳어|굳었|경직|안\s*숙여|숙이기\s*(힘들|어렵)|숙일\s*수\s*없|돌아가지\s*않)"
+
 # (패턴, 신호명, 위험 이유, 등급) — 등급: critical(119) > urgent(응급실) > caution(의료기관)
 _EMERGENCY_PATTERNS: List[Tuple[str, str, str, str]] = [
     (r"가슴.{0,12}(조이|조여|짓누|눌리|쥐어|압박|찢어|아프|아파|통증|뻐근|답답)|흉통|심장.{0,6}(아프|아파|조이)",
      "가슴 통증·압박감", "급성 관상동맥증후군(심근경색 등) 같은 심혈관 응급질환의 대표 증상", "urgent"),
     (r"식은\s*땀|냉땀", "식은땀", "가슴 통증과 함께 나타나면 심장 응급 가능성이 높아지는 동반 증상", "caution"),
-    (r"숨.{0,6}(차|막히|막혀|쉬기\s*(힘들|어렵)|못\s*쉬)|호흡\s*곤란", "호흡곤란", "심장·폐 응급질환 가능성", "urgent"),
+    (_BREATHING, "호흡곤란", "심장·폐 응급질환 가능성", "urgent"),
     (r"(팔|턱|어깨).{0,8}(저리|뻗치|퍼지|방사)", "팔·턱으로 퍼지는 통증", "심근경색에서 흔한 방사통", "caution"),
     (r"한쪽.{0,8}(마비|힘이\s*빠|저리)|말이\s*(어눌|안\s*나)|발음이\s*이상|얼굴.{0,6}(마비|비뚤)",
      "편측 마비·언어장애", "뇌졸중 의심 증상", "critical"),
@@ -64,13 +78,22 @@ def detect_emergency(text: str) -> EmergencySignal:
     reasons: List[str] = []
     rank = {"none": 0, "caution": 1, "urgent": 2, "critical": 3}
     level = "none"
+    nasal = bool(re.search(_NASAL, text))
     for pattern, name, reason, lv in _EMERGENCY_PATTERNS:
+        if name == "호흡곤란" and nasal:
+            continue
         if re.search(pattern, text):
             if name not in signals:
                 signals.append(name)
                 reasons.append(f"{name}: {reason}")
             if rank[lv] > rank[level]:
                 level = lv
+    if re.search(_HIGH_FEVER, text) and re.search(_NECK_STIFF, text):
+        name = "고열 + 목 경직"
+        signals.append(name)
+        reasons.append(f"{name}: 수막염 등 중추신경계 감염 의심 증상")
+        if rank["urgent"] > rank[level]:
+            level = "urgent"
     # 가슴 통증 + 식은땀/호흡곤란/방사통 조합은 즉시 119 등급
     if any(s in signals for s in _CHEST_COMBO) and any(s in signals for s in _CHEST_COMPANIONS):
         level = "critical"
