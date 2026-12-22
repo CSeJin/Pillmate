@@ -499,6 +499,14 @@ class ConversationalAgent:
         else:
             if st.get("active_service"):
                 st["active_service"] = None
+            # 복용약만 말한 턴: 다음 질문의 조합 판정이 읽도록 대화 상태에 저장 (#7, rules 모드)
+            if route.current_mentions:
+                for name in route.current_mentions:
+                    if name not in ui.current_drug_names:
+                        ui.current_drug_names.append(name)
+                if "없음" in ui.current_drug_names:
+                    ui.current_drug_names.remove("없음")
+                session.confirmed_slots.add("current_meds")
             return None
 
         st.update(result.state)
