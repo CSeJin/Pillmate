@@ -851,8 +851,10 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed")})
     neo4j_ban = any(f.get("type") == "contraindication" for f in gfind)
+    # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가'. 카탈로그(drugs.json) 병용금기로 대신 판정하지 않는다 (#24-2)
+    graph_unchecked = bool(current) and gstatus != "success"
     for h in dur:
-        if neo4j_ban:  # Neo4j와 카탈로그가 같은 DUR 데이터를 가리키면 한 줄만
+        if neo4j_ban or graph_unchecked:  # Neo4j와 같은 DUR을 가리키면 한 줄만 / 그래프 미확인이면 카탈로그 판정 금지
             continue
         findings.append({"pair": [h["with"], main], "level": "ban", "severity": "high",
                          "message": f"식약처 DUR 병용금기로 등록된 조합입니다 (예: {h['entry']})",
@@ -862,12 +864,10 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
     restrictions = [{"group": r.get("group_name") or r.get("group"), "level": r.get("level"),
                      "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR"} for r in grestr]
-    # 복용약이 있는데 그래프를 못 봤으면 '병용 주의'는 확인 불가 → 안전하다고 말하지 않음
-    graph_unchecked = bool(current) and gstatus != "success"
     allergy_flag = [a for a in allergies if a and (a in main or main in a)]
     risk = "high" if any(f["level"] == "ban" or f.get("severity") == "high" for f in findings) or allergy_flag \
         or any(r["level"] == "ban" for r in restrictions) else (
-        "moderate" if findings or restrictions or graph_unchecked else "low")
+        "unknown" if graph_unchecked else "moderate" if findings or restrictions else "low")
     trace.add_step(
         step_id="safety_agent", agent="Interaction / Safety", status="warning" if risk != "low" else "success",
         summary=f"상호작용 {len(findings)}건, 환자군 제한 {len(restrictions)}건 → 위험도 {risk}"
@@ -875,8 +875,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         input_summary={"current": current, "target": main, "age": age},
         decision={"risk_level": risk, "findings": findings, "restrictions": restrictions, "graph_status": gstatus,
                   "graph_note": gnote, "dur_hits": len(dur), "allergy_conflict": allergy_flag},
-        data_sources=["drugs.json combination_contraindication"]
-                     + (["neo4j (DUR + 허가정보 병용 주의)"] if gstatus == "success" else []),
+        data_sources=(["neo4j (DUR + 허가정보 병용 주의)"] if gstatus == "success" else [])
+                     + (["drugs.json combination_contraindication (보조)"] if dur and not graph_unchecked else []),
         warnings=[gnote] if gstatus in ("warning", "failed") or graph_unchecked else [],
     )
 
@@ -969,7 +969,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     src = [f"{c['name']} (품목기준코드 {c['item_seq']}, 식약처 의약품 허가정보)" for c in cited_products]
     unresolved = [c for c in current if c not in {x["query"] for x in current_products}]
     if unresolved:
-        src.append(f"{', '.join(unresolved)}: 품목기준코드 미확인(Neo4j 매핑 실패)")
+        src.append(f"{', '.join(unresolved)}: 품목기준코드 미확인("
+                   + ("Neo4j 미연결" if graph_unchecked else "Neo4j 매핑 실패") + ")")
     if gstatus == "success":
         src.append("Neo4j 약물 상호작용 그래프 (식약처 DUR·허가정보)")
     label_docs = {(f.get("evidence_seq"), f.get("evidence_product")) for f in findings if f.get("type") == "label_caution"}
@@ -989,6 +990,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                    summary="응답에 검색 근거 출처(품목기준코드) 포함 여부 검증",
                    decision={"sources_cited": cited, "risk_level": risk})
     sources = {"drug_check": {"interaction_only": interaction_only,
+                              "graph_status": gstatus,
+                              "verdict_available": not graph_unchecked,   # False면 판정 '확인 불가' (#24-2)
                               "cited_products": cited_products,
                               "drug_names": current + [main],
                               "target": main, "current": current, "risk_level": risk,

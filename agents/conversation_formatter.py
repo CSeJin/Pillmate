@@ -126,6 +126,13 @@ def format_topic_change_ack(old_symptoms: List[str], new_symptoms: List[str]) ->
     )
 
 
+def _safety_unavailable(result: PipelineResult) -> bool:
+    """안전성 판정 그래프(Neo4j)에 접속하지 못한 실행인지 (#24-2)."""
+    prov = getattr(result, "data_provenance", None)
+    safety = getattr(prov, "safety", None) if prov is not None and not isinstance(prov, dict) else (prov or {}).get("safety")
+    return getattr(safety, "value", safety) == "unavailable"
+
+
 def format_recommendation_message(
     result: PipelineResult,
     *,
@@ -148,6 +155,13 @@ def format_recommendation_message(
         tip = result.symptom_context[0].document.replace("\n", " ")[:100]
         lines.append(f"참고로, 증상 관련 안내 자료에서 이런 내용도 확인됐어요: {tip}")
         lines.append("")
+
+    if not decision.recommended and _safety_unavailable(result):
+        lines.append(
+            "약물 안전성 데이터(Graph DB)에 연결되지 않아 지금은 추천 약의 금기·병용 여부를 **확인할 수 없어요.** "
+            "확인되지 않은 약은 추천하지 않으니, 잠시 후 다시 시도하거나 약사에게 상담해 주세요."
+        )
+        return "\n".join(lines)
 
     if not decision.recommended:
         lines.append(

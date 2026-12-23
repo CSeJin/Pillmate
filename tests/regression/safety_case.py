@@ -16,7 +16,7 @@ GRAPH_TYPES = {"contraindication", "label_caution"}   # Neo4j에서 나온 근�
 class Verdict:
     """한 턴의 안전 판정.
 
-    kind: BAN | CAUTION | OK | NONE(약물 확인 경로를 타지 않음)
+    kind: BAN | CAUTION | OK | UNKNOWN(그래프 미확인) | NONE(약물 확인 경로를 타지 않음)
     """
     kind: str
     severity: Optional[str] = None
@@ -57,6 +57,8 @@ def verdict_from(data_sources: Optional[dict[str, Any]], reply: str) -> Verdict:
                   reply=reply, layout=layout)
     if any(f.get("level") == "ban" for f in findings):
         return Verdict("BAN", "high", **common)
+    if check.get("verdict_available") is False:   # 그래프 미확인 → OK로 세지 않는다 (#24-2)
+        return Verdict("UNKNOWN", **common)
     if findings:
         severity = "high" if any(f.get("severity") == "high" for f in findings) else (
             "moderate" if any(f.get("severity") == "moderate" for f in findings) else "low")
