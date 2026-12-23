@@ -490,7 +490,9 @@ class ConversationalAgent:
                 text, route, ui, self.drugs, lexicon, config=self.config,
                 interaction_only=route.intent == ServiceIntent.INTERACTION,
             )
-            current = (result.data_sources or {}).get("drug_check", {}).get("current") or []
+            # 사용자가 복용 중이라고 말한 약만 저장. "A랑 B 같이 먹어도 돼?"의 A는 복용약이 아니다 (#25)
+            check = (result.data_sources or {}).get("drug_check", {})
+            current = check.get("current_stated", check.get("current")) or []
             for name in current:
                 if name not in ui.current_drug_names:
                     ui.current_drug_names.append(name)

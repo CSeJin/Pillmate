@@ -17,10 +17,7 @@ PHRASINGS = {
 
 # (케이스 또는 테스트 이름, 모드) → 이유. conftest의 _known_failures가 strict xfail로 표시한다.
 KNOWN_FAILURES = {
-    # names_only 판정 없음은 #23에서 해결 (약 이름 2개 이상 → 조합 판정).
-    # 판정은 셋 다 BAN이지만 답변 형식이 drug_check / interaction_table로 갈림 → #25 답변 형식 통일
-    ("test_all_phrasings_same_verdict_and_layout", "*"):
-        "#25 판정은 같지만 답변 형식이 drug_check / interaction_table로 갈림",
+    # #8 names_only(#23)·답변 형식(#25) 모두 해결
 }
 
 
