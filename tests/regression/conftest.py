@@ -72,12 +72,10 @@ def mode(request, monkeypatch, project_env):
 
 @pytest.fixture(scope="session")
 def ingredients_of(project_env):
-    """drug_id → 성분 목록 (drugs.json → 없으면 Neo4j). 평가 실행기와 같은 조회."""
-    from agents.config import load_config
-    from agents.loader import load_drugs
+    """drug_id → 성분 목록 (Neo4j). 평가 실행기와 같은 조회."""
     from evaluation.run import make_ingredient_lookup
 
-    return make_ingredient_lookup({d.drug_id: d for d in load_drugs(load_config().data_dir / "drugs.json")})
+    return make_ingredient_lookup()
 
 
 @pytest.fixture

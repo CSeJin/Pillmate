@@ -2,6 +2,7 @@
 """Multi-Agent Reasoning Trace 전용 테스트 (Mock, UTF-8)."""
 
 from __future__ import annotations
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 
 import json
 import unittest
@@ -57,7 +58,7 @@ def _cfg(**overrides) -> AppConfig:
 class ReasoningTracePipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def setUp(self):
@@ -274,7 +275,7 @@ class ReasoningTraceApiTests(unittest.TestCase):
 class ReasoningTracePatchRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def setUp(self):
@@ -433,7 +434,7 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
 class ReasoningTraceImprovementTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def test_user_context_declared_none(self):

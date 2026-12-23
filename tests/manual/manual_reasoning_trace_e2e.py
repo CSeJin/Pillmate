@@ -33,6 +33,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 
 from dotenv import load_dotenv
 
@@ -640,7 +641,7 @@ def main() -> int:
         os.environ["DE_MOCK"] = "false"
 
     cfg = load_config()
-    drugs = load_drugs(cfg.data_dir / "drugs.json")
+    drugs = load_drugs(LEGACY_DRUGS)
     symptoms = load_symptoms(cfg.data_dir / "symptoms.json")
 
     probe = probe_infrastructure(cfg)

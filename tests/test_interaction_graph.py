@@ -1,4 +1,5 @@
 ﻿import json
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 import unittest
 from unittest.mock import patch
 
@@ -33,7 +34,7 @@ def _mock_ban_graph() -> MockGraphClient:
 class InteractionGraphServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(DATA_DIR / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
 
     def tearDown(self):
         reset_vector_e5_cache()

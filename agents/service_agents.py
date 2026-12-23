@@ -664,10 +664,44 @@ def _pick_pair(mentions: List[str], explicit_current: List[str], drugs: List[Any
     - '복용 중' 표현으로 복용약이 분명하면 그 약은 조회 대상에서 제외
     """
     candidates = [m for m in mentions if m not in explicit_current] or list(mentions)
-    in_catalog = [m for m in candidates if _catalog_products(m, drugs, 1)]
+    in_catalog = [m for m in candidates if _catalog_products(m, drugs, 1)] if drugs else []
     target = (in_catalog or candidates)[-1]
     current = [m for m in mentions if m != target]
     return current, [target]
+
+
+def _de_products(config, target: str, limit: int = 3) -> List[Any]:
+    """약 이름 → 제품 (#24-4: drugs.json 대신). 제품·성분은 Neo4j, 효능·용법·주의사항은 PostgreSQL 문서.
+    허가 유효한 일반의약품을 먼저, 성분을 확인할 수 없는 제품은 뺀다. 그래프를 못 쓰면 []."""
+    if config is None or not target:
+        return []
+    try:
+        from agents.integrations.factory import create_graph_client, create_vector_client
+        from agents.integrations.mapping import drug_from_de_row, enrich_from_de
+        from agents.integrations.types import DataBackend
+
+        graph = create_graph_client(config)
+        if graph.backend == DataBackend.DISABLED:
+            return []
+        rows = graph.find_drug(target, limit=10) or []
+        rows.sort(key=lambda r: (not (r.get("is_otc") and r.get("is_active", True)), len(r.get("name") or "")))
+        try:
+            vector = create_vector_client(config)
+        except Exception:
+            vector = None
+        out = []
+        for r in rows:
+            if not r.get("item_seq"):
+                continue
+            stub, _ = drug_from_de_row({"item_seq": r["item_seq"], "name": r.get("name") or target}, [])
+            drug, kind = enrich_from_de(stub, {}, vector=vector, graph=graph)
+            if kind == "de":
+                out.append(drug)
+            if len(out) >= limit:
+                break
+        return out
+    except Exception:
+        return []
 
 
 def _catalog_products(target: str, drugs: List[Any], limit: int = 3) -> List[Any]:
@@ -679,20 +713,6 @@ def _catalog_products(target: str, drugs: List[Any], limit: int = 3) -> List[Any
 def _snippet(text: str, keywords: str, width: int = 90) -> Optional[str]:
     m = re.search(rf"[^.]{{0,{width}}}({keywords})[^.]{{0,{width}}}\.?", text or "")
     return m.group(0).strip() if m else None
-
-
-def _dur_hits(products: List[Any], current: List[str]) -> List[Dict[str, Any]]:
-    """카탈로그 DUR 병용금기 목록에서 복용약과 겹치는 항목. 복용약 1개당 1건으로 합침."""
-    hits: Dict[str, Dict[str, Any]] = {}
-    for p in products:
-        for c in current:
-            entry = next((e for e in p.combination_contraindication or [] if c in e), None)
-            if not entry:
-                continue
-            h = hits.setdefault(c, {"with": c, "entry": entry[:80], "level": "ban", "source": "식약처 DUR 병용금기",
-                                    "products": []})
-            h["products"].append({"item_seq": p.drug_id, "name": p.name_ko})
-    return list(hits.values())
 
 
 def _graph_check(config, current: List[str], target: str, age: Optional[int] = None):
@@ -794,7 +814,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         return ServiceResult(msg, trace.finalize(pipeline_status="partial").to_dict(), {}, phase="clarifying")
 
     main = target[0]
-    products = _catalog_products(main, drugs)
+    products = _catalog_products(main, drugs) or _de_products(config, main)
     vstatus, vnames, vnote = _vector_hits(config, f"{main} 효능 용법 주의사항")
     trace.add_step(
         step_id="retrieval_agent", agent="Retriever", status="success" if products else "warning",
@@ -802,7 +822,9 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         input_summary={"query": main},
         decision={"catalog_hits": [p.name_ko for p in products], "vector_status": vstatus, "vector_hits": vnames},
         evidence=[{"item_seq": p.drug_id, "name": p.name_ko, "snippet": (p.indications or "")[:120]} for p in products],
-        data_sources=["drugs.json (식약처 e약은요/허가정보)"] + (["postgresql/pgvector"] if vstatus == "success" else []),
+        data_sources=(["neo4j·postgresql (식약처 허가정보·e약은요)"] if products and not drugs else
+                      ["catalog (테스트 고정 데이터)"] if products else [])
+                     + (["postgresql/pgvector"] if vstatus == "success" else []),
     )
 
     # --- 근거 선별 (Reranker 역할: 질문 관련 주의사항 문장만) ---
@@ -829,7 +851,6 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
 
     # --- 상호작용 / 안전성 (Neo4j: DUR 병용금기 + 허가정보 병용 주의 + DUR 환자군 제한) ---
     findings: List[Dict[str, Any]] = []
-    dur = _dur_hits(products, current)
     age_flag = bool(age and age >= 65)
     if current or age_flag:
         gstatus, gfind, grestr, gnote, current_products, graph_target = _graph_check(config, current, main, age)
@@ -850,17 +871,10 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                                     else f.get("source") or "Neo4j"),
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed")})
-    neo4j_ban = any(f.get("type") == "contraindication" for f in gfind)
-    # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가'. 카탈로그(drugs.json) 병용금기로 대신 판정하지 않는다 (#24-2)
+    # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가' (#24-2)
     graph_unchecked = bool(current) and gstatus != "success"
-    for h in dur:
-        if neo4j_ban or graph_unchecked:  # Neo4j와 같은 DUR을 가리키면 한 줄만 / 그래프 미확인이면 카탈로그 판정 금지
-            continue
-        findings.append({"pair": [h["with"], main], "level": "ban", "severity": "high",
-                         "message": f"식약처 DUR 병용금기로 등록된 조합입니다 (예: {h['entry']})",
-                         "source": h["source"], "type": "dur", "effects": []})
     # 판정 근거 순서: DUR 병용금기 → 허가정보 병용 주의(심각도 높은 순) → 중복
-    order = {"contraindication": 0, "dur": 0, "label_caution": 1}
+    order = {"contraindication": 0, "label_caution": 1}
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
     restrictions = [{"group": r.get("group_name") or r.get("group"), "level": r.get("level"),
                      "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR"} for r in grestr]
@@ -874,9 +888,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                 + (" (Graph DB 미확인)" if graph_unchecked else ""),
         input_summary={"current": current, "target": main, "age": age},
         decision={"risk_level": risk, "findings": findings, "restrictions": restrictions, "graph_status": gstatus,
-                  "graph_note": gnote, "dur_hits": len(dur), "allergy_conflict": allergy_flag},
-        data_sources=(["neo4j (DUR + 허가정보 병용 주의)"] if gstatus == "success" else [])
-                     + (["drugs.json combination_contraindication (보조)"] if dur and not graph_unchecked else []),
+                  "graph_note": gnote, "allergy_conflict": allergy_flag},
+        data_sources=["neo4j (DUR + 허가정보 병용 주의)"] if gstatus == "success" else [],
         warnings=[gnote] if gstatus in ("warning", "failed") or graph_unchecked else [],
     )
 

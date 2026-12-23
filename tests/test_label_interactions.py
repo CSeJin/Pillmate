@@ -5,6 +5,7 @@ FakeNeo4j는 실제 de/scripts/graph_tools.py가 돌려주는 모양을 흉내 �
   메토트렉세이트 ↔ 이부프로펜: contraindication (DUR 병용금기)
   이부프로펜 + 65세 이상   : restriction (DUR 노인주의)
 """
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 import os
 import unittest
 from unittest.mock import patch
@@ -102,7 +103,7 @@ class FakeNeo4j(MockGraphClient):
 class _Base:
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(load_config().data_dir / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.lexicon = build_drug_lexicon(cls.drugs)
         cls.ibu = next(d for d in cls.drugs if "이부프로펜" in d.name_ko)
 

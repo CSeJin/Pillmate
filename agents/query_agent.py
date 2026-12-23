@@ -33,6 +33,18 @@ class QueryAnalysis:
     messages: List[str] = field(default_factory=list)
 
 
+_LEXICON_TERMS: set[str] | None = None
+
+
+def _lexicon_terms() -> set[str]:
+    global _LEXICON_TERMS
+    if _LEXICON_TERMS is None:
+        from agents.drug_lexicon import lexicon_names
+
+        _LEXICON_TERMS = {_normalize(n) for n in lexicon_names()}
+    return _LEXICON_TERMS
+
+
 def _collect_known_terms(drugs: Iterable[Drug], symptoms: Iterable[Symptom]) -> set[str]:
     terms: set[str] = set()
 
@@ -40,6 +52,7 @@ def _collect_known_terms(drugs: Iterable[Drug], symptoms: Iterable[Symptom]) -> 
         if symptom.name:
             terms.add(_normalize(symptom.name))
 
+    terms.update(_lexicon_terms())   # 약 이름 사전 (#24-4)
     for drug in drugs:
         terms.add(_normalize(drug.drug_id))
         terms.add(_normalize(drug.name_ko))

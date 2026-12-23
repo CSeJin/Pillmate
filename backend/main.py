@@ -17,7 +17,7 @@ load_project_env()
 os.environ.setdefault('USE_CHROMA', 'false')
 
 from backend.api import diagnosis, user, medicines, pharmacies, interaction_graph, auth, chats
-from agents.loader import load_drugs, load_symptoms
+from agents.loader import load_symptoms
 from backend.db import close_pool
 
 def configure_app_logging() -> None:
@@ -68,7 +68,7 @@ app.add_middleware(
 
 # RAG용 마스터 데이터를 서버 시작 시 로드
 DATA_DIR = Path(os.getenv('DATA_DIR', PROJECT_ROOT / 'data'))
-app.state.DRUGS = load_drugs(DATA_DIR / "drugs.json")
+app.state.DRUGS = []   # #24-4: drugs.json 제거. 약 정보·판정은 Neo4j·PostgreSQL
 app.state.SYMPTOMS = load_symptoms(DATA_DIR / "symptoms.json")
 
 

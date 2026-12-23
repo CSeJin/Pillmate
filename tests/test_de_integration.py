@@ -1,3 +1,4 @@
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 import unittest
 from pathlib import Path
 
@@ -74,7 +75,7 @@ class MockDePipelineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = Path(__file__).resolve().parents[1]
-        cls.drugs = load_drugs(root / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(root / "data" / "symptoms.json")
 
     def _ctx(self, ban: bool = False) -> DeIntegrationContext:
@@ -173,7 +174,7 @@ class LegacyRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = Path(__file__).resolve().parents[1]
-        cls.drugs = load_drugs(root / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(root / "data" / "symptoms.json")
 
     def test_legacy_only_when_de_disabled(self):

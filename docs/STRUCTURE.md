@@ -18,7 +18,7 @@ Pillmate/
 │   │   └── checks/          #   수동 점검 스크립트 (DAG에서 호출하지 않음)
 │   ├── dags/  docker/  colab/
 │   └── db/app/              #   회원 DB 마이그레이션·운영 SQL
-├── data/                    # drugs.json, symptoms.json (1단계에서 drugs.json 제거 예정)
+├── data/                    # symptoms.json, drug_lexicon.json (drugs.json은 제거, 테스트 고정 데이터는 tests/fixtures/)
 ├── tests/
 │   ├── test_*.py            #   단위 테스트 (외부 접속 없음)
 │   ├── regression/          #   0단계 회귀 테스트 위치

@@ -283,6 +283,12 @@ def _extract_drugs(text: str, drugs: List[Drug]) -> tuple[List[str], List[str]]:
         for ing in INGREDIENT_NAMES:
             if ing in text and ing not in names:
                 names.append(ing)
+        # 라우터와 같은 약 이름 사전 (#22·#24-4: drugs.json 제품명 대신)
+        from agents.service_router import build_drug_lexicon, find_drug_mentions
+
+        for name, _ in find_drug_mentions(text, build_drug_lexicon(drugs)):
+            if name not in names:
+                names.append(name)
 
     return _unique(ids), _unique(names)
 
