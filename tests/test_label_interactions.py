@@ -146,7 +146,7 @@ class GraphBackedDrugCheckTests(_Base, unittest.TestCase):
 
     def test_graph_unavailable_does_not_claim_safe(self):
         res = self.check("와파린 먹는데 이부프로펜 먹어도 돼?", graph=False)        # USE_DE_GRAPH=false
-        self.assertEqual(res.data_sources["drug_check"]["risk_level"], "moderate")
+        self.assertEqual(res.data_sources["drug_check"]["risk_level"], "unknown")   # #24-2: 그래프 미확인 = 확인 불가
         self.assertIn("확인하지 못했습니다", res.message)
         self.assertNotIn("특별한 상호작용이나 금기는 확인되지 않았습니다", res.message)
 
