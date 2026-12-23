@@ -1,4 +1,5 @@
 """최종 발표 데모 시나리오 A/B/C 회귀 테스트 (LLM·DB·외부 API 없이 실행)."""
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 import os
 import unittest
 from dataclasses import replace
@@ -44,12 +45,12 @@ class DemoScenarioTests(unittest.TestCase):
         self.assertTrue(any(st["status"] == "skipped" for st in t2["steps"]))
 
     def test_b_personalized_drug_check(self):
-        (low, src_low, _, _), = self.chat(["저는 30대 성인이고 현재 복용 중인 약이나 기저질환은 없습니다. 두통이 있는데 이부프로펜을 먹어도 될까요?"])
-        # 시연 환경처럼 Neo4j(DUR + 허가정보 병용 주의)가 연결된 상태
+        # 시연 환경처럼 Neo4j(제품·성분, DUR + 허가정보 병용 주의)가 연결된 상태. 제품도 그래프에서 찾는다 (#24-4)
         from agents.loader import load_drugs
         from tests.test_label_interactions import FakeNeo4j
-        fake = FakeNeo4j(load_drugs(load_config().data_dir / "drugs.json"))
+        fake = FakeNeo4j(load_drugs(LEGACY_DRUGS))
         with patch("agents.integrations.factory.create_graph_client", lambda cfg: fake):
+            (low, src_low, _, _), = self.chat(["저는 30대 성인이고 현재 복용 중인 약이나 기저질환은 없습니다. 두통이 있는데 이부프로펜을 먹어도 될까요?"])
             (high, src_high, trace, _), (inter, _, _, _) = self.chat([
                 "저는 70대이고 현재 와파린을 복용하고 있습니다. 두통이 있는데 이부프로펜을 먹어도 될까요?",
                 "와파린과 이부프로펜 사이에 어떤 약물 상호작용이 있는지 보여주세요.",

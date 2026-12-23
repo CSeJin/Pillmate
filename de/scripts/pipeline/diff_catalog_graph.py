@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[3]
-CATALOG = ROOT / "data" / "drugs.json"
+CATALOG = ROOT / "tests" / "fixtures" / "legacy_drugs.json"   # 예전 data/drugs.json (#24-4에서 테스트 고정 데이터로 이동)
 OUT_DIR = ROOT / "de" / "eval_results"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

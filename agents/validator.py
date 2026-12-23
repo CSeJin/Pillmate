@@ -17,14 +17,17 @@ class ValidationResult:
 def validate_decision(decision: RecommendationDecision, all_drugs: List[Drug]) -> ValidationResult:
     """추천 결과가 DB 근거와 안전성 기준을 만족하는지 검증한다."""
 
-    drug_ids = {drug.drug_id for drug in all_drugs}
-    drug_names = {drug.name_ko for drug in all_drugs}
+    # DB 근거: 테스트 고정 카탈로그에 있거나, DE(Neo4j 성분·PostgreSQL 문서)로 확인된 후보 (#24-4)
+    drug_ids = {drug.drug_id for drug in all_drugs or []}
+    drug_names = {drug.name_ko for drug in all_drugs or []}
     checks: List[str] = []
     errors: List[str] = []
 
     for item in decision.recommended:
         drug = item.retrieval.drug
-        if drug.drug_id not in drug_ids or drug.name_ko not in drug_names:
+        grounded = getattr(item.retrieval, "catalog_match", "catalog") == "de" or (
+            drug.drug_id in drug_ids and drug.name_ko in drug_names)
+        if not grounded:
             errors.append(f"DB에 없는 약 추천 감지: {drug.name_ko} ({drug.drug_id})")
         else:
             checks.append(f"DB 존재 검증 완료: {drug.name_ko}")

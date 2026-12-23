@@ -1,3 +1,4 @@
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 import unittest
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 class InteractionGraphApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(PROJECT_ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
 
     def _client(self):
         try:

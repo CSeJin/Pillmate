@@ -189,8 +189,9 @@ def llm_status() -> tuple[bool, str]:
     return is_llm_enabled(), f"USE_LLM={os.getenv('USE_LLM')}, OPENAI_API_KEY={'있음(' + str(len(key)) + '자)' if key else '없음'}"
 
 
-def make_ingredient_lookup(catalog: dict) -> Callable[[str], Optional[list[str]]]:
-    """추천 약 성분: drugs.json → 없으면 Neo4j(Drug-CONTAINS->Ingredient)."""
+def make_ingredient_lookup(catalog: Optional[dict] = None) -> Callable[[str], Optional[list[str]]]:
+    """추천 약 성분: Neo4j(Drug-CONTAINS->Ingredient). catalog는 테스트용 고정 데이터 (#24-4: drugs.json 제거)."""
+    catalog = catalog or {}
     graph = None
 
     def lookup(drug_id: str) -> Optional[list[str]]:
@@ -264,8 +265,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
     args = ap.parse_args(argv)
 
-    from agents.config import load_config, load_project_env
-    from agents.loader import load_drugs
+    from agents.config import load_project_env
 
     load_project_env()
     spec = json.loads(CASES_PATH.read_text(encoding="utf-8"))
@@ -273,7 +273,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.only:
         wanted = {x.strip() for x in args.only.split(",")}
         cases = [c for c in cases if c["id"] in wanted]
-    catalog = make_ingredient_lookup({d.drug_id: d for d in load_drugs(load_config().data_dir / "drugs.json")})
+    catalog = make_ingredient_lookup()
 
     timings = Timings()
     undo = install_probes(timings)

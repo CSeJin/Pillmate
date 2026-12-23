@@ -7,7 +7,7 @@ from typing import List, Optional, Tuple
 
 from agents.config import AppConfig, load_config
 from agents.conversation_agent import ConversationalAgent
-from agents.loader import load_drugs, load_symptoms
+from agents.loader import load_symptoms
 from agents.models import ConversationSession, Drug, Symptom
 
 
@@ -24,7 +24,7 @@ _symptoms_cache: Optional[List[Symptom]] = None
 def _load_catalog(config: AppConfig) -> tuple[List[Drug], List[Symptom]]:
     global _drugs_cache, _symptoms_cache
     if _drugs_cache is None or _symptoms_cache is None:
-        _drugs_cache = load_drugs(config.data_dir / "drugs.json")
+        _drugs_cache = []   # #24-4: drugs.json 제거. 약 정보·판정은 Neo4j·PostgreSQL에서 가져온다
         _symptoms_cache = load_symptoms(config.data_dir / "symptoms.json")
     return _drugs_cache, _symptoms_cache
 

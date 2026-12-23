@@ -1,6 +1,7 @@
 ﻿"""AI–DE 연동 추가 점검: 판정·stub·fallback·회귀·API 호환 (Mock only)."""
 
 from __future__ import annotations
+from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 
 import os
 import unittest
@@ -92,7 +93,7 @@ class VerdictHandlingTests(unittest.TestCase):
 class StubDrugTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.catalog = load_drugs(ROOT / "data" / "drugs.json")
+        cls.catalog = load_drugs(LEGACY_DRUGS)
 
     def test_stub_fields(self):
         row = {
@@ -142,7 +143,7 @@ class StubDrugTests(unittest.TestCase):
 class FallbackTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def test_pg_fail_fallback_legacy_true(self):
@@ -203,7 +204,7 @@ class FallbackTests(unittest.TestCase):
 class ConversationRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def _agent(self) -> ConversationalAgent:
@@ -245,7 +246,7 @@ class ConversationRegressionTests(unittest.TestCase):
 class PipelineRegressionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.drugs = load_drugs(ROOT / "data" / "drugs.json")
+        cls.drugs = load_drugs(LEGACY_DRUGS)
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def test_general_recommendation_legacy(self):
