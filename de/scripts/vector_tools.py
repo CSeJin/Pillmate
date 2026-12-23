@@ -268,6 +268,8 @@ class DrugVectorDB:
           - drug_permit section=summary (식약처 허가 제품 요약, 일반의약품·허가 유효만)
         otc_only=True(기본): 모든 후보를 허가정보 구분값으로 다시 확인해 전문의약품·허가 취소 제품 제외
           → 항목마다 etc_otc, otc_verified(허가정보에서 확인됐는지) 표시
+          → 허가정보에서 확인되지 않는 후보(품목기준코드 없음)도 제외: 안전 검사를 할 수 없어 추천될 수 없고
+            상위 자리만 차지한다. 예: e약은요에만 남은 허가 취소 한방제제 (평가 sym-07, #24-3)
         반환 항목의 item_seq가 비어 있으면 graph_tools.find_drug(name)으로 찾기
         """
         rows = self.search(query, "drug_efficacy", top_k=top_k * 3)
@@ -287,7 +289,7 @@ class DrugVectorDB:
 
     def _keep_otc(self, rows: list[dict]) -> list[dict]:
         """식약처 허가정보 기준으로 전문의약품·허가 취소 제품을 뺌 (e약은요·약학정보원 문서도 같은 기준으로 확인)
-        각 항목에 etc_otc / otc_verified 추가. 허가정보에서 제품을 못 찾은 항목은 otc_verified=False로 남김"""
+        각 항목에 etc_otc / otc_verified 추가. 허가정보에서 제품을 못 찾은 항목은 뺀다 (#24-3)"""
         seqs = [r["item_seq"] for r in rows if r.get("item_seq")]
         info = {}
         if seqs:
@@ -301,6 +303,8 @@ class DrugVectorDB:
             f = info.get(r.get("item_seq"))
             if f and (f["is_otc"] is False or f["is_active"] is False):
                 continue                                   # 전문의약품 또는 허가 취소 → 추천 후보에서 제외
+            if not f:
+                continue                                   # 허가정보에서 확인 불가 → 안전 검사 불가, 후보에서 제외
             r["etc_otc"] = f["etc_otc"] if f else None
             r["otc_verified"] = bool(f)
             out.append(r)
