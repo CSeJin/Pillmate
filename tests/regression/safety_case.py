@@ -52,7 +52,7 @@ def verdict_from(data_sources: Optional[dict[str, Any]], reply: str) -> Verdict:
     if not check:
         return Verdict("NONE", reply=reply)
     findings = list(check.get("findings") or [])
-    layout = "interaction_table" if check.get("interaction_only") else "drug_check"
+    layout = check.get("layout") or ("interaction_table" if check.get("interaction_only") else "drug_check")
     common = dict(findings=findings, target=check.get("target"), current=list(check.get("current") or []),
                   reply=reply, layout=layout)
     if any(f.get("level") == "ban" for f in findings):
