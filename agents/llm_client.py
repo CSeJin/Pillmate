@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from agents.config import load_project_env
@@ -35,6 +36,13 @@ def _client():
 # 호출은 모두 chat_completion()을 거치고, 실패는 종류별로 로그와 턴 기록(trace["llm"])에 남긴다.
 
 log = logging.getLogger("pillmate.llm")
+
+DEFAULT_MODEL = "gpt-4o-mini"
+
+
+def llm_model() -> str:
+    """사용할 모델 이름. 환경변수 OPENAI_MODEL 하나로 바꾼다 (#26, 기본 gpt-4o-mini)."""
+    return (os.getenv("OPENAI_MODEL") or DEFAULT_MODEL).strip()
 _turn = threading.local()
 
 FAILURE_KINDS = {
@@ -62,8 +70,8 @@ def classify_llm_error(exc: BaseException) -> str:
         return "timeout"
     if "APIConnectionError" in names:
         return "connection"
-    if "NotFoundError" in names:
-        return "model"
+    if "NotFoundError" in names or ("BadRequestError" in names and ("unsupported" in text or "model" in text)):
+        return "model"           # 없는 모델, 모델이 지원하지 않는 파라미터 (#26: temperature 등)
     if isinstance(exc, (json.JSONDecodeError, KeyError, ValueError, TypeError, AttributeError, IndexError)):
         return "parse"
     if "OpenAIError" in names or isinstance(exc, (OSError, ImportError)):
@@ -100,10 +108,51 @@ def note_exception(purpose: str, exc: BaseException) -> None:
         report_llm_failure(purpose, exc)
 
 
+# 모델별로 지원하지 않는 파라미터 (#26). 추론 모델(gpt-5 이후, o 계열)은 temperature 기본값(1)만 받는다
+_UNSUPPORTED: Dict[str, set] = {}
+_REASONING_PREFIX = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+
+
+def _adapt_params(kwargs: Dict[str, Any]) -> None:
+    model = kwargs.get("model") or ""
+    drop = set(_UNSUPPORTED.get(model, set()))
+    if model.startswith(_REASONING_PREFIX):
+        drop.add("temperature")
+        effort = os.getenv("OPENAI_REASONING_EFFORT", "").strip()   # 예: low, minimal — 지연을 줄이고 싶을 때
+        if effort and "reasoning_effort" not in kwargs:
+            kwargs["reasoning_effort"] = effort
+    for key in drop:
+        kwargs.pop(key, None)
+
+
+def _unsupported_param(exc: BaseException) -> Optional[str]:
+    """400 'unsupported_value'/'unsupported_parameter' 오류에서 파라미터 이름을 꺼낸다."""
+    body = getattr(exc, "body", None)
+    err = body.get("error", body) if isinstance(body, dict) else {}
+    param = (err or {}).get("param") if isinstance(err, dict) else None
+    if param and "unsupported" in str(exc):
+        return str(param)
+    m = re.search(r"'param':\s*'(\w+)'.*unsupported", str(exc))
+    return m.group(1) if m else None
+
+
 def chat_completion(purpose: str, **kwargs):
     """OpenAI chat.completions.create 공용 호출. 성공·실패를 기록하고, 실패는 다시 던진다."""
+    kwargs["model"] = kwargs.get("model") or llm_model()
+    _adapt_params(kwargs)
+    t0 = time.perf_counter()
     try:
-        response = _client().chat.completions.create(**kwargs)
+        try:
+            response = _client().chat.completions.create(**kwargs)
+        except Exception as exc:
+            param = _unsupported_param(exc)
+            if not param or param not in kwargs:
+                raise
+            # 모델이 지원하지 않는 파라미터는 빼고 한 번 다시 보낸다. 같은 모델의 다음 호출부터는 처음부터 뺀다
+            _UNSUPPORTED.setdefault(kwargs["model"], set()).add(param)
+            log.info("모델 %s는 %s를 지원하지 않아 빼고 다시 호출", kwargs["model"], param)
+            kwargs.pop(param, None)
+            response = _client().chat.completions.create(**kwargs)
     except Exception as exc:
         report_llm_failure(purpose, exc)
         try:
@@ -111,7 +160,13 @@ def chat_completion(purpose: str, **kwargs):
         except Exception:
             pass
         raise
-    _record({"purpose": purpose, "ok": True})
+    usage = getattr(response, "usage", None)
+    _record({
+        "purpose": purpose, "ok": True, "model": kwargs["model"],
+        "ms": round((time.perf_counter() - t0) * 1000, 1),                     # 호출별 시간·토큰 (#26)
+        "prompt_tokens": getattr(usage, "prompt_tokens", None),
+        "completion_tokens": getattr(usage, "completion_tokens", None),
+    })
     return response
 
 
@@ -132,6 +187,8 @@ def turn_summary() -> Dict[str, Any]:
         "calls": len(events),
         "failures": failures,
         "fallback_to_rules": bool(failures),
+        "usage": [{k: e.get(k) for k in ("purpose", "model", "ms", "prompt_tokens", "completion_tokens")}
+                  for e in events if e.get("ok")],
         "guarded": list(getattr(_turn, "guarded", None) or []),
     }
 
@@ -149,7 +206,7 @@ def llm_startup_check() -> Dict[str, Any]:
         kind = classify_llm_error(exc)
         return {"enabled": False, "kind": kind,
                 "reason": f"{FAILURE_KINDS.get(kind, kind)}: {type(exc).__name__}: {exc}"[:300]}
-    return {"enabled": True, "reason": "클라이언트 생성 확인"}
+    return {"enabled": True, "reason": f"클라이언트 생성 확인, 모델 {llm_model()}", "model": llm_model()}
 
 
 def log_llm_startup_check() -> Dict[str, Any]:
@@ -167,7 +224,7 @@ def extract_symptoms_llm(
     message: str,
     known_symptoms: List[str],
     *,
-    model: str = "gpt-4o-mini",
+    model: Optional[str] = None,
 ) -> Optional[List[str]]:
     if not is_llm_enabled():
         return None
@@ -208,7 +265,7 @@ def polish_response_llm(
     draft: str,
     user_message: str,
     *,
-    model: str = "gpt-4o-mini",
+    model: Optional[str] = None,
 ) -> Optional[str]:
     if not is_llm_enabled():
         return None

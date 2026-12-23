@@ -68,7 +68,7 @@ def orchestrate_turn_llm(
     session: ConversationSession,
     *,
     has_recommendation: bool = False,
-    model: str = "gpt-4o-mini",
+    model: Optional[str] = None,
 ) -> Optional[TurnPlan]:
     if not is_llm_enabled():
         return None
@@ -159,7 +159,7 @@ def generate_rag_reply_llm(
     pipeline_result: PipelineResult,
     draft_message: str,
     *,
-    model: str = "gpt-4o-mini",
+    model: Optional[str] = None,
 ) -> Optional[str]:
     if not is_llm_enabled():
         return None
