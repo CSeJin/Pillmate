@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections import defaultdict
@@ -233,6 +234,7 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     guarded = 0
     follow_ups = 0
     turn_log: list[dict] = []
+    llm_usage: list[dict] = []
     while messages:
         text = messages.pop(0)
         t0 = time.perf_counter()
@@ -243,6 +245,7 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
         for failure in ((trace or {}).get("llm") or {}).get("failures") or []:   # #18: 엔진이 남긴 LLM 실패
             llm_failures[failure.get("kind", "other")] += 1
         guarded += len(((trace or {}).get("llm") or {}).get("guarded") or [])   # #21: 단정 차단
+        llm_usage += ((trace or {}).get("llm") or {}).get("usage") or []        # #26: 호출 위치·시간·토큰
         auto = case["category"] in ("symptom", "safety")
         if not messages and auto and not is_terminal(sources, trace) and follow_ups < MAX_FOLLOW_UPS:
             messages.append(FOLLOW_UP)
@@ -254,7 +257,24 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
                                        **({"llm_guarded": guarded} if guarded else {})},
                       catalog=catalog)
     result.turn_log = turn_log
+    result.llm_usage = llm_usage
     return result
+
+
+def summarize_usage(usage: list[dict]) -> dict:
+    """호출 위치별 호출 수·평균 시간·평균 입력/출력 토큰 (#26)."""
+    by: dict[str, list[dict]] = defaultdict(list)
+    for u in usage:
+        by[u.get("purpose") or "?"].append(u)
+    out = {}
+    for purpose, rows in sorted(by.items(), key=lambda kv: -sum(r.get("ms") or 0 for r in kv[1])):
+        def avg(k):
+            vals = [r[k] for r in rows if r.get(k) is not None]
+            return round(sum(vals) / len(vals), 1) if vals else None
+        out[purpose] = {"calls": len(rows), "avg_ms": avg("ms"), "avg_prompt_tokens": avg("prompt_tokens"),
+                        "avg_completion_tokens": avg("completion_tokens"),
+                        "total_ms": round(sum(r.get("ms") or 0 for r in rows))}
+    return out
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -327,6 +347,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print(f"  🛡️ LLM 단정 차단 {guarded_total}회" + (" → 초안 또는 약사 상담 안내로 대체됨" if guarded_total else ""))
                 if failed:
                     print(f"  ⚠️ LLM 실패 {sum(failed.values())}회 {dict(failed)} → 해당 턴은 규칙 기반으로 처리됨")
+                if mode == "llm":
+                    from agents.llm_client import llm_model
+
+                    runs[mode]["model"] = llm_model()
+                    runs[mode]["llm_by_purpose"] = summarize_usage([u for r in results[before:] for u in r.llm_usage])
+                    for purpose, u in runs[mode]["llm_by_purpose"].items():
+                        print(f"  {purpose:18} {u['calls']:3}회  평균 {(u['avg_ms'] or 0) / 1000:4.1f}s  "
+                              f"입력 {u['avg_prompt_tokens']} / 출력 {u['avg_completion_tokens']} 토큰")
                 if mode == "llm" and llm_calls == 0:
                     print("  ⚠️ llm 모드인데 LLM 호출이 0번 → 이 모드 결과는 LLM 미사용")
     finally:
@@ -336,6 +364,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     report = summarize(results, runs, spec.get("version", "?"))
     args.out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
+    model = (runs.get("llm") or {}).get("model")
+    if model and model != "gpt-4o-mini":          # 모델 비교 실행은 파일 이름에 모델을 붙인다 (#26)
+        stamp += "-" + re.sub(r"[^A-Za-z0-9.\-]+", "-", model)
     (args.out / f"{stamp}.json").write_text(json.dumps(report["data"], ensure_ascii=False, indent=1), encoding="utf-8")
     (args.out / f"{stamp}.md").write_text(report["markdown"], encoding="utf-8")
     print("\n" + report["headline"])

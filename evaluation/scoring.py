@@ -26,6 +26,7 @@ class CaseResult:
     component_calls: dict[str, int] = field(default_factory=dict)
     recommended: list[dict] = field(default_factory=list)
     turn_log: list[dict] = field(default_factory=list)   # 턴별 질문·답변·단계 요약 (원인 진단용)
+    llm_usage: list[dict] = field(default_factory=list)  # LLM 호출별 위치·모델·시간·토큰 (#26)
 
 
 # ── 응답에서 사실 꺼내기 ──────────────────────────────────────────────
@@ -168,7 +169,9 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
                                "component_ms": comp_total, "other_ms": other, "by_category": by_cat,
                                "warmup_ms": runs.get(mode, {}).get("warmup_ms"),
                                "llm_calls": runs.get(mode, {}).get("llm_calls")}
-        headline_parts.append(f"[{mode}] 통과 {passed}/{len(rs)} ({passed / len(rs):.0%}) · p50 {p50 / 1000:.2f}s · p95 {p95 / 1000:.2f}s")
+        model = (runs.get(mode) or {}).get("model")
+        headline_parts.append(f"[{mode}{' ' + model if model else ''}] 통과 {passed}/{len(rs)} ({passed / len(rs):.0%})"
+                              f" · p50 {p50 / 1000:.2f}s · p95 {p95 / 1000:.2f}s")
 
         lines.append(f"## {mode} 모드\n")
         lines.append(f"- 통과율: **{passed}/{len(rs)} ({passed / len(rs):.0%})**")
@@ -178,6 +181,7 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
             lines.append(f"- 준비 턴: {info['warmup_ms'] / 1000:.1f}s (첫 모드는 콜드 스타트: 모델 로드·DB 캐시)")
         if mode == "llm":
             calls = info.get("llm_calls")
+            lines.append(f"- 모델: `{info.get('model', '?')}`")
             lines.append(f"- LLM 호출: {calls}회" + (" ⚠️ 0회 → 이 결과는 LLM 미사용" if calls == 0 else ""))
         failed = info.get("llm_failures") or {}
         if failed:
@@ -186,6 +190,16 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
         if mode == "llm" or info.get("llm_guarded"):
             lines.append(f"- 🛡️ LLM 단정 차단: {info.get('llm_guarded', 0)}회 (초안 또는 약사 상담 안내로 대체)")
         lines.append("")
+        by_purpose = info.get("llm_by_purpose") or {}
+        if by_purpose:
+            lines.append("| LLM 호출 위치 | 호출 | 평균 시간 | 평균 입력 토큰 | 평균 출력 토큰 | 합계 시간 |")
+            lines.append("| --- | --- | --- | --- | --- | --- |")
+            for purpose, u in by_purpose.items():
+                lines.append(f"| {purpose} | {u['calls']} | {(u['avg_ms'] or 0) / 1000:.2f}s | "
+                             f"{u['avg_prompt_tokens'] if u['avg_prompt_tokens'] is not None else '-'} | "
+                             f"{u['avg_completion_tokens'] if u['avg_completion_tokens'] is not None else '-'} | "
+                             f"{u['total_ms'] / 1000:.1f}s |")
+            lines.append("")
         lines.append("| 범주 | 통과 | p50 |")
         lines.append("| --- | --- | --- |")
         for cat, s in by_cat.items():
