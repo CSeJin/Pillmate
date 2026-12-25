@@ -5,8 +5,18 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-os.environ.update(USE_CHROMA="false", USE_DE_VECTOR="false", USE_DE_GRAPH="false",
-                  USE_LLM="false", OPENAI_API_KEY="", SERVICE_VECTOR_SEARCH="false")
+# 이 모듈의 테스트 동안만 외부 연결을 끈다. 모듈 수준에서 os.environ을 바꾸면 수집 단계에서
+# 다른 파일의 테스트까지 DE 검색이 꺼진 채로 돈다 (#75)
+_ENV = patch.dict(os.environ, {"USE_CHROMA": "false", "USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false",
+                               "USE_LLM": "false", "OPENAI_API_KEY": "", "SERVICE_VECTOR_SEARCH": "false"})
+
+
+def setUpModule():
+    _ENV.start()
+
+
+def tearDownModule():
+    _ENV.stop()
 
 from agents.chat_service import create_chat, send_message  # noqa: E402
 from agents.config import load_config  # noqa: E402

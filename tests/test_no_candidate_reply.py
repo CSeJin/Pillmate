@@ -1,4 +1,5 @@
 """추천 후보가 없을 때: 다음 후보를 이어서 검토하고, 답은 템플릿으로 상담 권고를 남긴다 (#75)."""
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -60,14 +61,19 @@ def test_first_batch_with_one_safe_is_unchanged():
     assert seen == [["이부", "타이", "아스"]]     # 그래프 호출이 늘지 않는다
 
 
+def _config():
+    """legacy 보충 없이 Mock 검색 결과만 보도록 고정한다."""
+    return replace(load_config(), use_de_vector=True, de_fallback_legacy=False, de_retrieval_top_k_multiplier=3)
+
+
 def test_retrieval_returns_pool_beyond_top_k():
     rows = [{"item_seq": f"9000000{i:02d}", "name": f"약{i}", "score": 0.9 - i / 100, "doc_type": "drug_efficacy",
              "text": "두통"} for i in range(10)]
     ctx = DeIntegrationContext(vector=MockVectorClient(rows=rows), graph=MockGraphClient(),
                                fallback_legacy=False, prefer_de=True)
     ui = UserInput(symptoms=["두통"])
-    pool, _, _ = retrieve_candidates(ui, [], top_k=3, config=load_config(), de_ctx=ctx, pool_size=9)
-    top, _, _ = retrieve_candidates(ui, [], top_k=3, config=load_config(), de_ctx=ctx)
+    pool, _, _ = retrieve_candidates(ui, [], top_k=3, config=_config(), de_ctx=ctx, pool_size=9)
+    top, _, _ = retrieve_candidates(ui, [], top_k=3, config=_config(), de_ctx=ctx)
     assert len(top) == 3 and len(pool) == 9
     assert [r.drug.drug_id for r in pool[:3]] == [r.drug.drug_id for r in top]
 
@@ -82,7 +88,7 @@ def test_eval_ranking_capture_keeps_pool():
                                fallback_legacy=False, prefer_de=True)
     ranked: list = []
     with capture_ranking(ranked):
-        pool, _, _ = retrieve_candidates(UserInput(symptoms=["두통"]), [], top_k=3, config=load_config(),
+        pool, _, _ = retrieve_candidates(UserInput(symptoms=["두통"]), [], top_k=3, config=_config(),
                                          de_ctx=ctx, pool_size=9)
     assert len(pool) == 9 and len(ranked) == 9
 
