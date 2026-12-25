@@ -18,7 +18,7 @@ import re
 import sys
 import time
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -213,6 +213,16 @@ def make_ingredient_lookup(catalog: Optional[dict] = None) -> Callable[[str], Op
     return lookup
 
 
+def graph_unavailable():
+    """profile.graph_down: 그래프 조회가 실패한 상황을 재현한다 (#24-2, 판정 UNKNOWN 문항)."""
+    from unittest.mock import patch
+
+    from agents import service_agents
+
+    failed = ("failed", [], [], "Graph DB 조회 실패: 평가셋 graph_down", [], None)
+    return patch.object(service_agents, "_graph_check", return_value=failed)
+
+
 def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     from agents.chat_service import create_chat, send_message
     from agents.config import load_config
@@ -235,10 +245,12 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     follow_ups = 0
     turn_log: list[dict] = []
     llm_usage: list[dict] = []
+    down = bool(profile.get("graph_down"))
     while messages:
         text = messages.pop(0)
         t0 = time.perf_counter()
-        bundle, reply, _, sources, trace = send_message(bundle, text)
+        with graph_unavailable() if down else nullcontext():
+            bundle, reply, _, sources, trace = send_message(bundle, text)
         wall += (time.perf_counter() - t0) * 1000
         turns += 1
         turn_log.append(turn_record(text, reply, trace, sources))

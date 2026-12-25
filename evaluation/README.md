@@ -14,6 +14,15 @@ PILLMATE_ENV=local python -m evaluation.run --cases other.json     # 다른 평�
 
 결과는 `evaluation/results/<날짜-시각>.md`(표)와 `.json`(원자료)으로 남는다. 기준선으로 쓸 결과의 `.md`만 커밋한다.
 
+## 약 조합 문항 샘플링 (#39)
+
+```bash
+PILLMATE_ENV=local python de/scripts/eval/sample_interaction_cases.py   # Neo4j 필요
+```
+
+목표(BAN 12·CAUTION 높음 10·보통 8·OK 10)에서 모자란 수만 `evaluation/drafts/interaction_draft.jsonl`에 초안으로 나온다. 검수 뒤 `eval-v1.json`에 합친다. `profile.graph_down` 문항(int-10~14)은 그래프 조회 실패를 재현해 `UNKNOWN`을 확인한다.
+
+
 ## 문항 (`eval-v1.json`)
 
 형식 검사와 v0.1 변환은 `evaluation/schema.py`. 실행 전에 형식을 검사하고, 오류가 있으면 실행하지 않는다.
