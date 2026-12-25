@@ -32,7 +32,7 @@ from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT_PATH = ROOT / "data" / "drug_lexicon.json"
-CASES_PATH = ROOT / "evaluation" / "cases.json"
+CASES_PATH = ROOT / "evaluation" / "eval-v1.json"
 SYMPTOMS_PATH = ROOT / "data" / "symptoms.json"
 
 # 성분명에서 떼는 염·수화물 표기 (사용자는 "와파린나트륨"이 아니라 "와파린"이라고 말한다)
@@ -176,7 +176,10 @@ def check(lex: dict) -> dict:
         "broad_products": dict(sorted(multi.items(), key=lambda kv: -len(kv[1]))[:30]),
     }
     spec = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-    pair_names = sorted({n for c in spec["cases"] for n in (c.get("expect") or {}).get("pair", [])})
+    def pair_of(expect: dict) -> list:       # v1: expect.verdict.pair, v0.1: expect.pair
+        return (expect.get("verdict") or {}).get("pair") or expect.get("pair") or []
+
+    pair_names = sorted({n for c in spec["cases"] for n in pair_of(c.get("expect") or {})})
     report["eval_missing"] = [n for n in pair_names if n not in lex["ingredients"] and n not in lex["products"]]
     # 약 이름이 없어야 하는 문장에서 걸리는 이름 = 라우터 오탐 후보
     texts = [m for c in spec["cases"] if c["category"] in ("emergency", "symptom") for m in c["messages"]]
