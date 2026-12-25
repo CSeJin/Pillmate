@@ -211,6 +211,8 @@ class DrugVectorDB:
           - drug_permit section=summary (식약처 허가 제품 요약, 일반의약품·허가 유효만)
         otc_only=True(기본): 모든 후보를 허가정보 구분값으로 다시 확인해 전문의약품·허가 취소 제품 제외
           → 항목마다 etc_otc, otc_verified(허가정보에서 확인됐는지) 표시
+          → 수출용 제품 제외 (국내에서 살 수 없음, #82)
+          → 품목코드를 채운 뒤 같은 품목이 되면 점수가 높은 1개만 남김 (#82)
           → 허가정보에서 확인되지 않는 후보(품목기준코드 없음)도 제외: 안전 검사를 할 수 없어 추천될 수 없고
             상위 자리만 차지한다. 예: e약은요에만 남은 허가 취소 한방제제 (평가 sym-07, #24-3)
         반환 항목의 item_seq가 비어 있으면 graph_tools.find_drug(name)으로 찾기
@@ -226,9 +228,10 @@ class DrugVectorDB:
                 merged[key] = r
         out = list(merged.values())
         self._fill_item_seq(out)
+        out = [r for r in out if not _is_export_only(r.get("name"))]
         if otc_only:
             out = self._keep_otc(out)
-        return out[:top_k]
+        return _unique_items(out)[:top_k]
 
     def _keep_otc(self, rows: list[dict]) -> list[dict]:
         """식약처 허가정보 기준으로 전문의약품·허가 취소 제품을 뺌 (e약은요·약학정보원 문서도 같은 기준으로 확인)
@@ -237,7 +240,7 @@ class DrugVectorDB:
         info = {}
         if seqs:
             for f in self._rows(
-                    f"SELECT DISTINCT ON (item_seq) item_seq, is_otc, is_active, metadata->>'etc_otc' AS etc_otc "
+                    f"SELECT DISTINCT ON (item_seq) item_seq, name, is_otc, is_active, metadata->>'etc_otc' AS etc_otc "
                     f"FROM {self.table} WHERE doc_type = 'drug_permit' AND section = 'summary' AND item_seq = ANY(%s) "
                     f"ORDER BY item_seq, chunk_index", [seqs]):
                 info[f["item_seq"]] = f
@@ -248,6 +251,8 @@ class DrugVectorDB:
                 continue                                   # 전문의약품 또는 허가 취소 → 추천 후보에서 제외
             if not f:
                 continue                                   # 허가정보에서 확인 불가 → 안전 검사 불가, 후보에서 제외
+            if _is_export_only(f.get("name")):
+                continue                                   # e약은요 이름에는 수출용 표시가 없을 수 있음
             r["etc_otc"] = f["etc_otc"] if f else None
             r["otc_verified"] = bool(f)
             out.append(r)
@@ -263,7 +268,8 @@ class DrugVectorDB:
             f"  SELECT regexp_replace(lower(regexp_replace(name, '\\([^)]*\\)|\\s', '', 'g')), '밀리그[램람]', 'mg', 'g') AS k, "
             f"         item_seq, name, is_otc, is_active "
             f"  FROM {self.table} WHERE doc_type = 'drug_permit' AND section = 'summary' AND chunk_index = 0"
-            f") t WHERE k = ANY(%s) ORDER BY k, is_active DESC NULLS LAST, is_otc DESC NULLS LAST", [list(need)])
+            f") t WHERE k = ANY(%s) ORDER BY k, is_active DESC NULLS LAST, is_otc DESC NULLS LAST, "
+            f"(position('수출용' in name) > 0), item_seq", [list(need)])
         by_key = {f["k"]: f for f in found}
         for r in rows:
             if not r.get("item_seq") and (f := by_key.get(_norm_name(r.get("name")))):
@@ -412,6 +418,24 @@ def _norm_name(name: str | None) -> str:
     """'타이레놀정500밀리그람(아세트아미노펜)' → '타이레놀정500mg' (괄호·공백 제거, 단위 통일)"""
     n = re.sub(r"\([^)]*\)|\s", "", name or "").lower()
     return re.sub(r"밀리그[램람]", "mg", n)   # '325mg' = '325밀리그램' = '325밀리그람'
+
+
+def _is_export_only(name: str | None) -> bool:
+    """'…(수출용)' 제품. '(수출명: …)'만 있는 제품은 국내에서도 파는 것이라 남긴다."""
+    return bool(re.search(r"수출\s*(전)?용", name or ""))
+
+
+def _unique_items(rows: list[dict]) -> list[dict]:
+    """품목코드가 같거나, 이름으로 품목코드를 채운 항목의 제품명이 앞 항목과 같으면 뺀다 (rows는 점수순)."""
+    seqs, names, out = set(), set(), []
+    for r in rows:
+        seq, name = r.get("item_seq"), _norm_name(r.get("name"))
+        if (seq and seq in seqs) or (r.get("item_seq_from") and name in names):
+            continue
+        seqs.add(seq)
+        names.add(name)
+        out.append(r)
+    return out
 
 
 def _join_chunks(chunks: list[str]) -> str:

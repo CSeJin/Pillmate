@@ -127,6 +127,7 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
         ingredient=ingredients,
         indications=indications[:2000],
         dosage=(sections.get("usage") or "")[:2000],
+        label_usage=(sections.get("permit_summary") or "").partition("용법:")[2].strip()[:2000],
         warnings=warnings[:4000],
         category=None,
         updated_date=None,

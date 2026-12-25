@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from agents.config import AppConfig
     from agents.integrations.context import DeIntegrationContext
 
+from agents.candidate_filter import fits_age
 from agents.integrations.mapping import build_symptom_queries, drug_from_de_row, enrich_from_de
 from agents.integrations.types import DataBackend, VectorSearchOutcome
 
@@ -228,6 +229,9 @@ def retrieve_top_k(
     return scored_results[:top_k]
 
 
+AGE_REFILL = 5   # 어린이용을 빼고 후보가 모자랄 때를 대비해 더 받아 두는 배수 (#82)
+
+
 def _retrieve_from_postgresql(
     user_input: UserInput,
     drugs: List[Drug],
@@ -240,15 +244,21 @@ def _retrieve_from_postgresql(
     pool_size: int = 0,
 ) -> Tuple[List[RetrievalResult], VectorSearchOutcome]:
     queries = build_symptom_queries(user_input, user_text)
-    outcome = de_ctx.vector.search_drugs(queries, top_k=max(top_k * multiplier, top_k))
+    wanted = max(top_k * multiplier, top_k)
+    limit = max(pool_size, top_k)
+    outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL)
     if not outcome.ok or not outcome.rows:
         return [], outcome
 
     results: List[RetrievalResult] = []
-    for row in outcome.rows:
+    for index, row in enumerate(outcome.rows):
+        if index >= wanted and len(results) >= limit:   # 앞 순위에서 다 채웠으면 더 보강하지 않는다
+            break
         drug, match_kind = drug_from_de_row(row, drugs)
         if match_kind == "stub":   # drugs.json에 없으면 Neo4j 성분·PostgreSQL 제품 문서로 채운다 (#24)
             drug, match_kind = enrich_from_de(drug, row, vector=de_ctx.vector, graph=de_ctx.graph)
+        if not fits_age(drug, user_input.age):   # 성인에게 어린이용 제품 제외 (#82)
+            continue
         de_score = float(row.get("score") or 0.0)
         rule = score_drug(user_input, drug)
         total = de_score * de_vector_weight + rule.score * 0.25
@@ -273,7 +283,7 @@ def _retrieve_from_postgresql(
             )
         )
     results.sort(key=lambda r: r.score, reverse=True)
-    return results[:max(pool_size, top_k)], outcome
+    return results[:limit], outcome
 
 
 def retrieve_candidates(
