@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Sequence
 
 RULES_PATH = Path(__file__).resolve().parents[1] / "data" / "safety_rules.json"
 _NEGATED = re.compile(r"^.{0,6}?(없|아니|아닌)")
-_ALLERGY_CUE = re.compile(r"알레르기|알러지|과민|두드러기|부작용")
+_ALLERGY_CUE = re.compile(r"알레르기|알러지|과민|두드러기|부작용|아스피린\s*(유발\s*|성\s*)?천식")
 
 
 @lru_cache(maxsize=1)
@@ -17,6 +17,11 @@ def load_rules() -> List[Dict[str, Any]]:
     data = json.loads(RULES_PATH.read_text(encoding="utf-8"))   # 없으면 조용히 넘기지 않고 실패
     sets = data["ingredient_sets"]
     return [{**r, "ingredients": [i for s in r["sets"] for i in sets[s]]} for r in data["rules"]]
+
+
+def load_keep_reasons() -> Dict[str, str]:
+    """허가정보 근거 문장 없이 규칙에 남기는 성분과 그 이유 (#69)."""
+    return json.loads(RULES_PATH.read_text(encoding="utf-8"))["keep_reasons"]
 
 
 def _mentions(rule: Dict[str, Any], text: str) -> bool:
