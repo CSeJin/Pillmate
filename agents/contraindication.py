@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
+from agents.drug_lexicon import ingredients_of_name
 from agents.integrations.graph_client import DrugGraphClient
 from agents.integrations.safety_de import merge_assess_into_contraindication, run_neo4j_assess
 from agents.integrations.types import DataBackend
@@ -87,6 +88,8 @@ def _extract_current_ingredients(user_input: UserInput, drugs: List[Drug]) -> Se
     lookup = _current_drug_lookup(drugs)
     ingredients: Set[str] = set()
     for key in user_input.current_drug_ids + user_input.current_drug_names:
+        # "타이레놀"처럼 카탈로그 제품명과 다른 표기도 성분으로 푼다 (#55)
+        ingredients.update(_norm(i) for i in ingredients_of_name(key))
         drug = lookup.get(_norm(key))
         if drug:
             for ingredient in drug.ingredient:
@@ -121,6 +124,7 @@ def check_drug_contraindication(
     if duplicated:
         warnings.append(f"현재 복용약과 중복 성분 감지: {', '.join(duplicated)}")
         penalty += 3.0
+        blocked = True   # 이미 먹는 성분은 추천하지 않는다 (#55)
 
     forbidden: set[str] = set()
     for chunk in candidate.child_chunks:

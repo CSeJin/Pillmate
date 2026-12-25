@@ -57,12 +57,14 @@ from agents.slot_extractor import (
 from agents.symptom_utils import dedupe_symptoms_for_chat
 from agents.emergency import EmergencySignal
 from agents.drug_typo import correct_typos
+from agents.followup import followup_pair, says_pregnant, with_discussed_drugs
 from agents.service_router import (
     COMMON_RX_DRUGS, RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message,
 )
 from agents.service_agents import (
     add_typo_notice,
     handle_drug_check,
+    handle_drug_followup,
     handle_emergency,
     handle_emergency_followup,
     handle_graph,
@@ -397,8 +399,12 @@ class ConversationalAgent:
         context = user_text or self._latest_user_text(session)
         if self.config.show_reasoning:
             self.trace_sink.begin()
+        last = session.service_state.get("last_drug_check")
+        review_input, discussed = with_discussed_drugs(session.user_input, last)   # 앞서 물어본 약 (#55)
+        if last:
+            session.service_state["last_drug_check"] = {**last, "superseded": True}
         result = run_enhanced_pipeline_core(
-            session.user_input,
+            review_input,
             self.drugs,
             self.symptoms_for_safety,
             top_k=self.config.top_k,
@@ -420,6 +426,9 @@ class ConversationalAgent:
                 session=session,
                 result=result,
             )
+            if discussed:
+                message = (f"※ 앞에서 물어보신 {', '.join(discussed)}을(를) 함께 드실 수 있다고 보고 걸렀습니다. "
+                           f"병용 주의는 약사에게 확인해 주세요. 드시지 않는다면 알려주세요.\n\n{message}")
             session.last_pipeline_summary = message
 
         debug_trace = (
@@ -479,6 +488,12 @@ class ConversationalAgent:
         ui = session.user_input
 
         in_emergency = session.phase == ConversationPhase.EMERGENCY
+        last = st.get("last_drug_check")
+        pair = None
+        if not in_emergency and route.intent in {
+            ServiceIntent.NONE, ServiceIntent.DRUG_CHECK, ServiceIntent.INTERACTION,
+        }:
+            pair = followup_pair(text, route.drug_mentions, last)
         if in_emergency and route.intent not in {
             ServiceIntent.EMERGENCY, ServiceIntent.PHARMACY, ServiceIntent.SCHEDULE,
         }:
@@ -497,6 +512,12 @@ class ConversationalAgent:
                 text, route, st, list(ui.current_drug_names), lexicon,
                 interaction_checker=make_graph_pair_checker(self.config),
             )
+        elif pair:
+            ui.age = extract_age(text) or ui.age
+            if says_pregnant(text) and "임신" not in ui.conditions:
+                ui.conditions.append("임신")
+                session.confirmed_slots.add("conditions")
+            result = handle_drug_followup(text, route, ui, self.drugs, lexicon, last, pair, config=self.config)
         elif route.intent in {ServiceIntent.INTERACTION, ServiceIntent.DRUG_CHECK}:
             age = extract_age(text)
             if age and not ui.age:
