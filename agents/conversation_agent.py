@@ -29,7 +29,7 @@ from agents.trace_sink import NullTraceSink, TraceSink
 from agents.off_topic import has_off_topic_keyword, is_medical_related
 from agents.slot_extractor import SlotExtractionResult, canonical_symptom
 from agents.llm_client import begin_turn, extract_symptoms_llm, is_llm_enabled, note_guard, polish_response_llm, turn_summary
-from agents.assertion_guard import guard_polished, strip_assertions
+from agents.assertion_guard import guard_polished, strip_assertions, strip_pending
 from agents.llm_orchestrator import (
     TurnPlan,
     generate_rag_reply_llm,
@@ -285,6 +285,8 @@ class ConversationalAgent:
     def _guard_polished(text: str, draft: str, purpose: str) -> str:
         """판정 초안에 없던 복용 가능 단정이 생기면 초안으로 되돌린다 (#21)."""
         text, found = guard_polished(text, draft)
+        if not found and strip_pending(text)[1]:     # 다듬은 답이 대기 안내를 넣으면 초안 (#57)
+            text, found = draft, strip_pending(text)[1]
         if found:
             note_guard(purpose, found)
         return text
@@ -293,6 +295,8 @@ class ConversationalAgent:
     def _guard_plan_reply(reply: str) -> str:
         """그래프 판정 없이 LLM이 쓴 답변에서 단정 문장을 뺀다 (#21)."""
         text, found = strip_assertions(reply)
+        text, pending = strip_pending(text)          # "확인해 보겠습니다"로 끝나는 답 차단 (#57)
+        found = found + pending
         if found:
             note_guard("orchestrate_turn", found)
         return text
