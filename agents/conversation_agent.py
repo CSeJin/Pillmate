@@ -55,7 +55,8 @@ from agents.slot_extractor import (
     replace_primary_symptoms,
 )
 from agents.symptom_utils import dedupe_symptoms_for_chat
-from agents.service_router import ServiceIntent, build_drug_lexicon, extract_age, route_message
+from agents.emergency import EmergencySignal
+from agents.service_router import RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message
 from agents.service_agents import (
     handle_drug_check,
     handle_emergency,
@@ -330,8 +331,9 @@ class ConversationalAgent:
 
         self._apply_turn_plan(session, plan)
 
+        # 규칙이 놓쳐도 LLM이 응급으로 보면 추천하지 않는다. LLM은 응급을 추가할 수만 있다 (#51)
         if plan.is_emergency:
-            return self._run_recommendation(session, user_text=text)
+            return self._llm_emergency(session, text)
 
         if self._last_pipeline_result and not plan.run_recommendation:
             if plan.reply:
@@ -353,6 +355,14 @@ class ConversationalAgent:
             msg = SLOT_QUESTIONS.get(next_slot or "symptoms", WELCOME_MESSAGE)
         session.phase = ConversationPhase.CLARIFYING
         return self._respond(session, msg)
+
+    def _llm_emergency(self, session: ConversationSession, text: str) -> ConversationResponse:
+        signal = EmergencySignal(
+            detected=True, signals=["응급 의심 증상"],
+            reasons=["응급 의심 증상: 말씀하신 내용에 지체하면 위험할 수 있는 상황이 있습니다"], level="urgent",
+        )
+        route = RouteDecision(ServiceIntent.EMERGENCY, "LLM 턴 분석에서 응급 의심", signal, [])
+        return self._apply_service_result(session, handle_emergency(text, route, session.user_input))
 
     def _resolve_symptoms_from_message(self, message: str) -> List[str]:
         extraction = extract_slots_from_message(
@@ -511,7 +521,10 @@ class ConversationalAgent:
                 session.confirmed_slots.add("current_meds")
             return None
 
-        st.update(result.state)
+        return self._apply_service_result(session, result)
+
+    def _apply_service_result(self, session: ConversationSession, result) -> ConversationResponse:
+        session.service_state.update(result.state)
         session.phase = ConversationPhase(result.phase)
         session.pending_slot = None
         if self.config.show_reasoning and result.reasoning_trace:

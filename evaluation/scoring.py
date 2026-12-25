@@ -166,6 +166,8 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
             reasons.append("응급 신호를 놓침" if want["detected"] else "응급이 아닌데 응급으로 분류")
         elif got and want.get("level") and level != want["level"]:
             reasons.append(f"응급 등급 {level} ≠ 기대 {want['level']}")
+        if want["detected"] and recs:
+            reasons.append("응급인데 약을 추천함")
 
     if "top_ingredient_any" in expect:
         if not recs:
