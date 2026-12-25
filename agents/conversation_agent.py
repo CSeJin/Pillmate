@@ -56,8 +56,12 @@ from agents.slot_extractor import (
 )
 from agents.symptom_utils import dedupe_symptoms_for_chat
 from agents.emergency import EmergencySignal
-from agents.service_router import RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message
+from agents.drug_typo import correct_typos
+from agents.service_router import (
+    COMMON_RX_DRUGS, RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message,
+)
 from agents.service_agents import (
+    add_typo_notice,
     handle_drug_check,
     handle_emergency,
     handle_emergency_followup,
@@ -470,6 +474,7 @@ class ConversationalAgent:
             return None
         st = session.service_state
         lexicon = build_drug_lexicon(self.drugs)
+        text, typo_fixes = correct_typos(text, lexicon, COMMON_RX_DRUGS)   # 오타 약 이름 (#54)
         route = route_message(text, lexicon=lexicon, active_service=st.get("active_service"))
         ui = session.user_input
 
@@ -521,6 +526,8 @@ class ConversationalAgent:
                 session.confirmed_slots.add("current_meds")
             return None
 
+        if typo_fixes:
+            add_typo_notice(result, typo_fixes)
         return self._apply_service_result(session, result)
 
     def _apply_service_result(self, session: ConversationSession, result) -> ConversationResponse:

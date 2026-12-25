@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from agents.drug_typo import unrecognized_operands
 from agents.evidence_text import tidy_evidence, window
 from agents.reasoning_trace import ReasoningTraceCollector
 from agents.service_router import (
@@ -858,7 +859,8 @@ def _same_drug(name: str, ingredient: str) -> bool:
 
 
 def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, conditional, allergy_flag,
-                         graph_unchecked, no_meds, no_conditions, age, products, evid) -> List[str]:
+                         graph_unchecked, no_meds, no_conditions, age, products, evid,
+                         unrecognized: Optional[List[str]] = None) -> List[str]:
     # 판정 문장의 상대 약: 근거가 된 쌍의 약만 (앞 대화 복용약까지 모두 나열하면 "A, B와 C는 병용금기"처럼 틀린 문장이 된다)
     key = [f for f in findings if f.get("level") == "ban"] if risk_key == "ban" else findings
     named = [c for c in current if any(_same_drug(c, f["pair"][0]) for f in key)]
@@ -871,6 +873,9 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
     if risk_key == "ban":
         head = (f"{_josa(others, '과와')} {_josa(main, '은는')} 식약처 DUR 병용금기 조합입니다."
                 + (f" 함께 복용하면 {effect}." if effect else ""))
+    elif risk_key == "unknown" and unrecognized:
+        names = ", ".join(f"'{u}'" for u in unrecognized)
+        head = f"{names}: 약 이름을 인식하지 못해 {main}와의 병용 여부를 확인하지 못했습니다."
     elif risk_key == "unknown":
         head = f"{_josa(others, '과와')} {main}의 병용 여부를 확인하지 못했습니다."
     elif findings and risk_key == "high":
@@ -897,6 +902,9 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
         reasons.append(f"- 등록된 알레르기({', '.join(allergy_flag)})와 관련된 성분입니다.")
     if graph_unchecked:
         reasons.append("- 약물 상호작용 데이터(Graph DB)에 연결되지 않아 병용금기·병용 주의를 확인하지 못했습니다.")
+    if unrecognized:
+        names = ", ".join(f"'{u}'" for u in unrecognized)
+        reasons.append(f"- {names}: 약 이름 사전에 없어 상호작용을 조회하지 못했습니다.")
     if not reasons:
         status = []
         if no_meds or not current:
@@ -917,6 +925,8 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
         lines.append(f"- {others + ' ' if others else ''}처방 의사나 약사에게 함께 써도 되는 약을 먼저 확인하세요.")
         lines.append(f"- {aftercare or '이미 복용했다면 평소와 다른 증상이 있는지 살피고, 나타나면 바로 진료를 받으세요.'}")
     elif risk_key == "unknown":
+        if unrecognized:
+            lines.append("- 약 봉투·포장의 제품명이나 성분명을 알려주시면 다시 확인합니다.")
         lines.append("- 함께 복용하기 전에 약사와 확인하세요.")
     elif risk_key == "moderate":
         if current:
@@ -944,6 +954,15 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
         for e in evid[:3]:
             lines.append(f"- {e['label']}: {e['text']}")
     return lines
+
+
+def add_typo_notice(result: ServiceResult, fixes: List[Tuple[str, str]]) -> None:
+    """보정한 약 이름을 답의 첫 문장 바로 아래에 알린다 (#54)."""
+    pairs = ", ".join(f"'{wrong}' → '{right}'" for wrong, right in fixes if right in result.message)
+    if not pairs:
+        return
+    head, sep, rest = result.message.partition("\n")
+    result.message = f"{head}\n\n※ 약 이름을 이렇게 바꿔 확인했습니다: {pairs}. 다른 약이라면 다시 알려주세요.{sep}{rest}"
 
 
 def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[Any], lexicon: List[str],
@@ -1052,9 +1071,11 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR"} for r in grestr]
     restrictions, conditional = split_restrictions(all_restrictions, age, conditions)
     allergy_flag = [a for a in allergies if a and (a in main or main in a)]
+    unrecognized = unrecognized_operands(text, lexicon)   # 물어본 약을 다 알아듣지 못하면 'OK'를 쓰지 않는다 (#54)
     risk = "high" if any(f["level"] == "ban" or f.get("severity") == "high" for f in findings) or allergy_flag \
         or any(r["level"] == "ban" for r in restrictions) else (
-        "unknown" if graph_unchecked else "moderate" if findings or restrictions else "low")
+        "unknown" if graph_unchecked else "moderate" if findings or restrictions else
+        "unknown" if unrecognized else "low")
     trace.add_step(
         step_id="safety_agent", agent="Interaction / Safety", status="warning" if risk != "low" else "success",
         summary=f"상호작용 {len(findings)}건, 환자군 제한 {len(restrictions)}건 → 위험도 {risk}"
@@ -1073,7 +1094,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     lines = _compose_drug_answer(
         main=main, current=current, risk_key=risk_key, findings=findings, restrictions=restrictions,
         conditional=conditional, allergy_flag=allergy_flag, graph_unchecked=graph_unchecked,
-        no_meds=no_meds, no_conditions=no_conditions, age=age, products=products, evid=evid)
+        no_meds=no_meds, no_conditions=no_conditions, age=age, products=products, evid=evid,
+        unrecognized=unrecognized)
     lines.append("")
     # 출처/그래프 전달용 제품: 약물마다 대표 제품 1개 (복용약은 Neo4j 매핑, 대상 약은 카탈로그 1순위)
     cited_products = [{"item_seq": c["item_seq"], "name": c["name"], "role": "current"} for c in current_products]
@@ -1107,7 +1129,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                               "layout": "verdict",                       # 표현과 무관하게 같은 형식 (#25)
                               "risk_label": RISK_LABEL.get(risk_key, risk_key),
                               "current_stated": stated_current,          # 사용자가 복용 중이라고 말한 약만
-                              "verdict_available": not graph_unchecked,   # False면 판정 '확인 불가' (#24-2)
+                              "verdict_available": not graph_unchecked and not (unrecognized and risk == "unknown"),  # False면 '확인 불가'
+                              "unrecognized": unrecognized,
                               "cited_products": cited_products,
                               "drug_names": current + [main],
                               "target": main, "current": current, "risk_level": risk,
