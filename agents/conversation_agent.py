@@ -61,6 +61,7 @@ from agents.followup import apply_stated_facts, followup_pair, rejudge_pair, wit
 from agents.service_router import (
     COMMON_RX_DRUGS, RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message,
 )
+from agents.safety_rules import apply_stated_risks, rule_notice
 from agents.service_agents import (
     add_typo_notice,
     handle_drug_check,
@@ -433,6 +434,8 @@ class ConversationalAgent:
             if discussed:
                 message = (f"※ 앞에서 물어보신 {', '.join(discussed)}을(를) 함께 드실 수 있다고 보고 걸렀습니다. "
                            f"병용 주의는 약사에게 확인해 주세요. 드시지 않는다면 알려주세요.\n\n{message}")
+            if rule_notice(review_input):
+                message = f"{rule_notice(review_input)}\n\n{message}"
             session.last_pipeline_summary = message
 
         debug_trace = (
@@ -493,6 +496,8 @@ class ConversationalAgent:
         facts = apply_stated_facts(ui, text)   # 어느 흐름으로 가든 나이·임신은 저장 (#56)
         if "임신" in facts:
             session.confirmed_slots.add("conditions")
+        if apply_stated_risks(ui, text):     # 질환·계열 알레르기 (#63)
+            session.confirmed_slots.update(f for f in ("conditions", "allergies") if getattr(ui, f))
 
         in_emergency = session.phase == ConversationPhase.EMERGENCY
         last = st.get("last_drug_check")

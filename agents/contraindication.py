@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
 from agents.drug_lexicon import ingredients_of_name
+from agents.safety_rules import active_rules, rule_hits
 from agents.integrations.graph_client import DrugGraphClient
 from agents.integrations.safety_de import merge_assess_into_contraindication, run_neo4j_assess
 from agents.integrations.types import DataBackend
@@ -186,10 +187,26 @@ def check_drug_contraindication(
     # 알레르기 성분은 다른 판정과 상관없이 추천에서 제외한다 (Neo4j 병합 뒤에 적용해 덮어써지지 않게)
     # 알레르기가 있을 때만 성분을 조회한다 (없으면 후보마다 그래프 질의가 늘어 느려짐)
     allergies = [a for a in user_input.allergies if _compact(a) not in _NO_ALLERGY]
-    hits = allergy_hits(allergies, ingredients_of_candidate(candidate, graph_client), candidate.name_ko) \
-        if allergies else []
+    risky = bool(active_rules(user_input))     # 성분 조회는 필요할 때 한 번만
+    ingredients = ingredients_of_candidate(candidate, graph_client) if allergies or risky else []
+    hits = allergy_hits(allergies, ingredients, candidate.name_ko) if allergies else []
     if hits:
         warnings.append(f"알레르기 성분 포함: {', '.join(hits)} → 추천 제외")
+        blocked = True
+        penalty += 5.0
+        risk_level = "high"
+
+    # 복용약과 병용 주의(높음)인 약은 감점이 아니라 제외 (#63)
+    if neo4j_verdict and any(f.get("type") != "restriction" and (f.get("level") == "ban" or f.get("severity") == "high")
+                             for f in assess_outcome.payload.get("findings") or []):
+        warnings.append("복용 중인 약과 병용 주의(높음) → 추천 제외")
+        blocked = True
+        risk_level = "high"
+
+    # 기저질환·계열 알레르기 금기 성분 (data/safety_rules.json, #63)
+    by_rule = rule_hits(user_input, ingredients) if risky else []
+    if by_rule:
+        warnings.append(f"{', '.join(by_rule)} 금기 성분 → 추천 제외")
         blocked = True
         penalty += 5.0
         risk_level = "high"

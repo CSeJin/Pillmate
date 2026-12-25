@@ -1,0 +1,67 @@
+"""기저질환·계열 알레르기 → 추천 제외 성분 (#63). 판단은 data/safety_rules.json의 규칙이 한다."""
+from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, List, Sequence
+
+RULES_PATH = Path(__file__).resolve().parents[1] / "data" / "safety_rules.json"
+_NEGATED = re.compile(r"^.{0,6}?(없|아니|아닌)")
+_ALLERGY_CUE = re.compile(r"알레르기|알러지|과민|두드러기|부작용")
+
+
+@lru_cache(maxsize=1)
+def load_rules() -> List[Dict[str, Any]]:
+    data = json.loads(RULES_PATH.read_text(encoding="utf-8"))   # 없으면 조용히 넘기지 않고 실패
+    sets = data["ingredient_sets"]
+    return [{**r, "ingredients": [i for s in r["sets"] for i in sets[s]]} for r in data["rules"]]
+
+
+def _mentions(rule: Dict[str, Any], text: str) -> bool:
+    found = re.search(rule["match"], text or "")
+    if not found:
+        return False
+    # 제품명 "쿠파린정…(와파린나트륨)" 뒤의 글자는 부정 표현이 아니다
+    return rule["field"] == "current_drug_names" or not _NEGATED.search(text[found.end():])
+
+
+def active_rules(user_input) -> List[Dict[str, Any]]:
+    return [r for r in load_rules()
+            if any(_mentions(r, value) for value in getattr(user_input, r["field"]) or [])]
+
+
+def apply_stated_risks(user_input, text: str) -> List[str]:
+    """이번 말에 나온 질환·계열 알레르기를 대화 상태에 저장하고 새로 저장한 것만 돌려준다.
+    일반 대화 경로는 "간질환", "소염진통제 알레르기"를 놓치거나 문장째 저장한다."""
+    added: List[str] = []
+    for rule in load_rules():
+        if rule["field"] == "current_drug_names":   # 복용약은 기존 흐름이 저장한다
+            continue
+        if not _mentions(rule, text) or (rule["field"] == "allergies" and not _ALLERGY_CUE.search(text)):
+            continue
+        values = getattr(user_input, rule["field"])
+        if rule["label"] not in values:
+            setattr(user_input, rule["field"], [v for v in values if v != "없음"] + [rule["label"]])
+            added.append(rule["label"])
+    return added
+
+
+def rule_hits(user_input, ingredients: Sequence[str]) -> List[str]:
+    """후보 약을 제외해야 하는 규칙의 이름. 성분을 확인할 수 없으면 걸리는 규칙 전부 (확인 못 한 약은 추천하지 않는다)."""
+    rules = active_rules(user_input)
+    if not ingredients:
+        return [r["label"] for r in rules]
+    names = [re.sub(r"\s+", "", i) for i in ingredients]
+    return [r["label"] for r in rules if any(x in n for x in r["ingredients"] for n in names)]
+
+
+def rule_notice(user_input) -> str:
+    rules = active_rules(user_input)
+    if not rules:
+        return ""
+    labels = ", ".join(r["label"] for r in rules)
+    names = list(dict.fromkeys(i for r in rules for i in r["ingredients"]))
+    shown = ", ".join(names[:3]) + (" 등" if len(names) > 3 else "")
+    return f"※ 말씀하신 {labels} 때문에 {shown} 성분이 든 약은 제외했습니다. 복용 전에 의사·약사와 상담하세요."

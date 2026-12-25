@@ -1,0 +1,21 @@
+{
+  "_comment": "추천 제외 규칙 (#63). match: 사용자 상태·알레르기 표현(정규식). ingredients: 제외 성분 묶음. evidence: 허가정보 '복용하지 말 것' 문장을 찾는 키워드 (de/scripts/checks/check_safety_rules.py로 대조)",
+  "ingredient_sets": {
+    "nsaid": ["이부프로펜", "덱시부프로펜", "나프록센", "아스피린", "케토프로펜", "록소프로펜", "펠루비프로펜", "디클로페낙", "아세클로페낙", "멜록시캄", "세레콕시브"],
+    "apap": ["아세트아미노펜"]
+  },
+  "rules": [
+    {"id": "anticoagulant", "field": "current_drug_names", "label": "항응고제 복용",
+     "match": "와파린|쿠파린|쿠마딘|아픽사반|엘리퀴스|리바록사반|자렐토|다비가트란|프라닥사|에독사반|릭시아나",
+     "sets": ["nsaid"], "evidence": "와파린|항응(고|혈)"},
+    {"id": "liver", "field": "conditions", "label": "간 질환",
+     "match": "(?<![시기중공야])간\\s*(질환|장애|경화|부전|염|기능\\s*(이\\s*)?(저하|이상|장애)|이\\s*(안\\s*좋|나쁘|나빠))",
+     "sets": ["apap", "nsaid"], "evidence": "간\\s*(장애|질환|부전)"},
+    {"id": "ulcer", "field": "conditions", "label": "소화성 궤양",
+     "match": "(위|십이지장|소화성)\\s*궤양",
+     "sets": ["nsaid"], "evidence": "궤양"},
+    {"id": "nsaid_allergy", "field": "allergies", "label": "소염진통제 알레르기",
+     "match": "소염\\s*진통|엔세이드|(?i:nsaid)|아스피린|이부프로펜|나프록센|케토프로펜|록소프로펜|디클로페낙|멜록시캄|세레콕시브",
+     "sets": ["nsaid"], "evidence": "아스피린|비스테로이드"}
+  ]
+}
