@@ -86,3 +86,29 @@ def guard_polished(polished: str, draft: str) -> Tuple[str, List[str]]:
     if found and not find_assertions(draft):
         return draft, found
     return polished, []
+
+
+# 답 없이 끝나는 말: 뒤에 이어지는 처리가 없으므로 사용자에게 보내지 않는다 (#57)
+_PENDING = re.compile(
+    r"(잠시|잠깐|조금)만?\s*(만\s*)?기다|기다려\s*(주|줄)|"
+    r"(확인|검토|살펴|알아|조회|분석)\s*(해\s*)?(보겠|드리겠|볼게|드릴게|보도록\s*하겠|하겠습니다|할게)"
+)
+ASK_DRUG_NOTICE = "아직 약 확인을 하지 못했습니다. 확인할 약의 제품명이나 성분명을 알려주세요."
+
+
+def strip_pending(text: str) -> Tuple[str, List[str]]:
+    """대기 안내 문장을 뺀다. 남은 말에 물음이 없으면 약 이름을 되묻는다."""
+    found: List[str] = []
+    out_lines: List[str] = []
+    for line in (text or "").split("\n"):
+        kept = []
+        for s in split_sentences(line):
+            (found if _PENDING.search(s) else kept).append(s)
+        if kept or not line.strip():
+            out_lines.append(" ".join(kept))
+    if not found:
+        return text, []
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(out_lines)).strip()
+    if not re.search(r"\?|알려\s*주|말씀해\s*주", body):
+        body = f"{body}\n\n{ASK_DRUG_NOTICE}".strip()
+    return body, found

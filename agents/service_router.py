@@ -156,6 +156,9 @@ _INTERACTION_RE = re.compile(
     r"(같이|함께|동시에|겹쳐|섞어).{0,6}(먹|복용|써|쓰|사용|드셔|드시|마셔|발라|맞))"
 )
 _DRUG_CHECK_RE = re.compile(_TARGET_CUE)
+# 약 이름이 있는 물음은 표현이 달라도 약 확인으로 보낸다 (#57). 추천 요청·이유 질문은 상담 흐름
+_QUESTION_RE = re.compile(r"(\?|까요?)\s*$")   # "열이 나요"는 물음이 아니다
+_NOT_CHECK_RE = re.compile(r"추천|뭐\s*(?:를\s*)?(?:먹|써)|(?:어떤|무슨|다른)\s*약|왜|말고")
 
 
 @dataclass
@@ -210,6 +213,10 @@ def route_message(
     # 약 이름 2개 이상이면 표현과 무관하게 조합 판정 ("이부프로펜 메토트렉세이트", #8·평가 phr-01·03)
     if len(set(mentions)) >= 2 and active_service != ServiceIntent.SCHEDULE.value:
         return RouteDecision(ServiceIntent.INTERACTION, "약물명 2개 이상 → 조합 판정", emergency, mentions)
+
+    if mentions and _QUESTION_RE.search(text) and not _NOT_CHECK_RE.search(text) \
+            and not split_current_and_target(text, lexicon)[0]:
+        return RouteDecision(ServiceIntent.DRUG_CHECK, "약 이름이 있는 물음 → 약 확인", emergency, mentions)
 
     # 직전 기능의 추가 정보 답변이면 해당 기능 유지
     if active_service == ServiceIntent.SCHEDULE.value and (
