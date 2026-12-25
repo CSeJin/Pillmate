@@ -226,8 +226,9 @@ def graph_unavailable():
 
 @contextmanager
 def capture_ranking(ranked: list):
-    """검색 순위 기록 (#40). 서비스는 후보 top_k*배수개를 점수순으로 정렬한 뒤 top_k개만 남긴다.
-    같은 후보 수로 검색해 정렬된 전체를 ranked에 담고(중복 제거), 서비스에는 원래 개수만 돌려준다."""
+    """검색 순위 기록 (#40). 서비스는 후보 top_k*배수개를 점수순으로 정렬한 뒤 top_k개(앞 후보가 모두 제외될 때
+    이어서 볼 후보까지면 pool_size개, #75)만 남긴다. 같은 후보 수로 검색해 정렬된 전체를 ranked에 담고(중복 제거),
+    서비스에는 원래 개수만 돌려준다."""
     from agents import retriever
 
     original = retriever._retrieve_from_postgresql
@@ -235,7 +236,7 @@ def capture_ranking(ranked: list):
     def wrapped(user_input, drugs, top_k, *, multiplier, **kwargs):
         results, outcome = original(user_input, drugs, top_k * multiplier, multiplier=1, **kwargs)
         ranked[:] = dict.fromkeys(str(r.drug.drug_id) for r in results)
-        return results[:top_k], outcome
+        return results[:max(kwargs.get("pool_size") or 0, top_k)], outcome
 
     retriever._retrieve_from_postgresql = wrapped
     try:

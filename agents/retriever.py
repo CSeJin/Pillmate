@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
@@ -24,6 +26,13 @@ def _extract_treats_from_chunks(drug: Drug) -> Set[str]:
             if item:
                 treats.add(str(item).strip().lower())
     return treats
+
+
+def indicates_symptom(drug: Drug, symptoms: List[str]) -> bool:
+    """효능 문장에 증상 이름(":"·괄호 앞 부분, 예: "관절통: 단일 관절" → "관절통")이 있는지 (#75)."""
+    text = re.sub(r"\s+", "", f"{drug.indications or ''} {drug.parent_text or ''}")
+    terms = [re.sub(r"\s+", "", re.split(r"[:(（]", s)[0]) for s in symptoms or []]
+    return any(t and t in text for t in terms)
 
 
 def score_drug(user_input: UserInput, drug: Drug) -> RetrievalResult:
@@ -228,6 +237,7 @@ def _retrieve_from_postgresql(
     user_text: str,
     de_vector_weight: float,
     multiplier: int,
+    pool_size: int = 0,
 ) -> Tuple[List[RetrievalResult], VectorSearchOutcome]:
     queries = build_symptom_queries(user_input, user_text)
     outcome = de_ctx.vector.search_drugs(queries, top_k=max(top_k * multiplier, top_k))
@@ -263,7 +273,7 @@ def _retrieve_from_postgresql(
             )
         )
     results.sort(key=lambda r: r.score, reverse=True)
-    return results[:top_k], outcome
+    return results[:max(pool_size, top_k)], outcome
 
 
 def retrieve_candidates(
@@ -278,10 +288,13 @@ def retrieve_candidates(
     chroma_top_n: int = 10,
     chroma_weight: float = 5.0,
     min_score: float = 0.0,
+    pool_size: int = 0,
 ) -> Tuple[List[RetrievalResult], DataBackend, List[str]]:
     """
     DE PostgreSQL 우선 검색 + (실패 시) legacy JSON/Chroma fallback.
+    pool_size: 앞 top_k가 모두 제외될 때 이어서 검토할 후보까지 돌려준다 (#75). 0이면 top_k.
     """
+    limit = max(pool_size, top_k)
     notes: List[str] = []
     de_results: List[RetrievalResult] = []
     retrieval_backend = DataBackend.LEGACY_JSON
@@ -301,6 +314,7 @@ def retrieve_candidates(
             user_text=user_text,
             de_vector_weight=config.de_vector_score_weight,
             multiplier=config.de_retrieval_top_k_multiplier,
+            pool_size=limit,
         )
         if outcome.ok and de_results:
             retrieval_backend = outcome.backend
@@ -341,12 +355,12 @@ def retrieve_candidates(
                 continue
             item.retrieval_source = DataBackend.LEGACY_JSON.value
             merged.append(item)
-            if len(merged) >= top_k:
+            if len(merged) >= limit:
                 break
         if legacy:
             retrieval_backend = DataBackend.HYBRID
             notes.append(f"hybrid: DE {len(de_results)} + legacy 보충")
-        return merged[:top_k], retrieval_backend, notes
+        return merged[:limit], retrieval_backend, notes
 
     legacy_only = retrieve_top_k(
         user_input,

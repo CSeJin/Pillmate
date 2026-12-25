@@ -33,7 +33,7 @@ from agents.reasoning_trace import (
     user_input_summary,
     validator_evidence_from_result,
 )
-from agents.retriever import retrieve_candidates, retrieve_symptom_context
+from agents.retriever import indicates_symptom, retrieve_candidates, retrieve_symptom_context
 from agents.safety import check_symptom_red_flags, evaluate_drug_safety
 from agents.validator import validate_decision
 
@@ -98,6 +98,23 @@ def _format_enhanced_response(
         lines.append("- (legacy) ChromaDB hybrid 사용 가능.")
     lines.append("- 실제 복약 판단은 의사/약사 상담이 우선입니다.")
     return "\n".join(lines)
+
+
+def rerank_until_recommendable(retrieved: list, top_k: int, rerank, relevant=None) -> list:
+    """앞 top_k개를 검토하고, 추천할 수 있는 약이 하나도 없을 때만 다음 top_k개를 이어서 검토한다 (#75).
+    앞에서 하나라도 남으면 이전과 같은 결과가 나오고, 안전 검사(그래프 호출)도 늘지 않는다.
+    이어서 보는 후보는 검색 점수가 낮으므로 relevant(효능에 증상이 있음)를 통과한 것만 본다."""
+    reranked: list = []
+    step = max(top_k, 1)
+    for start in range(0, len(retrieved), step):
+        batch = retrieved[start:start + step]
+        if start and relevant is not None:
+            batch = [r for r in batch if relevant(r)]
+        if batch:
+            reranked += rerank(batch)
+        if any(not r.blocked and not r.needs_extra_verification for r in reranked):
+            break
+    return reranked
 
 
 def run_enhanced_pipeline_core(
@@ -300,6 +317,7 @@ def run_enhanced_pipeline_core(
         chroma_top_n=cfg.chroma_top_n,
         chroma_weight=cfg.chroma_score_weight,
         min_score=cfg.min_retrieval_score,
+        pool_size=top_k * max(cfg.de_retrieval_top_k_multiplier, 1),
     )
     retrieval_ms = int((time.perf_counter() - _t0) * 1000)
     provenance.retrieval = retrieval_backend
@@ -353,17 +371,16 @@ def run_enhanced_pipeline_core(
         measured_duration_ms=retrieval_ms,
     )
 
-    _ = [evaluate_drug_safety(user_input, result.drug) for result in retrieved]
-
     # --- Reranker ---
     _t0 = time.perf_counter()
-    reranked = rerank_results(
-        user_input,
-        retrieved,
-        drugs,
-        graph_client=de_ctx.graph,
-        de_fallback_legacy=de_ctx.fallback_legacy,
-    )
+
+    def _rerank(batch):
+        _ = [evaluate_drug_safety(user_input, result.drug) for result in batch]
+        return rerank_results(user_input, batch, drugs, graph_client=de_ctx.graph,
+                              de_fallback_legacy=de_ctx.fallback_legacy)
+
+    reranked = rerank_until_recommendable(
+        retrieved, top_k, _rerank, relevant=lambda r: indicates_symptom(r.drug, user_input.symptoms))
     rerank_ms = int((time.perf_counter() - _t0) * 1000)
     apply_safety_provenance(provenance, reranked)
     safety_sources = list(provenance.safety_backends) or [provenance.safety.value]

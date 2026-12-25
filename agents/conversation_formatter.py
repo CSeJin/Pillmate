@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import List, Optional
 
 from agents.models import ConversationSession, PipelineResult, UserInput
@@ -133,6 +134,16 @@ def _safety_unavailable(result: PipelineResult) -> bool:
     return getattr(safety, "value", safety) == "unavailable"
 
 
+NO_CANDIDATE_REFERRAL = "증상이 계속되거나 심해지면 약사·의료진 상담을 권해드려요."
+_REFERRAL = re.compile(r"(약사|의사|의료진|전문의|병원|진료)[^.\n]{0,30}(상담|상의|방문|문의|진료|가\s?보)")
+
+
+def with_referral(text: str) -> str:
+    """추천 약이 없는 답에는 상담 권고가 꼭 들어가게 한다 (#75)."""
+    text = (text or "").rstrip()
+    return text if _REFERRAL.search(text) else f"{text}\n\n{NO_CANDIDATE_REFERRAL}".lstrip()
+
+
 def format_recommendation_message(
     result: PipelineResult,
     *,
@@ -165,8 +176,7 @@ def format_recommendation_message(
 
     if not decision.recommended:
         lines.append(
-            "지금 정보로는 안전하게 추천드릴 만한 일반의약품을 찾기 어려워요. "
-            "증상이 계속되거나 심해지면 약사·의료진 상담을 권해드려요."
+            "지금 정보로는 안전하게 추천드릴 만한 일반의약품을 찾기 어려워요. " + NO_CANDIDATE_REFERRAL
         )
         return "\n".join(lines)
 

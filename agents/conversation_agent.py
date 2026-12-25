@@ -19,6 +19,7 @@ from agents.conversation_formatter import (
     format_follow_up_why_empty,
     format_mixed_input_note,
     format_recommendation_message,
+    with_referral,
     format_slot_ack,
     format_symptom_addon_ack,
     format_topic_change_ack,
@@ -349,7 +350,10 @@ class ConversationalAgent:
         if self._last_pipeline_result and not plan.run_recommendation:
             if plan.reply:
                 session.phase = ConversationPhase.FOLLOW_UP
-                return self._respond(session, self._guard_plan_reply(plan.reply))
+                reply = self._guard_plan_reply(plan.reply)
+                if not self._last_pipeline_result.decision.recommended:   # 추천이 없던 대화의 후속 답 (#75)
+                    reply = with_referral(reply)
+                return self._respond(session, reply)
 
         if plan.run_recommendation and session.user_input.symptoms:
             return self._run_recommendation(session, user_text=text)
@@ -425,7 +429,8 @@ class ConversationalAgent:
         else:
             session.phase = ConversationPhase.FOLLOW_UP
             draft = format_recommendation_message(result, topic_ack=topic_ack)
-            message = self._polish_message(
+            # 추천 약이 없으면 템플릿 그대로 쓴다: LLM이 상담 권고를 빼거나 추천이 있는 것처럼 바꾸지 않게 (#75)
+            message = draft if not result.decision.recommended else self._polish_message(
                 draft,
                 user_text or context,
                 session=session,
