@@ -5,9 +5,10 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "drug_lexicon.json"
 
@@ -26,6 +27,23 @@ def lexicon_names(path: Optional[str] = None) -> List[str]:
     """긴 이름 우선 정렬 (겹치면 긴 이름이 이김)."""
     lex = load_lexicon(path)
     return sorted({*lex["ingredients"], *lex["products"]}, key=len, reverse=True)
+
+
+_ENGLISH = re.compile(r"(?<![A-Za-z])[A-Za-z][A-Za-z\-]{2,30}(?![A-Za-z])")
+
+
+def korean_names(text: str, path: Optional[str] = None) -> Tuple[str, List[Tuple[str, str]]]:
+    """영문 성분명 → 한글 성분명 (#71). 대소문자 무시, 사전에서 성분 하나로 정해지는 이름만 바꾼다.
+    (바꾼 문장, [(원래 표기, 한글 이름)])"""
+    lex = load_lexicon(path)["ingredients"]
+    fixes: List[Tuple[str, str]] = []
+    for word in dict.fromkeys(_ENGLISH.findall(text or "")):
+        found = lex.get(word.lower()) or []
+        if len(found) == 1:
+            fixes.append((word, found[0]))
+    for word, kor in fixes:
+        text = re.sub(rf"(?<![A-Za-z]){re.escape(word)}(?![A-Za-z])", kor, text)
+    return text, fixes
 
 
 def ingredients_of_name(name: str, path: Optional[str] = None) -> List[str]:

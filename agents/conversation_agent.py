@@ -61,6 +61,7 @@ from agents.slot_extractor import (
 )
 from agents.symptom_utils import dedupe_symptoms_for_chat
 from agents.emergency import EmergencySignal
+from agents.drug_lexicon import korean_names
 from agents.drug_typo import correct_typos
 from agents.followup import apply_stated_facts, followup_pair, rejudge_pair, with_discussed_drugs
 from agents.service_router import (
@@ -500,7 +501,9 @@ class ConversationalAgent:
             return None
         st = session.service_state
         lexicon = build_drug_lexicon(self.drugs)
+        text, english = korean_names(text)                                 # 영문 성분명 → 한글 (#71)
         text, typo_fixes = correct_typos(text, lexicon, COMMON_RX_DRUGS)   # 오타 약 이름 (#54)
+        typo_fixes = english + typo_fixes
         route = route_message(text, lexicon=lexicon, active_service=st.get("active_service"))
         ui = session.user_input
         facts = apply_stated_facts(ui, text)   # 어느 흐름으로 가든 나이·임신은 저장 (#56)

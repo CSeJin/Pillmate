@@ -6,6 +6,9 @@
 
 사전 구조 (별칭 → 그래프 성분명 목록)
   ingredients  "와파린" → ["와파린나트륨"]          성분명, 영문명, 염(나트륨·염산염 등)을 뗀 이름
+               영문명은 소문자 키 하나에 대표 성분 1개 (#71). DUR 성분(in_dur)의 영문명만 쓴다:
+               허가정보 성분의 영문명은 성분 순서가 어긋나 있다("ibuprofen" → 작약가루, load_graph.name_index와 같은 이유).
+               DUR 성분 중에서도 겹치면 제품이 가장 많은 성분, 염 표기("Warfarin Sodium")는 뗀 이름도 넣는다
   products     "타이레놀" → ["아세트아미노펜"]       제품명에서 함량·제형·괄호를 뗀 브랜드명
 
 점검 (--check, 리포트에 기록)
@@ -80,6 +83,19 @@ EVERYDAY = [
 
 MIN_LEN, MAX_LEN = 2, 24
 
+# 영문 성분명 끝의 염·수화물 표기 ("Warfarin Sodium" → "warfarin")
+_ENG_SALT_RE = re.compile(r"(\s+(sodium|potassium|calcium|magnesium|hydrochloride|hcl|sulfate|sulphate|citrate|maleate"
+                          r"|besylate|besilate|mesylate|tartrate|fumarate|succinate|phosphate|acetate|bromide"
+                          r"|hydrate|monohydrate|dihydrate|trihydrate|anhydrous))+$")
+
+
+def english_names(eng: str) -> set[str]:
+    """'Warfarin Sodium' → {'warfarinsodium', 'warfarin'}"""
+    eng = (eng or "").strip().lower()
+    if not re.fullmatch(r"[a-z][a-z \-]{2,30}", eng):
+        return set()
+    return {x.replace(" ", "") for x in (eng, _ENG_SALT_RE.sub("", eng)) if len(x) >= 3}
+
 
 def strip_salt(name: str) -> str:
     base = _SALT_RE.sub("", name)
@@ -117,17 +133,29 @@ def _ok(alias: str, *, product: bool) -> bool:
 def build_lexicon(ingredient_rows: Iterable[dict], drug_rows: Iterable[dict]) -> dict:
     """그래프 조회 결과 → 사전. ingredient_rows: name_kor/name_eng/aliases, drug_rows: name/name_eng/ingredients"""
     ingr: dict[str, set] = defaultdict(set)
+    eng_cands: dict[str, set] = defaultdict(set)     # 영문 별칭 → 후보 성분 (#71)
     for r in ingredient_rows:
         kor = re.sub(r"\s+", "", r.get("name_kor") or "")
         if not kor:
             continue
         names = {kor, strip_salt(kor), *(re.sub(r"\s+", "", a) for a in r.get("aliases") or [] if a)}
-        eng = (r.get("name_eng") or "").strip().lower()
-        if eng and re.fullmatch(r"[a-z][a-z \-]{2,30}", eng):
-            names.add(eng.replace(" ", ""))
         for a in names:
-            if _ok(a, product=False):
+            if _ok(a, product=False) and not a.isascii():
                 ingr[a].add(kor)
+        if r.get("in_dur"):           # 영문명은 DUR 성분 것만 (허가정보 성분은 영문명 순서가 어긋남)
+            for a in {*english_names(r.get("name_eng") or ""),
+                      *(n for x in r.get("aliases") or [] if x and x.isascii() for n in english_names(x))}:
+                if _ok(a, product=False):
+                    eng_cands[a].add(kor)
+
+    drug_rows = list(drug_rows)
+    product_count: dict[str, int] = defaultdict(int)
+    for r in drug_rows:
+        for x in {re.sub(r"\s+", "", x) for x in r.get("ingredients") or [] if x}:
+            product_count[x] += 1
+    for a, kors in eng_cands.items():
+        best = max(sorted(kors), key=lambda k: product_count.get(k, 0))
+        ingr[a].add(best)
 
     prod: dict[str, set] = defaultdict(set)
     for r in drug_rows:
@@ -208,7 +236,8 @@ def print_report(r: dict) -> None:
 
 # ── 실행 ──────────────────────────────────────────────────────────────
 
-Q_INGREDIENTS = "MATCH (i:Ingredient) RETURN i.name_kor AS name_kor, i.name_eng AS name_eng, i.aliases AS aliases"
+Q_INGREDIENTS = ("MATCH (i:Ingredient) RETURN i.name_kor AS name_kor, i.name_eng AS name_eng, i.aliases AS aliases, "
+                 "coalesce(i.in_dur, false) AS in_dur")
 Q_DRUGS = """
 MATCH (d:Drug)
 WHERE coalesce(d.is_active, true) AND coalesce(d.is_finished_drug, true) AND NOT d.name CONTAINS '수출'

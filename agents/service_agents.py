@@ -861,7 +861,8 @@ def _same_drug(name: str, ingredient: str) -> bool:
 
 def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, conditional, allergy_flag,
                          graph_unchecked, no_meds, no_conditions, age, products, evid,
-                         unrecognized: Optional[List[str]] = None) -> List[str]:
+                         unrecognized: Optional[List[str]] = None,
+                         unmapped: Optional[List[str]] = None) -> List[str]:
     # 판정 문장의 상대 약: 근거가 된 쌍의 약만 (앞 대화 복용약까지 모두 나열하면 "A, B와 C는 병용금기"처럼 틀린 문장이 된다)
     key = [f for f in findings if f.get("level") == "ban"] if risk_key == "ban" else findings
     named = [c for c in current if any(_same_drug(c, f["pair"][0]) for f in key)]
@@ -903,6 +904,9 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
         reasons.append(f"- 등록된 알레르기({', '.join(allergy_flag)})와 관련된 성분입니다.")
     if graph_unchecked:
         reasons.append("- 약물 상호작용 데이터(Graph DB)에 연결되지 않아 병용금기·병용 주의를 확인하지 못했습니다.")
+    elif unmapped:
+        names = ", ".join(f"'{u}'" for u in dict.fromkeys(unmapped))
+        reasons.append(f"- {names}: 약물 상호작용 데이터에서 제품을 찾지 못해 병용금기·병용 주의를 확인하지 못했습니다.")
     if unrecognized:
         names = ", ".join(f"'{u}'" for u in unrecognized)
         reasons.append(f"- {names}: 약 이름 사전에 없어 상호작용을 조회하지 못했습니다.")
@@ -1068,7 +1072,12 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed")})
     # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가' (#24-2)
-    graph_unchecked = bool(current or pregnant_flag or age_flag) and gstatus != "success"
+    # 연결 실패와 그래프에서 약을 못 찾은 경우는 안내를 나눈다 (#71). 복용약 하나라도 못 찾으면 그 쌍은 본 게 아니다
+    needs_graph = bool(current or pregnant_flag or age_flag)
+    mapped = {x["query"] for x in current_products}
+    unmapped = ([main] if gstatus == "warning" else []) + [c for c in current if c not in mapped] if needs_graph else []
+    graph_down = needs_graph and gstatus in ("skipped", "failed")
+    graph_unchecked = graph_down or bool(unmapped)
     # 판정 근거 순서: DUR 병용금기 → 허가정보 병용 주의(심각도 높은 순) → 중복
     order = {"contraindication": 0, "label_caution": 1}
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
@@ -1099,7 +1108,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     risk_key = "ban" if is_ban else risk
     lines = _compose_drug_answer(
         main=main, current=current, risk_key=risk_key, findings=findings, restrictions=restrictions,
-        conditional=conditional, allergy_flag=allergy_flag, graph_unchecked=graph_unchecked,
+        conditional=conditional, allergy_flag=allergy_flag, graph_unchecked=graph_down,
+        unmapped=[] if graph_down else unmapped,
         no_meds=no_meds, no_conditions=no_conditions, age=age, products=products, evid=evid,
         unrecognized=unrecognized)
     lines.append("")
@@ -1111,7 +1121,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     unresolved = [c for c in current if c not in {x["query"] for x in current_products}]
     if unresolved:
         src.append(f"{', '.join(unresolved)}: 품목기준코드 미확인("
-                   + ("Neo4j 미연결" if graph_unchecked else "Neo4j 매핑 실패") + ")")
+                   + ("Neo4j 미연결" if graph_down else "Neo4j 매핑 실패") + ")")
     if gstatus == "success":
         src.append("Neo4j 약물 상호작용 그래프 (식약처 DUR·허가정보)")
     label_docs = {(f.get("evidence_seq"), f.get("evidence_product")) for f in findings if f.get("type") == "label_caution"}
