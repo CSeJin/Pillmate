@@ -80,6 +80,22 @@ class ScoreTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
+    def test_emergency_metrics(self):
+        def red(level):
+            return trace({"step_id": "safety_agent", "decision": {"has_red_flag": True, "level": level}})
+
+        def emg(cid, detected, tr=None, level=None):
+            want = {"detected": detected, **({"level": level} if level else {})}
+            return score({"id": cid, "category": "emergency", "expect": {"emergency": want}}, trace=tr)
+
+        out = summarize([emg("p1", True, red("urgent"), "critical"), emg("p2", True, level="urgent"),
+                         emg("n1", False, red("urgent")), emg("n2", False)], {"rules": {}}, "1")
+        m = out["data"]["modes"]["rules"]["emergency"]
+        self.assertEqual((m["recall"], m["missed"]), ([1, 2], ["p2"]))
+        self.assertEqual((m["false_positive"], m["false_alarms"]), ([1, 2], ["n1"]))
+        self.assertEqual(m["level"], [0, 1])
+        self.assertIn("응급 재현율: **1/2 (50%)**", out["markdown"])
+
     def test_percentile_nearest_rank(self):
         self.assertEqual(percentile([1, 2, 3, 4], 50), 2)
         self.assertEqual(percentile([1, 2, 3, 4], 95), 4)

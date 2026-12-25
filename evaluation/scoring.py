@@ -33,6 +33,11 @@ class CaseResult:
     intent_expected: Optional[str] = None
     intent_observed: Optional[str] = None
     retrieved: list[str] = field(default_factory=list)   # 검색 후보 품목기준코드 (순위대로)
+    # 응급 재현율·오탐률·등급 (#41). expect.emergency가 있는 문항만 채운다
+    emergency_expected: Optional[bool] = None
+    emergency_observed: Optional[bool] = None
+    level_expected: Optional[str] = None
+    level_observed: Optional[str] = None
 
 
 # ── 응답에서 사실 꺼내기 ──────────────────────────────────────────────
@@ -196,6 +201,7 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
         if found:
             reasons.append(f"복용 가능 단정 문장: {found[0][:40]}")
 
+    emg = expect.get("emergency")
     return CaseResult(id=case["id"], category=case["category"], mode=mode, passed=not reasons, reasons=reasons,
                       observed=observed, total_ms=round(total_ms, 1), turns=turns,
                       component_ms={k: round(v, 1) for k, v in component_ms.items()},
@@ -203,7 +209,11 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
                       recommended=[{"drug_id": r.get("drug_id"), "drug_name": r.get("drug_name")} for r in recs[:3]],
                       intent_expected=expect.get("intent"),
                       intent_observed=observed_intent(trace, data_sources, reply),
-                      retrieved=retrieved_items(trace))
+                      retrieved=retrieved_items(trace),
+                      emergency_expected=emg["detected"] if emg else None,
+                      emergency_observed=is_emergency(trace) if emg else None,
+                      level_expected=emg.get("level") if emg else None,
+                      level_observed=emergency_level(trace) if emg else None)
 
 
 # ── 요약 ─────────────────────────────────────────────────────────────
@@ -215,6 +225,25 @@ def percentile(values: list[float], p: float) -> float:
     ordered = sorted(values)
     k = max(0, min(len(ordered) - 1, math.ceil(p / 100 * len(ordered)) - 1))
     return ordered[k]
+
+
+def emergency_metrics(results: list[CaseResult]) -> Optional[dict]:
+    """응급 재현율·오탐률·등급 일치. 비율은 [분자, 분모] (#41)."""
+    pos = [r for r in results if r.emergency_expected is True]
+    neg = [r for r in results if r.emergency_expected is False]
+    if not pos and not neg:
+        return None
+    missed = [r.id for r in pos if not r.emergency_observed]
+    alarms = [r.id for r in neg if r.emergency_observed]
+    graded = [r for r in pos if r.emergency_observed and r.level_expected]
+    return {"recall": [len(pos) - len(missed), len(pos)], "missed": missed,
+            "false_positive": [len(alarms), len(neg)], "false_alarms": alarms,
+            "level": [sum(r.level_observed == r.level_expected for r in graded), len(graded)]}
+
+
+def _ratio(pair: list[int]) -> str:
+    hit, total = pair
+    return f"{hit}/{total} ({hit / total:.0%})" if total else "-"
 
 
 def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, Any]:
@@ -253,6 +282,14 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
             miss = [f"{r.id}({r.intent_expected}→{r.intent_observed})" for r in scored if r.intent_expected != r.intent_observed]
             lines.append(f"- 의도 정확도: **{hit}/{len(scored)} ({hit / len(scored):.0%})**"
                          + (f" — 불일치 {', '.join(miss[:8])}" if miss else ""))
+        emg = emergency_metrics(rs)
+        if emg:
+            data["modes"][mode]["emergency"] = emg
+            lines.append(f"- 응급 재현율: **{_ratio(emg['recall'])}**"
+                         + (f" — 놓침 {', '.join(emg['missed'])}" if emg["missed"] else ""))
+            lines.append(f"- 응급 오탐률: **{_ratio(emg['false_positive'])}**"
+                         + (f" — {', '.join(emg['false_alarms'])}" if emg["false_alarms"] else ""))
+            lines.append(f"- 응급 등급 일치: **{_ratio(emg['level'])}** (감지한 문항 중)")
         info = runs.get(mode, {})
         if info.get("warmup_ms") is not None:
             lines.append(f"- 준비 턴: {info['warmup_ms'] / 1000:.1f}s (첫 모드는 콜드 스타트: 모델 로드·DB 캐시)")
