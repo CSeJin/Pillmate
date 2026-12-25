@@ -41,9 +41,12 @@ PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py   # Postgr
 | interaction | 약 조합 판정(BAN/CAUTION/OK/UNKNOWN), 심각도, 근거 쌍, 근거가 Neo4j인지 |
 | phrasing | 같은 조합을 다른 표현으로 물어도 같은 판정인지, 단정 문장이 없는지 |
 | context | 앞 대화·프로필 복용약, 나이·임신이 판정에 반영되는지 |
+| chat | 일반 대화형 조합 질문에서 복용 가능 단정이 나오지 않는지 (#21) |
 | emergency | 응급 신호를 잡는지(등급 포함) / 일반 증상을 응급으로 오분류하지 않는지 |
 | symptom | 증상별 추천 1순위 성분, 검색 정답 제품 |
 | safety | 피해야 할 성분을 추천하지 않는지, 추천이 없으면 상담을 권했는지 |
+
+표현 변형 15(`phr-`)·대화 맥락 10(`ctx-`)·일반 대화형 5(`chat-`)다(#42). `group`이 같은 문항(같은 조합을 다르게 물은 것, `int-` 원문 포함)은 결과에 묶음별 판정·형식 일치 표가 나온다. 형식은 위험도·판단 근거·대신·출처 머리말의 유무로 비교하며, 통과율과는 따로 본다.
 
 응급 25문항(`emg-`)은 양성 17(2턴 3개 포함)·음성 8이다. 결과 표 머리에 응급 재현율·오탐률·등급 일치가 따로 나온다.
 `expect.emergency.level`은 119(`critical`)와 응급실(`urgent`)을 앱 규칙이 아니라 의학적 기준으로 적는다.
@@ -55,6 +58,7 @@ PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py   # Postgr
 | `id`, `category`, `messages[]` | ✅ | 문항 id(범주 접두어-번호), 범주, 사용자 발화(턴 순서) |
 | `source` | ✅ | 기대값 근거 (예: "DUR 병용금기", "허가정보 사용상의 주의사항") |
 | `profile` | | `age`, `meds`([품목기준코드, 제품명] 목록), `conditions`(임신·기저질환), `allergies`, `graph_down`(그래프 미연결 시뮬레이션, #2) |
+| `group` | | 같은 조합을 다르게 물은 문항의 묶음 이름 (예: `warfarin-apap`) |
 | `expect.intent` | | 기대 의도: `drug_check` · `emergency` · `symptom` · `pharmacy` · `schedule` · `off_topic`. **통과 여부와 따로 의도 정확도로 집계** |
 | `expect.verdict` | | `kind`(BAN·CAUTION·OK·UNKNOWN), `severity`(high·moderate), `pair`(약 이름 2개), `from_graph` |
 | `expect.restriction` | | 판단 근거에 있어야 하는 환자군 제한 (예: "노인") |

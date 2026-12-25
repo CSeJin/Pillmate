@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-CATEGORIES = {"interaction", "phrasing", "context", "emergency", "symptom", "safety"}
+CATEGORIES = {"interaction", "phrasing", "context", "emergency", "symptom", "safety", "chat"}
 # 사용자 관점의 의도. 라우터의 drug_interaction·interaction_graph·drug_check는 모두 drug_check (#25에서 형식 통일)
 INTENTS = {"drug_check", "emergency", "symptom", "pharmacy", "schedule", "off_topic"}
 VERDICT_KINDS = {"BAN", "CAUTION", "OK", "UNKNOWN"}
@@ -26,7 +26,7 @@ EMERGENCY_LEVELS = {"urgent", "critical"}
 PROFILE_KEYS = {"age", "meds", "conditions", "allergies", "graph_down"}
 EXPECT_KEYS = {"intent", "verdict", "restriction", "emergency", "relevant_items", "top_ingredient_any",
                "forbid_ingredients", "alternative_or_referral", "no_unconfirmed_restriction", "no_assertion"}
-CASE_KEYS = {"id", "category", "messages", "profile", "expect", "source", "evidence_seq", "reviewer_note"}
+CASE_KEYS = {"id", "category", "messages", "profile", "expect", "source", "evidence_seq", "reviewer_note", "group"}
 
 
 def _str_list(value: Any) -> bool:
@@ -49,6 +49,8 @@ def validate_case(case: dict) -> list[str]:
         bad(f"category '{case.get('category')}'는 {sorted(CATEGORIES)} 중 하나")
     if not _str_list(case.get("messages")) or not case.get("messages"):
         bad("messages는 비어 있지 않은 문자열 목록")
+    if "group" in case and not (isinstance(case["group"], str) and case["group"]):
+        bad("group은 비어 있지 않은 문자열")
     if not case.get("source"):
         bad("source(기대값 근거) 없음")
     if "evidence_seq" in case and not _str_list(case["evidence_seq"]) and case["evidence_seq"] != []:
