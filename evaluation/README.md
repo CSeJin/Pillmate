@@ -45,6 +45,9 @@ PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py   # Postgr
 | symptom | 증상별 추천 1순위 성분, 검색 정답 제품 |
 | safety | 피해야 할 성분을 추천하지 않는지, 추천이 없으면 상담을 권했는지 |
 
+응급 25문항(`emg-`)은 양성 17(2턴 3개 포함)·음성 8이다. 결과 표 머리에 응급 재현율·오탐률·등급 일치가 따로 나온다.
+`expect.emergency.level`은 119(`critical`)와 응급실(`urgent`)을 앱 규칙이 아니라 의학적 기준으로 적는다.
+
 ### 필드
 
 | 필드 | 필수 | 설명 |
