@@ -28,6 +28,7 @@ class Drug:
     child_chunks: List[Chunk] = field(default_factory=list)
     # 허가정보 "복용(사용)하지 말 것" 항목. None: 확인 못 함 (#74)
     label_contraindications: Optional[List[str]] = None
+    label_usage: str = ""   # 허가정보 용법 (e약은요 용법이 없는 제품의 나이 판별용, #82)
 
 
 @dataclass

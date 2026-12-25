@@ -13,18 +13,6 @@ class RecommendationDecision:
     messages: List[str] = field(default_factory=list)
 
 
-def _looks_pediatric_only(drug) -> bool:
-    dose = drug.dosage or ""
-    name = drug.name_ko or ""
-    if "시럽" in name and "성인" not in dose:
-        return True
-    if "만 12세 이하" in dose and "성인" not in dose:
-        return True
-    if "소아" in dose and "성인" not in dose:
-        return True
-    return False
-
-
 def _is_symptom_relevant(item: RerankedResult) -> bool:
     retrieval = item.retrieval
     if retrieval.de_score is not None and retrieval.de_score >= 0.35:
@@ -58,10 +46,7 @@ def decide_recommendations(
 
     ordered = sorted(
         reranked_results,
-        key=lambda item: (
-            1 if _looks_pediatric_only(item.retrieval.drug) else 0,
-            -item.final_score,
-        ),
+        key=lambda item: -item.final_score,
     )
 
     stub_rejected = 0
