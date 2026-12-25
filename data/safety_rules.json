@@ -1,5 +1,5 @@
 {
-  "_comment": "추천 제외 규칙 (#63, #69). match: 사용자 상태·알레르기 표현(정규식). ingredients: 제외 성분 묶음. evidence: 허가정보 근거 문장을 찾는 키워드. keep_reasons: 일반의약품 허가정보에 근거 문장이 없어도 남기는 이유. 대조 결과: docs/safety_rules_evidence.md",
+  "_comment": "추천 제외 규칙 (#63, #69). match: 사용자 상태·알레르기 표현(정규식). ingredients: 제외 성분 묶음. evidence: 허가정보 근거 문장을 찾는 키워드. keep_reasons: 일반의약품 허가정보에 근거 문장이 없어도 남기는 이유. topical=label이면 외용제는 제품 허가정보의 금기 항목에 evidence가 있을 때만 제외(#74). 대조 결과: docs/safety_rules_evidence.md",
   "ingredient_sets": {
     "nsaid": ["이부프로펜", "덱시부프로펜", "나프록센", "아스피린", "케토프로펜", "록소프로펜", "펠루비프로펜", "디클로페낙", "아세클로페낙", "멜록시캄", "세레콕시브", "메페남", "클로닉신", "플루르비프로펜", "피록시캄", "에토돌락", "이소프로필안티피린", "인도메타신"],
     "apap": ["아세트아미노펜"],
@@ -14,19 +14,18 @@
     "멜록시캄": "일반의약품 없음(전문의약품). 같은 NSAIDs 계열",
     "세레콕시브": "일반의약품 없음(전문의약품). 같은 NSAIDs 계열",
     "디클로페낙": "일반의약품 경구제·외용제 문장이 규칙마다 다름. 같은 NSAIDs 계열",
-    "플루르비프로펜": "일반의약품은 대부분 트로키·외용제. 같은 NSAIDs 계열",
     "인도메타신": "일반의약품은 외용제뿐. 같은 NSAIDs 계열"
   },
   "rules": [
     {"id": "anticoagulant", "field": "current_drug_names", "label": "항응고제 복용",
      "match": "와파린|쿠파린|쿠마딘|아픽사반|엘리퀴스|리바록사반|자렐토|다비가트란|프라닥사|에독사반|릭시아나",
-     "sets": ["nsaid"], "evidence": "와파린|와르파린|항응(고|혈)"},
+     "sets": ["nsaid"], "topical": "label", "evidence": "와파린|와르파린|항응(고|혈)"},
     {"id": "liver", "field": "conditions", "label": "간 질환",
      "match": "(?<![시기중공야])간\\s*(질환|장애|경화|부전|염|기능\\s*(이\\s*)?(저하|이상|장애)|이\\s*(안\\s*좋|나쁘|나빠))",
-     "sets": ["apap", "nsaid", "mucolytic_liver"], "evidence": "간(장)?\\s*(기능)?\\s*(장애|질환|부전)"},
+     "sets": ["apap", "nsaid", "mucolytic_liver"], "topical": "label", "evidence": "간(장)?\\s*(기능)?\\s*(장애|질환|부전)"},
     {"id": "ulcer", "field": "conditions", "label": "소화성 궤양",
      "match": "(위|십이지장|소화성)\\s*궤양",
-     "sets": ["apap", "nsaid", "mucolytic_ulcer"], "evidence": "궤양(?!성\\s*(대장|결장))"},
+     "sets": ["apap", "nsaid", "mucolytic_ulcer"], "topical": "label", "evidence": "궤양(?!성\\s*(대장|결장))"},
     {"id": "aspirin_allergy", "field": "allergies", "label": "아스피린·소염진통제 과민",
      "match": "소염\\s*진통|엔세이드|(?i:nsaid)|아스피린",
      "sets": ["apap", "nsaid"], "evidence": "아스피린|비스테로이드"},

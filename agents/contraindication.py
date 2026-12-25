@@ -204,7 +204,7 @@ def check_drug_contraindication(
         risk_level = "high"
 
     # 기저질환·계열 알레르기 금기 성분 (data/safety_rules.json, #63)
-    by_rule = rule_hits(user_input, ingredients) if risky else []
+    by_rule = rule_hits(user_input, ingredients, candidate) if risky else []
     if by_rule:
         warnings.append(f"{', '.join(by_rule)} 금기 성분 → 추천 제외")
         blocked = True

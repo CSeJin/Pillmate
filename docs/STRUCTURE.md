@@ -24,7 +24,7 @@ Pillmate/
 │   ├── regression/          #   0단계 회귀 테스트 위치
 │   ├── integration/         #   실DB 필요 (RUN_MEMBER_DB_TESTS=1)
 │   └── manual/              #   사람이 직접 돌리는 E2E 스크립트
-├── docs/                    # DATA.md, architecture/, FRONTEND_ACTIONS.md
+├── docs/                    # DATA.md, architecture/, FRONTEND_ACTIONS.md, safety_rules_evidence.md(추천 제외 규칙 근거)
 ├── compose.yaml  Makefile   # 로컬 재현 환경 (postgres+pgvector, neo4j, backend, tools)
 ├── docker/                  # backend·tools Dockerfile, local/app-db.sh
 ├── config/.env.example      # 유일한 환경변수 템플릿 → config/.env  (.env.local.example: make dev용 로컬 접속 정보)

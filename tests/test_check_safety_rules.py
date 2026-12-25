@@ -1,6 +1,7 @@
 """허가정보 금기 문장 파서와 규칙 근거 (#69)."""
 from agents.safety_rules import load_keep_reasons, load_rules
-from de.scripts.checks.check_safety_rules import build_products, contraindication_items, ingredient_evidence
+from agents.safety_rules import contraindication_items
+from de.scripts.checks.check_safety_rules import build_products, ingredient_evidence
 
 # 원문에는 '2.'의 점이 빠진 경우가 있다
 CAUTION = ("1. 경고: 위장관 궤양이 나타날 수 있다. 2 다음과 같은 사람은 이 약을 복용하지 말 것: "
@@ -25,3 +26,7 @@ def test_evidence_level_and_scope():
 
 def test_keep_reasons_refer_to_rule_ingredients():
     assert set(load_keep_reasons()) <= {i for r in load_rules() for i in r["ingredients"]}
+
+
+def test_nbsp_heading_is_parsed():
+    assert contraindication_items("1. 다음과&nbsp;같은&nbsp;사람은&nbsp;이&nbsp;약을&nbsp;사용하지&nbsp;말&nbsp;것.: 1) 과민증 환자") == ["과민증 환자"]

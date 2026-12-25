@@ -75,3 +75,60 @@ def test_stored_label_triggers_only_its_own_rule():
             continue
         ui = UserInput(symptoms=[], **{rule["field"]: [rule["label"]]})
         assert [r["id"] for r in active_rules(ui)] == [rule["id"]]
+
+
+# ── 외용 NSAIDs (#74) ──────────────────────────────
+from dataclasses import replace  # noqa: E402
+
+from agents.safety_rules import is_topical, rule_notice  # noqa: E402
+
+PATCH_ITEMS = ["이 약 및 이 약 성분에 과민증 환자", "아스피린 천식 또는 그 병력이 있는 환자"]
+
+
+def _topical(items, name="케토톱플라스타(케토프로펜)", ingredient="케토프로펜"):
+    return replace(drug("t", name, [ingredient]), label_contraindications=items)
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("케토톱플라스타(케토프로펜)", True), ("볼타렌에멀겔(디클로페낙디에틸암모늄)", True), ("트라스트패취(피록시캄)", True),
+    ("애드빌리퀴겔연질캡슐(이부프로펜)", False), ("스로쿨트로키(플루르비프로펜)", False), ("탁센연질캡슐", False), ("통진환", False),
+])
+def test_is_topical(name, expected):
+    assert is_topical(name) is expected
+
+
+@pytest.mark.parametrize("text", ["간경화가 있어요", "위궤양이 있어요"])
+def test_topical_without_label_contraindication_is_allowed(text):
+    ui = UserInput(symptoms=[])
+    apply_stated_risks(ui, text)
+    assert rule_hits(ui, ["케토프로펜"], _topical(PATCH_ITEMS)) == []
+    assert rule_hits(ui, ["케토프로펜"], _topical(None)) != []                      # 금기 확인 못 함 → 제외
+    assert rule_hits(ui, ["이부프로펜"], replace(drug("o", "애드빌정", ["이부프로펜"]),
+                                                  label_contraindications=PATCH_ITEMS)) != []   # 먹는 약은 그대로 제외
+
+
+def test_anticoagulant_allows_topical_without_label_contraindication():
+    ui = UserInput(symptoms=[], current_drug_names=["쿠파린정5밀리그램(와파린나트륨)"])
+    assert rule_hits(ui, ["케토프로펜"], _topical(PATCH_ITEMS)) == []
+    spray = _topical(["경구용 항응혈제(와파린 등) 투여 환자"], "목앤파워스프레이(플루르비프로펜)", "플루르비프로펜")
+    assert rule_hits(ui, ["플루르비프로펜"], spray) == ["항응고제 복용"]
+
+
+def test_topical_with_label_contraindication_is_blocked():
+    ui = UserInput(symptoms=[])
+    apply_stated_risks(ui, "위궤양이 있어요")
+    assert rule_hits(ui, ["디클로페낙에폴아민"], _topical(["소화궤양환자"], "에폴민카타플라스마", "디클로페낙")) == ["소화성 궤양"]
+
+
+def test_allergy_rules_still_block_topical():
+    ui = UserInput(symptoms=[])
+    apply_stated_risks(ui, "아스피린 먹고 두드러기가 난 적 있어요")
+    assert rule_hits(ui, ["케토프로펜"], _topical(PATCH_ITEMS)) == ["아스피린·소염진통제 과민"]
+    apply_stated_risks(ui, "위궤양도 있어요")
+    assert "먹는 약" not in rule_notice(ui)
+
+
+def test_notice_mentions_topical_only_for_label_rules():
+    ui = UserInput(symptoms=[])
+    apply_stated_risks(ui, "위궤양이 있어요")
+    assert "먹는 약" in rule_notice(ui)

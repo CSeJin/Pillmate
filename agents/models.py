@@ -26,6 +26,8 @@ class Drug:
     combination_contraindication: List[str]
     parent_text: str
     child_chunks: List[Chunk] = field(default_factory=list)
+    # 허가정보 "복용(사용)하지 말 것" 항목. None: 확인 못 함 (#74)
+    label_contraindications: Optional[List[str]] = None
 
 
 @dataclass

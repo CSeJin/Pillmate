@@ -118,6 +118,8 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
     snippet = str(row.get("text") or "")
     indications = sections.get("efficacy") or sections.get("permit_summary") or snippet
     warnings = " ".join(x for x in (sections.get("caution"), sections.get("permit_caution"), sections.get("side_effect")) if x)
+    from agents.safety_rules import contraindication_items   # 순환 import 방지
+    contraindications = contraindication_items(sections.get("permit_caution") or "") or None   # 못 읽으면 확인 못 함
     enriched = Drug(
         drug_id=drug.drug_id,
         name_ko=drug.name_ko,
@@ -131,6 +133,7 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
         combination_contraindication=[],   # 병용금기는 Neo4j가 판정한다
         parent_text=indications[:2000],
         child_chunks=[],
+        label_contraindications=contraindications,
     )
     return enriched, "de"
 
