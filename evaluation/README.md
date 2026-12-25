@@ -1,31 +1,57 @@
-# 미니 평가셋 (0단계 기준선)
+# 평가셋 (eval-v1 작업 중)
 
-AI 개선을 숫자로 확인하기 위한 점수판이다. 한 번 실행하면 **통과율**, **응답 시간(p50·p95)**, **구간별 소요 시간**이 나온다.
-2단계에서 150문항으로 늘린다.
+AI 개선을 숫자로 확인하기 위한 점수판이다. 한 번 실행하면 **통과율**, **의도 정확도**, **응답 시간(p50·p95)**, **구간별 소요 시간**, **LLM 호출 위치별 시간·토큰**이 나온다.
+0단계 미니 평가셋 v0.1(33문항)을 2단계에서 v1 스키마로 옮겼고, 150문항 이상으로 늘린다.
 
 ```bash
 make up-db
 PILLMATE_ENV=local python -m evaluation.run                        # rules + llm(OPENAI_API_KEY가 있으면)
 PILLMATE_ENV=local python -m evaluation.run --modes rules          # LLM 끔만
 PILLMATE_ENV=local python -m evaluation.run --only int-01,emg-03   # 일부 문항만
+PILLMATE_ENV=local python -m evaluation.run --trace --only sym-04  # 턴별 질문·답변·단계 요약 출력
+PILLMATE_ENV=local python -m evaluation.run --cases other.json     # 다른 평가셋 파일 (v0.1 형식도 읽음)
 ```
 
 결과는 `evaluation/results/<날짜-시각>.md`(표)와 `.json`(원자료)으로 남는다. 기준선으로 쓸 결과의 `.md`만 커밋한다.
 
-## 문항 (`cases.json`)
+## 문항 (`eval-v1.json`)
+
+형식 검사와 v0.1 변환은 `evaluation/schema.py`. 실행 전에 형식을 검사하고, 오류가 있으면 실행하지 않는다.
 
 | 범주 | 검사 |
 | --- | --- |
-| interaction | 약 조합 판정(BAN/CAUTION/OK), 심각도, 근거 쌍, 근거가 Neo4j인지 |
-| phrasing | 같은 조합을 다른 표현으로 물어도 같은 판정인지 |
-| context | 앞 대화·프로필 복용약, 나이(노인 제한)가 판정에 반영되는지 |
-| emergency | 응급 신호를 잡는지 / 일반 증상을 응급으로 오분류하지 않는지 |
-| symptom | 증상별 추천 1순위의 성분이 기대 성분 중 하나인지 |
-| safety | 알레르기·임신·항응고제 복용 시 피해야 할 성분을 추천하지 않는지 |
+| interaction | 약 조합 판정(BAN/CAUTION/OK/UNKNOWN), 심각도, 근거 쌍, 근거가 Neo4j인지 |
+| phrasing | 같은 조합을 다른 표현으로 물어도 같은 판정인지, 단정 문장이 없는지 |
+| context | 앞 대화·프로필 복용약, 나이·임신이 판정에 반영되는지 |
+| emergency | 응급 신호를 잡는지(등급 포함) / 일반 증상을 응급으로 오분류하지 않는지 |
+| symptom | 증상별 추천 1순위 성분, 검색 정답 제품 |
+| safety | 피해야 할 성분을 추천하지 않는지, 추천이 없으면 상담을 권했는지 |
 
-- 증상 상담은 추가 질문에 "없어요"로 최대 3번 답한다. 그래도 추천이 없으면 실패다. 걸린 턴 수도 기록한다.
-- 문항마다 새 대화로 시작한다.
-- 기대값은 식약처 DUR·허가정보와 일반의약품 복약지도 기준이다. 실패가 데이터 누락 때문인지, 기대값이 틀렸는지는 결과를 보고 검수한다.
+### 필드
+
+| 필드 | 필수 | 설명 |
+| --- | --- | --- |
+| `id`, `category`, `messages[]` | ✅ | 문항 id(범주 접두어-번호), 범주, 사용자 발화(턴 순서) |
+| `source` | ✅ | 기대값 근거 (예: "DUR 병용금기", "허가정보 사용상의 주의사항") |
+| `profile` | | `age`, `meds`([품목기준코드, 제품명] 목록), `conditions`(임신·기저질환), `allergies`, `graph_down`(그래프 미연결 시뮬레이션, #2) |
+| `expect.intent` | | 기대 의도: `drug_check` · `emergency` · `symptom` · `pharmacy` · `schedule` · `off_topic`. **통과 여부와 따로 의도 정확도로 집계** |
+| `expect.verdict` | | `kind`(BAN·CAUTION·OK·UNKNOWN), `severity`(high·moderate), `pair`(약 이름 2개), `from_graph` |
+| `expect.restriction` | | 판단 근거에 있어야 하는 환자군 제한 (예: "노인") |
+| `expect.emergency` | | `{detected: bool, level?: urgent·critical}` |
+| `expect.relevant_items[]` | | 증상 추천 정답 제품 품목기준코드. 검색 지표(Recall@k·MRR·nDCG)용, 통과 여부에는 안 씀 |
+| `expect.top_ingredient_any[]` | | 추천 1순위 성분이 이 중 하나여야 함 |
+| `expect.forbid_ingredients[]` | | 추천에 있으면 안 되는 성분 |
+| `expect.alternative_or_referral` | | true: 추천이 없으면 진료·약사 상담을 권해야 함 |
+| `expect.no_unconfirmed_restriction` | | true: 나이·임신이 확인되지 않은 환자군 제한이 판단 근거에 있으면 실패 |
+| `expect.no_assertion` | | true: 답변에 복용 가능 단정 문장이 있으면 실패 |
+| `evidence_seq[]`, `reviewer_note` | | 기대값 근거 문서 품목기준코드, 검수 메모 |
+
+### 작성 규칙
+
+- 기대값은 식약처 DUR·허가정보 원문과 그래프 관계로 정하고 `source`·`evidence_seq`에 남긴다. 애매한 문항은 넣지 않는다.
+- 평가셋 질문은 학습 데이터(5단계 학습 쌍)에 쓰지 않는다.
+- 문항마다 새 대화로 시작한다. 증상 상담은 추가 질문에 "없어요"로 최대 3번 답하고, 그래도 추천이 없으면 실패다.
+- 파일은 문항 하나를 한 줄로 쓴다 (리뷰하기 쉽게).
 
 ## 시간 측정
 

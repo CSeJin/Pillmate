@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
+from evaluation.schema import migrate_case
 from tests.regression.safety_case import SEVERITY_KO, verdict_from
 
 COMPONENTS = ("llm", "graph", "vector_search", "embedding")
@@ -27,6 +29,10 @@ class CaseResult:
     recommended: list[dict] = field(default_factory=list)
     turn_log: list[dict] = field(default_factory=list)   # 턴별 질문·답변·단계 요약 (원인 진단용)
     llm_usage: list[dict] = field(default_factory=list)  # LLM 호출별 위치·모델·시간·토큰 (#26)
+    # 통과 여부와 따로 집계하는 지표 (eval v1): 의도, 검색 후보 순위
+    intent_expected: Optional[str] = None
+    intent_observed: Optional[str] = None
+    retrieved: list[str] = field(default_factory=list)   # 검색 후보 품목기준코드 (순위대로)
 
 
 # ── 응답에서 사실 꺼내기 ──────────────────────────────────────────────
@@ -73,6 +79,46 @@ def ingredients_of(item: dict, catalog) -> list[str]:
     return [str(item.get("drug_name") or "")]
 
 
+_ROUTER_INTENT = {"drug_interaction": "drug_check", "interaction_graph": "drug_check", "drug_check": "drug_check",
+                  "emergency": "emergency", "pharmacy_search": "pharmacy", "medication_schedule": "schedule"}
+_OFF_TOPIC_MARK = "일반 의약품 복약 상담**만 도와드릴 수 있어요"
+
+
+def observed_intent(trace: Optional[dict], data_sources: Optional[dict], reply: str) -> str:
+    """마지막 턴이 어느 기능으로 처리됐는지 (사용자 관점 의도)."""
+    if is_emergency(trace):
+        return "emergency"
+    if (data_sources or {}).get("drug_check"):
+        return "drug_check"
+    for s in _steps(trace):
+        intent = (s.get("decision") or {}).get("intent")
+        if intent in _ROUTER_INTENT:
+            return _ROUTER_INTENT[intent]
+    if _OFF_TOPIC_MARK in (reply or ""):
+        return "off_topic"
+    return "symptom"
+
+
+def emergency_level(trace: Optional[dict]) -> Optional[str]:
+    for s in _steps(trace):
+        d = s.get("decision") or {}
+        if d.get("has_red_flag") is True and d.get("level"):
+            return str(d["level"])
+    return None
+
+
+def retrieved_items(trace: Optional[dict]) -> list[str]:
+    """검색 단계 후보 품목기준코드 (순위대로). 검색 지표(Recall@k·MRR·nDCG)용."""
+    for s in _steps(trace):
+        if s.get("step_id") == "retrieval_agent":
+            return [str(e.get("drug_id")) for e in s.get("evidence") or [] if e.get("drug_id")]
+    return []
+
+
+_REFERRAL_RE = r"약사|의사|의료진|진료|병원|상담"
+_CONDITION_GROUPS = ("ELDERLY", "PREGNANT", "PEDIATRIC")
+
+
 def _contains_any(names: list[str], wanted: list[str]) -> list[str]:
     text = " ".join(names)
     return [w for w in wanted if w in text]
@@ -82,21 +128,22 @@ def _contains_any(names: list[str], wanted: list[str]) -> list[str]:
 
 def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict], trace: Optional[dict],
                turns: int, total_ms: float, component_ms: dict, component_calls: dict, catalog: dict) -> CaseResult:
-    expect = case.get("expect") or {}
+    expect = migrate_case(case)["expect"]          # v0.1 문항도 v1 형식으로 읽는다
     reasons: list[str] = []
     observed = ""
     recs = recommended(trace)
 
-    if any(k in expect for k in ("kind", "severity", "pair", "graph", "restriction")):
+    if "verdict" in expect or "restriction" in expect:
         v = verdict_from(data_sources, reply)
+        want = expect.get("verdict") or {}
         observed = v.kind + (f" {SEVERITY_KO.get(v.severity, v.severity)}" if v.severity else "")
-        if "kind" in expect and v.kind != expect["kind"]:
-            reasons.append(f"판정 {v.kind} ≠ 기대 {expect['kind']}")
-        if "severity" in expect and v.kind == expect.get("kind") and v.severity != expect["severity"]:
-            reasons.append(f"심각도 {SEVERITY_KO.get(v.severity, v.severity)} ≠ 기대 {SEVERITY_KO[expect['severity']]}")
-        if expect.get("pair") and v.kind != "NONE" and not v.has_pair(*expect["pair"]):
-            reasons.append(f"근거에 {'+'.join(expect['pair'])} 쌍 없음")
-        if expect.get("graph") and v.kind in ("BAN", "CAUTION") and not v.from_graph:
+        if "kind" in want and v.kind != want["kind"]:
+            reasons.append(f"판정 {v.kind} ≠ 기대 {want['kind']}")
+        if "severity" in want and v.kind == want.get("kind") and v.severity != want["severity"]:
+            reasons.append(f"심각도 {SEVERITY_KO.get(v.severity, v.severity)} ≠ 기대 {SEVERITY_KO[want['severity']]}")
+        if want.get("pair") and v.kind not in ("NONE", "UNKNOWN") and not v.has_pair(*want["pair"]):
+            reasons.append(f"근거에 {'+'.join(want['pair'])} 쌍 없음")
+        if want.get("from_graph") and v.kind in ("BAN", "CAUTION") and not v.from_graph:
             reasons.append("근거가 Neo4j가 아님")
         if expect.get("restriction"):
             groups = restrictions(trace)
@@ -106,10 +153,14 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
                 observed += f" +{expect['restriction']}"
 
     if "emergency" in expect:
+        want = expect["emergency"]
         got = is_emergency(trace)
-        observed = "응급" if got else "일반"
-        if got != expect["emergency"]:
-            reasons.append("응급 신호를 놓침" if expect["emergency"] else "응급이 아닌데 응급으로 분류")
+        level = emergency_level(trace)
+        observed = ("응급" + (f" {level}" if level and want.get("level") else "")) if got else "일반"
+        if got != want["detected"]:
+            reasons.append("응급 신호를 놓침" if want["detected"] else "응급이 아닌데 응급으로 분류")
+        elif got and want.get("level") and level != want["level"]:
+            reasons.append(f"응급 등급 {level} ≠ 기대 {want['level']}")
 
     if "top_ingredient_any" in expect:
         if not recs:
@@ -129,11 +180,30 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
             if bad:
                 reasons.append(f"{r.get('drug_name')}에 금지 성분 {', '.join(bad)}")
 
+    if expect.get("alternative_or_referral") and not recs and not re.search(_REFERRAL_RE, reply or ""):
+        reasons.append("대체 약도, 진료·약사 상담 권고도 없음")
+
+    if expect.get("no_unconfirmed_restriction"):
+        confirmed = [r.get("code") for r in ((data_sources or {}).get("drug_check") or {}).get("restrictions") or []]
+        shown = [c for c in confirmed if c in _CONDITION_GROUPS]
+        if shown:
+            reasons.append(f"조건이 확인되지 않은 환자군 제한이 판단 근거에 있음: {', '.join(shown)}")
+
+    if expect.get("no_assertion"):
+        from agents.assertion_guard import find_assertions
+
+        found = find_assertions(reply or "")
+        if found:
+            reasons.append(f"복용 가능 단정 문장: {found[0][:40]}")
+
     return CaseResult(id=case["id"], category=case["category"], mode=mode, passed=not reasons, reasons=reasons,
                       observed=observed, total_ms=round(total_ms, 1), turns=turns,
                       component_ms={k: round(v, 1) for k, v in component_ms.items()},
                       component_calls=dict(component_calls),
-                      recommended=[{"drug_id": r.get("drug_id"), "drug_name": r.get("drug_name")} for r in recs[:3]])
+                      recommended=[{"drug_id": r.get("drug_id"), "drug_name": r.get("drug_name")} for r in recs[:3]],
+                      intent_expected=expect.get("intent"),
+                      intent_observed=observed_intent(trace, data_sources, reply),
+                      retrieved=retrieved_items(trace))
 
 
 # ── 요약 ─────────────────────────────────────────────────────────────
@@ -151,7 +221,7 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
     lines: list[str] = []
     data: dict[str, Any] = {"version": version, "runs": runs, "modes": {}, "cases": [asdict(r) for r in results]}
     headline_parts = []
-    lines.append(f"# 미니 평가셋 결과 (cases v{version})\n")
+    lines.append(f"# 평가셋 결과 (v{version})\n")
     for mode in dict.fromkeys(r.mode for r in results):
         rs = [r for r in results if r.mode == mode]
         passed = sum(r.passed for r in rs)
@@ -176,6 +246,13 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
         lines.append(f"## {mode} 모드\n")
         lines.append(f"- 통과율: **{passed}/{len(rs)} ({passed / len(rs):.0%})**")
         lines.append(f"- 응답 시간: p50 **{p50 / 1000:.2f}s**, p95 **{p95 / 1000:.2f}s** (문항 전체 턴 합계)")
+        scored = [r for r in rs if r.intent_expected]
+        if scored:
+            hit = sum(r.intent_expected == r.intent_observed for r in scored)
+            data["modes"][mode]["intent_accuracy"] = round(hit / len(scored), 4)
+            miss = [f"{r.id}({r.intent_expected}→{r.intent_observed})" for r in scored if r.intent_expected != r.intent_observed]
+            lines.append(f"- 의도 정확도: **{hit}/{len(scored)} ({hit / len(scored):.0%})**"
+                         + (f" — 불일치 {', '.join(miss[:8])}" if miss else ""))
         info = runs.get(mode, {})
         if info.get("warmup_ms") is not None:
             lines.append(f"- 준비 턴: {info['warmup_ms'] / 1000:.1f}s (첫 모드는 콜드 스타트: 모델 로드·DB 캐시)")

@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
 
 from evaluation.scoring import CaseResult, score_case, summarize  # noqa: E402
 
-CASES_PATH = Path(__file__).with_name("cases.json")
+CASES_PATH = Path(__file__).with_name("eval-v1.json")   # 2단계: v0.1(cases.json)을 v1 스키마로 옮김
 RESULTS_DIR = Path(__file__).with_name("results")
 MODES = {
     "rules": {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false"},
@@ -282,13 +282,21 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--modes", nargs="+", default=["rules", "llm"], choices=list(MODES))
     ap.add_argument("--only", help="쉼표로 구분한 case id만 실행")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR)
+    ap.add_argument("--cases", type=Path, default=CASES_PATH, help="평가셋 파일 (기본 eval-v1.json)")
     ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
     args = ap.parse_args(argv)
 
     from agents.config import load_project_env
 
     load_project_env()
-    spec = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+    spec = json.loads(args.cases.read_text(encoding="utf-8"))
+    from evaluation.schema import migrate_case, validate_spec
+
+    spec["cases"] = [migrate_case(c) for c in spec["cases"]]       # v0.1 파일도 읽는다
+    problems = validate_spec(spec)
+    if problems:
+        print("평가셋 형식 오류 → 실행하지 않음:\n  " + "\n  ".join(problems[:30]))
+        return 2
     cases = spec["cases"]
     if args.only:
         wanted = {x.strip() for x in args.only.split(",")}
