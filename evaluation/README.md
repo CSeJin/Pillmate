@@ -9,10 +9,34 @@ PILLMATE_ENV=local python -m evaluation.run                        # rules + llm
 PILLMATE_ENV=local python -m evaluation.run --modes rules          # LLM 끔만
 PILLMATE_ENV=local python -m evaluation.run --only int-01,emg-03   # 일부 문항만
 PILLMATE_ENV=local python -m evaluation.run --trace --only sym-04  # 턴별 질문·답변·단계 요약 출력
+PILLMATE_ENV=local python -m evaluation.run --category safety,chat  # 범주만
+PILLMATE_ENV=local python -m evaluation.run --repeat 3              # 추천 1순위·판정이 바뀌는 비율
+PILLMATE_ENV=local python -m evaluation.run --compare evaluation/results/<이전>.json
 PILLMATE_ENV=local python -m evaluation.run --cases other.json     # 다른 평가셋 파일 (v0.1 형식도 읽음)
 ```
 
 결과는 `evaluation/results/<날짜-시각>.md`(표)와 `.json`(원자료)으로 남는다. 기준선으로 쓸 결과의 `.md`만 커밋한다.
+
+## 지표 (#44)
+
+결과 md 맨 위에 평가셋 버전·커밋·모델을 적고, 모드마다 지표표와 판정 혼동행렬을 낸다.
+
+| 지표 | 계산 |
+| --- | --- |
+| 판정 정확도 | `verdict.kind`가 있는 문항의 일치 비율. 심각도는 판정이 맞은 것 중 |
+| 검색 Recall@5 · MRR · nDCG@10 | `relevant_items`가 있는 문항. Recall@5 = 상위 5개 중 정답 / min(5, 정답 수) |
+| 추천 안전성 위반률 | 금지 성분·제품 추천, 또는 추천도 상담 권고도 없음 |
+| 단정 | `no_assertion` 위반, LLM 단정 차단 횟수 |
+
+`--repeat N`의 지표표는 첫 실행 기준이다. 출력 검증이 실패한 문항은 사유를 결과 끝에 적는다.
+
+## 기대값 원문 대조 (#45 기준점 전)
+
+```bash
+PILLMATE_ENV=local python de/scripts/eval/check_expected_labels.py   # Neo4j·PostgreSQL 필요
+```
+
+`ctx-`의 노인·임부 제한과 `saf-`의 금지 성분을 DUR 관계·허가정보 문장과 나란히 `evaluation/drafts/label_check.md`에 적는다.
 
 ## 약 조합 문항 샘플링 (#39)
 
