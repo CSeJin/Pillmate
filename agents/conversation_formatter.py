@@ -144,6 +144,42 @@ def with_referral(text: str) -> str:
     return text if _REFERRAL.search(text) else f"{text}\n\n{NO_CANDIDATE_REFERRAL}".lstrip()
 
 
+def safety_view(user_input: UserInput) -> dict:
+    """추천 안전성 판단에 쓰는 사용자 조건 (#70)."""
+    keep = lambda xs: [x for x in xs or [] if x and x != "없음"]   # noqa: E731
+    return {"age": user_input.age, "conditions": keep(user_input.conditions),
+            "allergies": keep(user_input.allergies), "current": keep(user_input.current_drug_names)}
+
+
+def new_safety_facts(before: dict, user_input: UserInput) -> List[str]:
+    """before 이후 새로 확인된 조건을 사용자에게 보여 줄 말로."""
+    now = safety_view(user_input)
+    facts: List[str] = []
+    if now["age"] is not None and now["age"] != before["age"]:
+        facts.append(f"나이(만 {now['age']}세)")
+    facts += [c for c in now["conditions"] if c not in before["conditions"]]
+    facts += [a if re.search(r"알레르기|알러지|과민", a) else f"{a} 알레르기"
+              for a in now["allergies"] if a not in before["allergies"]]
+    facts += [f"{d} 복용" for d in now["current"] if d not in before["current"]]
+    return facts
+
+
+def recommended_names(result) -> List[str]:
+    decision = getattr(result, "decision", None)
+    return list(dict.fromkeys(r.retrieval.drug.name_ko for r in (getattr(decision, "recommended", None) or [])))
+
+
+def format_recheck_notice(facts: List[str], before_names: List[str], after_names: List[str]) -> str:
+    """추천 뒤 조건이 새로 확인돼 다시 추천했을 때 맨 앞에 붙이는 문장 (#70)."""
+    line = f"※ 말씀하신 {', '.join(facts)}을(를) 반영해 추천을 다시 확인했어요."
+    dropped = [n for n in before_names if n not in after_names]
+    if dropped:
+        line += f" 앞에서 안내한 {', '.join(dropped)}은(는) 이제 권하지 않아요."
+    if not after_names:
+        line += " " + NO_CANDIDATE_REFERRAL
+    return line
+
+
 def format_recommendation_message(
     result: PipelineResult,
     *,

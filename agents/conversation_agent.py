@@ -18,7 +18,11 @@ from agents.conversation_formatter import (
     format_follow_up_why,
     format_follow_up_why_empty,
     format_mixed_input_note,
+    format_recheck_notice,
     format_recommendation_message,
+    new_safety_facts,
+    recommended_names,
+    safety_view,
     with_referral,
     format_slot_ack,
     format_symptom_addon_ack,
@@ -102,6 +106,7 @@ class ConversationalAgent:
         self.config = config or load_config()
         self.trace_sink: TraceSink = trace_sink or NullTraceSink()
         self._last_pipeline_result: Optional[PipelineResult] = None
+        self._recheck: Optional[dict] = None
 
     def create_session(self) -> ConversationSession:
         return ConversationSession()
@@ -586,6 +591,56 @@ class ConversationalAgent:
             reasoning_trace=result.reasoning_trace if self.config.enable_reasoning_trace else None,
         )
 
+    # ------------------------------------------------------------------
+    # 추천 뒤 새로 확인된 조건 반영 (#70)
+    # ------------------------------------------------------------------
+    def _recheck_state(self, session: ConversationSession) -> Optional[dict]:
+        prior = self._last_pipeline_result
+        if prior is None or not recommended_names(prior) or session.phase not in {
+            ConversationPhase.FOLLOW_UP, ConversationPhase.RECOMMENDING,
+        }:
+            return None
+        return {"prior": prior, "before": safety_view(session.user_input), "done": False}
+
+    def _rerun_with_new_facts(self, session: ConversationSession, text: str) -> ConversationResponse:
+        state = self._recheck
+        state["done"] = True
+        facts = new_safety_facts(state["before"], session.user_input)
+        session.pending_slot = None
+        response = self._run_recommendation(session, user_text=text)
+        return self._with_recheck_notice(session, response, facts)
+
+    def _with_recheck_notice(self, session, response: ConversationResponse, facts: List[str]) -> ConversationResponse:
+        state = self._recheck
+        if response.phase == ConversationPhase.EMERGENCY:
+            return response
+        notice = format_recheck_notice(facts, recommended_names(state["prior"]),
+                                       recommended_names(self._last_pipeline_result))
+        response.message = f"{notice}\n\n{response.message}"
+        if session.turns and session.turns[-1].role == "assistant":
+            session.turns[-1].content = response.message
+        session.last_pipeline_summary = response.message
+        return response
+
+    def _recheck_after_turn(self, session, response: ConversationResponse, text: str) -> ConversationResponse:
+        """LLM·규칙 흐름이 저장한 조건(알레르기 등)도 반영한다. 조건 변화가 없으면 그대로 둔다."""
+        state = self._recheck
+        self._recheck = None
+        if not state or state["done"] or response.phase == ConversationPhase.EMERGENCY:
+            return response
+        facts = new_safety_facts(state["before"], session.user_input)
+        if not facts:
+            return response
+        self._recheck = state
+        try:
+            if self._last_pipeline_result is not state["prior"]:     # 이번 턴에 이미 다시 추천함
+                return self._with_recheck_notice(session, response, facts)
+            if session.turns and session.turns[-1].role == "assistant":
+                session.turns.pop()                                   # 흐름이 쓴 답 대신 다시 추천한 답
+            return self._rerun_with_new_facts(session, text)
+        finally:
+            self._recheck = None
+
     def _clarify_limit_reached(self, session: ConversationSession) -> bool:
         st = session.service_state
         st["clarify_count"] = int(st.get("clarify_count", 0)) + 1
@@ -598,7 +653,9 @@ class ConversationalAgent:
     ) -> ConversationResponse:
         """사용자 메시지 1턴을 처리합니다. 이번 턴의 LLM 사용·실패를 reasoning trace["llm"]에 붙입니다."""
         begin_turn()
+        self._recheck = self._recheck_state(session)
         response = self._process_message_turn(session, user_message)
+        response = self._recheck_after_turn(session, response, user_message)
         summary = turn_summary()
         if isinstance(response.reasoning_trace, dict):
             response.reasoning_trace["llm"] = summary
@@ -624,7 +681,11 @@ class ConversationalAgent:
 
         routed = self._route_service(session, text)
         if routed is not None:
+            self._recheck = None      # 약 확인·응급 등은 그 흐름이 판정한다 (#56)
             return routed
+        if self._recheck and new_safety_facts(self._recheck["before"], session.user_input) \
+                and not extract_slots_from_message(text, self.drugs, self.symptoms).extracted_symptoms:
+            return self._rerun_with_new_facts(session, text)   # 조건만 말한 턴: LLM 없이 바로 다시 추천 (#70)
 
         if _use_llm_orchestrator():
             llm_response = self._process_message_llm(session, text)
