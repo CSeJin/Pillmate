@@ -1,7 +1,8 @@
 """약 확인 뒤 후속 질문과 추천 시 이어받는 약 (#55)."""
 import pytest
 
-from agents.followup import followup_pair, followup_unrecognized, says_pregnant, with_discussed_drugs
+from agents.followup import (apply_stated_facts, followup_pair, followup_unrecognized, says_pregnant,
+                             with_discussed_drugs)
 from agents.models import UserInput
 from agents.service_agents import handle_drug_followup
 from agents.service_router import COMMON_RX_DRUGS, find_drug_mentions, route_message
@@ -95,3 +96,39 @@ def test_pregnancy_is_passed_to_graph_and_head_is_not_an_assertion():
     plain = handle_drug_followup("괜찮아?", route_message("괜찮아?", lexicon=LEXICON), UserInput(symptoms=[]), [],
                                  LEXICON, {"target": "세티리진", "current": ["타이레놀"]}, (["타이레놀"], "세티리진"))
     assert find_assertions(plain.message) == []
+
+
+@pytest.mark.parametrize("text, age, facts", [
+    ("저는 72살이에요", 72, ["72세"]),
+    ("70대예요", 70, ["70대"]),
+    ("주사 2대 맞았어요", None, []),
+    ("1세대 항히스타민 먹어도 돼?", None, []),
+    ("20살 때부터 두통이 있어요", None, []),
+    ("아이가 5살인데 먹어도 돼?", None, []),
+])
+def test_stated_age(text, age, facts):
+    ui = UserInput(symptoms=[])
+    assert apply_stated_facts(ui, text) == facts and ui.age == age
+
+
+def test_profile_age_changes_only_for_self_statement():
+    ui = UserInput(symptoms=[], age=30)
+    assert apply_stated_facts(ui, "72살이면 어때?") == [] and ui.age == 30
+    assert apply_stated_facts(ui, "저는 72살이에요") == ["72세"] and ui.age == 72
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("저 임신 중이에요", True),
+    ("임신 중인데 먹어도 괜찮지 않을까?", True),
+    ("임신은 아니에요", False),
+    ("임신하지 않았어요", False),
+])
+def test_pregnancy_negation_is_local(text, expected):
+    assert says_pregnant(text) is expected
+
+
+def test_rejudge_intro_names_the_new_condition():
+    ui = UserInput(symptoms=[], age=72)
+    result = handle_drug_followup("저는 72살이에요", route_message("저는 72살이에요", lexicon=LEXICON), ui, [], LEXICON,
+                                  {"target": "이부프로펜", "current": []}, ([], "이부프로펜"), facts=["72세"])
+    assert result.message.startswith("말씀하신 조건(72세)")
