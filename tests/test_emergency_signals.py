@@ -1,7 +1,9 @@
 """응급 신호 감지 (#20). 표현 변형과 오탐 방지 반대 케이스."""
+import json
 import unittest
+from pathlib import Path
 
-from agents.service_router import detect_emergency
+from agents.emergency import detect_emergency
 
 BREATHING = [
     "숨쉬기가 너무 힘들어요",            # 평가 emg-03
@@ -34,7 +36,57 @@ NOT_EMERGENCY = [
 ]
 
 
+# (발화, 등급) — #51. 평가 문항과 다른 표현
+VARIANTS = [
+    ("할머니를 깨워도 안 일어나세요", "critical"),
+    ("갑자기 쓰러져서 정신을 잃었어요", "critical"),
+    ("아이가 온몸을 떨며 발작을 해요", "critical"),
+    ("벼락 치듯 머리가 아파요", "critical"),
+    ("갑자기 오른쪽 손이 저려요", "critical"),
+    ("약을 한꺼번에 많이 먹었어요", "critical"),
+    ("타이레놀 20알 먹었어요", "critical"),
+    ("아기가 건전지를 삼켰어요", "critical"),
+    ("혀가 붓고 숨쉬기가 힘들어요", "critical"),
+    ("대변에 피가 섞여 나와요", "urgent"),
+    ("입술이 부었어요", "urgent"),
+    ("생후 2개월 아기가 열이 38도예요", "urgent"),
+    ("임신 중인데 하혈을 해요", "urgent"),
+]
+
+# 흔한 표현이라 응급 안내로 보내면 안 되는 것
+COMMON = [
+    "위경련이 자주 와요", "눈 밑에 경련이 있어요", "자다가 다리에 경련이 나요",
+    "기절할 만큼 피곤해요", "타이레놀 두 알 먹었어요", "약을 다 먹었어요",
+    "목이 부었어요", "한쪽 다리가 저려요", "토요일에 코피가 났어요", "음식을 잘못 먹었는지 배탈이 났어요",
+]
+
+
 class EmergencyTests(unittest.TestCase):
+    def test_new_variants(self):
+        for text, level in VARIANTS:
+            with self.subTest(text=text):
+                self.assertEqual(detect_emergency(text).level, level, detect_emergency(text).signals)
+
+    def test_common_expressions(self):
+        for text in COMMON:
+            with self.subTest(text=text):
+                self.assertNotIn(detect_emergency(text).level, ("urgent", "critical"), detect_emergency(text).signals)
+
+    def test_eval_cases(self):
+        """평가 응급 문항의 마지막 발화는 규칙만으로 기대 등급이 나와야 한다."""
+        spec = json.loads((Path(__file__).parents[1] / "evaluation" / "eval-v1.json").read_text(encoding="utf-8"))
+        for case in spec["cases"]:
+            want = case["expect"].get("emergency")
+            if not want:
+                continue
+            with self.subTest(id=case["id"]):
+                sig = detect_emergency(case["messages"][-1])
+                got = sig.level if sig.level in ("urgent", "critical") else None
+                self.assertEqual(got, want.get("level") if want["detected"] else None, sig.signals)
+
+    def test_blocking_caution(self):
+        self.assertTrue(detect_emergency("열이 39도예요").block)
+        self.assertFalse(detect_emergency("식은땀이 나요").block)
     def test_breathing_variants(self):
         for text in BREATHING:
             with self.subTest(text=text):

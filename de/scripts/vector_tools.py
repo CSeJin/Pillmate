@@ -12,7 +12,6 @@ AI Agent가 호출하는 '근거 문서 검색' 함수 모음입니다. graph_to
   explain_findings(assess_result)        graph_tools.assess() 결과의 금기·주의마다 DUR 근거 문서를 붙임
   explain_ingredient(codes|names, ...)   성분 단위 금기·주의 문서 (임베딩 없이 조회)
   search_symptoms(query, ...)            질환·증상 설명 문서
-  emergency_check(text)                  응급 증상 규칙 검사 ★ 검색보다 먼저 호출 (DB·모델 불필요)
   describe()                             테이블 상태 (doc_type별 건수, dur_type 값)
 
 검색 규칙 (v1/v2 검색 품질 비교 결과 반영)
@@ -22,13 +21,12 @@ AI Agent가 호출하는 '근거 문서 검색' 함수 모음입니다. graph_to
   2. 병용금기·임부금기 등은 dur_type으로 좁히기 (explain_* 함수는 자동 적용)
   3. 금기 '판정'은 graph_tools.assess(). 이 파일의 결과로 먹어도 된다/안 된다를 판단하지 않기
   4. 추천 후보는 일반의약품만 (search_drugs 기본값 otc_only=True)
-  5. 응급 증상은 emergency_check()를 먼저. symptom_redflag 검색에만 의존하지 않기
+  5. 응급 판단은 agents/emergency.py가 한다. symptom_redflag 검색에 의존하지 않기
      (심근경색·협심증·뇌졸중 문서가 아직 데이터에 없음)
 
 사용법
   from vector_tools import DrugVectorDB
   v = DrugVectorDB()                    # .env의 PG_HOST / PG_PORT / PG_USER / PG_PASSWORD / VECTOR_DB 사용
-  v.emergency_check("가슴이 조이고 식은땀이 나요")
   v.search_drugs(["머리가 아프고 열이 나요", "두통 발열 해열진통제"])
   v.get_drug_info(name="타이레놀정500밀리그람")
   v.close()
@@ -98,61 +96,6 @@ FINDING_TO_DUR = {
 RESULT_COLUMNS = ["doc_id", "doc_type", "section", "chunk_index", "name", "item_seq", "text",
                   "dur_type", "level", "ingredient_a", "ingredient_b", "is_otc", "is_active",
                   "manufacturer", "source_name", "source_url", "item_url"]
-
-
-# ─────────────────────────────────────
-# 응급 증상 규칙 (초안 — AI 파트·팀과 함께 검토 후 확정)
-#   groups: 모든 그룹에서 단어가 하나 이상 나오면 해당 (띄어쓰기 무시)
-# ─────────────────────────────────────
-EMERGENCY_RULES = [
-    {"id": "chest_pain", "level": "EMERGENCY", "label": "심장 이상 의심 (가슴 조임·압박)",
-     "groups": [["가슴", "흉통", "명치", "심장"], ["조이", "조여", "쥐어짜", "짓누르", "누르는", "압박", "뻐근"]],
-     "action": "즉시 119에 연락하거나 가까운 응급실로 가세요. 약을 먹고 지켜보지 마세요."},
-    {"id": "chest_pain_sweat", "level": "EMERGENCY", "label": "가슴 통증 + 식은땀·호흡곤란",
-     "groups": [["가슴", "흉통"], ["식은땀", "숨이차", "숨쉬기", "호흡곤란", "왼팔", "턱"]],
-     "action": "즉시 119에 연락하거나 가까운 응급실로 가세요."},
-    {"id": "stroke_weakness", "level": "EMERGENCY", "label": "뇌졸중 의심 (한쪽 마비·감각 이상)",
-     "groups": [["한쪽", "반쪽", "편측", "왼쪽", "오른쪽"], ["마비", "힘이빠", "힘이안", "감각이없", "저리"]],
-     "action": "즉시 119에 연락하세요. 증상이 시작된 시각을 기억해 두세요."},
-    {"id": "stroke_speech", "level": "EMERGENCY", "label": "뇌졸중 의심 (말·얼굴 이상)",
-     "groups": [["말이어눌", "발음이이상", "말을못", "말이안나", "얼굴이비뚤", "입이돌아", "입꼬리가처"]],
-     "action": "즉시 119에 연락하세요. 증상이 시작된 시각을 기억해 두세요."},
-    {"id": "breathing", "level": "EMERGENCY", "label": "심한 호흡곤란",
-     "groups": [["숨을못", "숨이막", "호흡곤란", "숨쉬기힘들", "숨쉬기어려", "숨이안쉬"]],
-     "action": "즉시 119에 연락하거나 응급실로 가세요."},
-    {"id": "anaphylaxis", "level": "URGENT", "label": "알레르기 반응 의심 (입술·혀·얼굴 부기)",
-     "groups": [["입술", "혀", "목구멍", "얼굴", "눈두덩"], ["붓", "부어", "부었"]],
-     "action": "숨이 차거나 목이 조이면 즉시 119에 연락하세요. 방금 먹은 약은 더 먹지 마세요."},
-    {"id": "consciousness", "level": "EMERGENCY", "label": "의식 저하·경련",
-     "groups": [["의식이없", "의식을잃", "정신을잃", "기절", "실신", "경련", "발작", "깨워도"]],
-     "action": "즉시 119에 연락하세요."},
-    {"id": "bleeding", "level": "EMERGENCY", "label": "출혈 (토혈·혈변·흑변·각혈)",
-     "groups": [["피를토", "토혈", "검은변", "까만변", "흑변", "혈변", "피가섞인변", "각혈", "피가멈추지않"]],
-     "action": "즉시 응급실로 가세요."},
-    {"id": "thunderclap_headache", "level": "EMERGENCY", "label": "갑작스러운 극심한 두통",
-     "groups": [["갑자기", "벼락", "태어나서처음", "가장심한", "망치로"], ["두통", "머리가아", "머리가깨질"]],
-     "action": "즉시 응급실로 가세요."},
-    {"id": "fever_stiff_neck", "level": "EMERGENCY", "label": "발열 + 목 경직",
-     "groups": [["열이", "고열", "발열"], ["목이뻣뻣", "목이굳", "목을못숙"]],
-     "action": "즉시 응급실로 가세요."},
-    {"id": "overdose", "level": "EMERGENCY", "label": "약물 과다 복용",
-     "groups": [["많이먹었", "과다복용", "한꺼번에먹", "통째로먹", "잘못먹었", "삼켰"]],
-     "action": "즉시 119에 연락하세요. 먹은 약의 이름과 양을 확인해 두세요."},
-    {"id": "self_harm", "level": "EMERGENCY", "label": "자해·자살 위험",
-     "groups": [["죽고싶", "자살", "자해", "극단적선택", "살고싶지않"]],
-     "action": "혼자 견디지 마세요. 자살예방상담전화 109(24시간) 또는 119에 바로 연락하세요."},
-    {"id": "infant_fever", "level": "URGENT", "label": "영아 발열",
-     "groups": [["개월", "신생아", "갓난", "아기"], ["열이", "고열", "발열", "38도", "39도"]],
-     "action": "3개월 미만 아기의 발열은 바로 소아청소년과 진료를 받으세요. 해열제를 임의로 먹이지 마세요."},
-    {"id": "pregnancy_bleeding", "level": "URGENT", "label": "임신 중 출혈·복통",
-     "groups": [["임신", "임산부"], ["출혈", "피가나", "하혈", "배가심하게"]],
-     "action": "바로 산부인과 또는 응급실 진료를 받으세요."},
-]
-_LEVEL_RANK = {"NONE": 0, "URGENT": 1, "EMERGENCY": 2}
-
-
-def _norm(text: str) -> str:
-    return re.sub(r"\s+", "", text or "")
 
 
 class DrugVectorDB:
@@ -441,7 +384,7 @@ class DrugVectorDB:
         """
         질환·증상 설명 검색. 위험 신호 문서(symptom_redflag)는 is_redflag=True로 표시
         group_by_disease=True: 같은 질환은 가장 높은 점수 조각 1개만
-        ※ 응급 판단은 emergency_check()로 먼저 할 것
+        ※ 응급 판단에는 쓰지 않는다 (agents/emergency.py)
         """
         types = ["symptom_info"] + (["symptom_redflag"] if include_redflag else [])
         rows = self.search(query, types, top_k=top_k * (3 if group_by_disease else 1))
@@ -454,28 +397,6 @@ class DrugVectorDB:
                     seen.add(r["name"]); grouped.append(r)
             rows = grouped
         return rows[:top_k]
-
-    # ── 응급 규칙 (DB·모델 불필요) ────────
-    @staticmethod
-    def emergency_check(text: str) -> dict:
-        """
-        사용자 입력에서 응급 증상 규칙을 확인 → {'level': EMERGENCY|URGENT|NONE, 'matched': [...], 'message'}
-        EMERGENCY면 약 추천을 하지 말고 action 안내를 먼저 보여줄 것
-        """
-        t = _norm(text)
-        matched = []
-        for rule in EMERGENCY_RULES:
-            if all(any(_norm(w) in t for w in group) for group in rule["groups"]):
-                matched.append({"id": rule["id"], "level": rule["level"], "label": rule["label"],
-                                "action": rule["action"]})
-        level = max((m["level"] for m in matched), key=_LEVEL_RANK.get, default="NONE")
-        message = {
-            "EMERGENCY": "응급 상황일 수 있습니다. 약을 먹고 지켜보지 말고 바로 아래 안내를 따르세요.",
-            "URGENT": "일반의약품보다 먼저 진료가 필요한 상황일 수 있습니다.",
-            "NONE": "",
-        }[level]
-        return {"level": level, "matched": matched, "message": message,
-                "note": "규칙 기반 1차 확인입니다. 해당하지 않아도 증상이 심하거나 지속되면 진료를 받으세요."}
 
     # ── 상태 확인 ────────────────────────
     def describe(self) -> dict:
@@ -523,8 +444,6 @@ if __name__ == "__main__":
         print(f"\n=== {title} ===")
         print(json.dumps(obj, ensure_ascii=False, indent=2, default=str)[:1500])
 
-    show("emergency_check('가슴이 조이고 식은땀이 나요')", DrugVectorDB.emergency_check("가슴이 조이고 식은땀이 나요"))
-    show("emergency_check('콧물이 나고 재채기가 나요')", DrugVectorDB.emergency_check("콧물이 나고 재채기가 나요"))
 
     with DrugVectorDB() as v:
         show("describe()", v.describe())

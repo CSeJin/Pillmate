@@ -215,6 +215,7 @@ def run_enhanced_pipeline_core(
         t.decision = {
             "has_red_flag": red_flag.has_red_flag,
             "matched_signals": red_flag.matched,
+            "level": red_flag.level,
             "action": red_flag.action,
             "red_flag_absence_note": (
                 "감지된 응급 신호 없음 (미확인 정보와 무관하게 '안전'을 의미하지 않음)"

@@ -102,6 +102,10 @@ _CHEST_EXTRA = (
 
 def _emergency_actions(level: str, signals: List[str]) -> List[str]:
     steps: List[str] = []
+    if any("자살" in s for s in signals):
+        steps.append("혼자 견디지 마세요. 자살예방상담전화 109(24시간)에 바로 연락할 수 있습니다.")
+    if any("과다 복용" in s for s in signals):
+        steps.append("먹은 약의 이름·양·시각을 확인해 두고, 억지로 토하지 마세요.")
     if level == "critical":
         steps.append("지금 바로 119에 전화하세요.")
     elif level == "urgent":

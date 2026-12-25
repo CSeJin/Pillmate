@@ -4,35 +4,6 @@ from typing import Dict, List
 
 from agents.models import Symptom
 
-EXPLICIT_RED_FLAG_CUES = (
-    "갑작스",
-    "터질 것",
-    "터질듯",
-    "터질 듯",
-    "터져",
-    "찢어",
-    "의식 저하",
-    "의식이 없",
-    "실신",
-    "시야 이상",
-    "시야가 흐",
-    "목 경직",
-    "경부경직",
-    "사지 마비",
-    "마비",
-    "벼락 두통",
-    "호흡곤란",
-    "숨쉬기 힘",
-    "가슴 통증",
-    "흉통",
-    "혈변",
-    "토혈",
-    "39도",
-    "40도",
-    "고열",
-)
-
-
 def group_symptoms_by_name(symptom_db: List[Symptom]) -> Dict[str, List[Symptom]]:
     grouped: Dict[str, List[Symptom]] = {}
     for item in symptom_db:
@@ -60,13 +31,6 @@ def pick_canonical_symptom(group: List[Symptom]) -> Symptom | None:
         with_guide = [s for s in non_red if _as_text(s.action_guide)]
         return with_guide[0] if with_guide else non_red[0]
     return group[0]
-
-
-def user_describes_explicit_red_flag(user_text: str) -> bool:
-    text = (user_text or "").strip().lower()
-    if not text:
-        return False
-    return any(cue in text for cue in EXPLICIT_RED_FLAG_CUES)
 
 
 def dedupe_symptoms_for_chat(symptom_db: List[Symptom]) -> List[Symptom]:
