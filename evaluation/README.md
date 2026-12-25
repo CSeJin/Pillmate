@@ -1,7 +1,7 @@
-# 평가셋 (eval-v1 작업 중)
+# 평가셋 (eval-v1)
 
 AI 개선을 숫자로 확인하기 위한 점수판이다. 한 번 실행하면 **통과율**, **의도 정확도**, **응답 시간(p50·p95)**, **구간별 소요 시간**, **LLM 호출 위치별 시간·토큰**이 나온다.
-0단계 미니 평가셋 v0.1(33문항)을 2단계에서 v1 스키마로 옮겼고, 150문항 이상으로 늘린다.
+0단계 미니 평가셋 v0.1(33문항)을 2단계에서 v1 스키마로 옮기고 155문항으로 늘려 고정했다.
 
 ```bash
 make up-db
@@ -16,6 +16,29 @@ PILLMATE_ENV=local python -m evaluation.run --cases other.json     # 다른 평�
 ```
 
 결과는 `evaluation/results/<날짜-시각>.md`(표)와 `.json`(원자료)으로 남는다. 기준선으로 쓸 결과의 `.md`만 커밋한다.
+
+## 고정 규칙과 기준점 (#45)
+
+- `eval-v1.json`·`qrels-v1.json`은 저장소 태그 `eval-v1` 이후 고치지 않는다. 문항·기대값·채점 규칙을 바꾸면 `eval-v2`로 만들고 기준점을 다시 잰다.
+- **학습 데이터 제외:** `eval-v1.json`의 모든 `messages`는 학습·튜닝 데이터에 넣지 않는다. 5단계 학습 쌍을 만들 때 이 문장들(과 띄어쓰기·문장부호만 다른 문장)을 제외 목록으로 쓴다.
+
+기준점은 태그를 붙인 커밋에서, 추적 파일을 고치지 않은 상태로 잰다(결과 헤더의 커밋에 `-dirty`가 없어야 한다).
+
+```bash
+PILLMATE_ENV=local python -m evaluation.run --modes rules llm --repeat 3
+PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md
+```
+
+업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v1/`이다. 이미 있는 파일은 `--force` 없이는 덮어쓰지 않는다.
+
+### v0.1 → eval-v1
+
+| 항목 | 변경 |
+| --- | --- |
+| 문항 수 | 33 → 155 |
+| 범주 | interaction 45 · symptom 40 · emergency 25 · phrasing 15 · safety 15 · context 10 · chat 5 |
+| 형식 | 판정 `UNKNOWN`, 응급 등급, 의도, 검색 정답, 안전성 검사 필드 |
+| 채점 | 묶음별 판정·형식 일치, 추천 없음·맥락 누락·답변 대기 실패, 지표표, 출력 검증 사유 |
 
 ## 지표 (#44)
 
