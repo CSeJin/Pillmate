@@ -223,6 +223,26 @@ def graph_unavailable():
     return patch.object(service_agents, "_graph_check", return_value=failed)
 
 
+@contextmanager
+def capture_ranking(ranked: list):
+    """검색 순위 기록 (#40). 서비스는 후보 top_k*배수개를 점수순으로 정렬한 뒤 top_k개만 남긴다.
+    같은 후보 수로 검색해 정렬된 전체를 ranked에 담고(중복 제거), 서비스에는 원래 개수만 돌려준다."""
+    from agents import retriever
+
+    original = retriever._retrieve_from_postgresql
+
+    def wrapped(user_input, drugs, top_k, *, multiplier, **kwargs):
+        results, outcome = original(user_input, drugs, top_k * multiplier, multiplier=1, **kwargs)
+        ranked[:] = dict.fromkeys(str(r.drug.drug_id) for r in results)
+        return results[:top_k], outcome
+
+    retriever._retrieve_from_postgresql = wrapped
+    try:
+        yield
+    finally:
+        retriever._retrieve_from_postgresql = original
+
+
 def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     from agents.chat_service import create_chat, send_message
     from agents.config import load_config
@@ -246,10 +266,11 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     turn_log: list[dict] = []
     llm_usage: list[dict] = []
     down = bool(profile.get("graph_down"))
+    ranked: list[str] = []
     while messages:
         text = messages.pop(0)
         t0 = time.perf_counter()
-        with graph_unavailable() if down else nullcontext():
+        with graph_unavailable() if down else nullcontext(), capture_ranking(ranked):
             bundle, reply, _, sources, trace = send_message(bundle, text)
         wall += (time.perf_counter() - t0) * 1000
         turns += 1
@@ -269,6 +290,7 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
                                        **({"llm_guarded": guarded} if guarded else {})},
                       catalog=catalog)
     result.turn_log = turn_log
+    result.retrieved = ranked or result.retrieved
     result.llm_usage = llm_usage
     return result
 
@@ -289,6 +311,16 @@ def summarize_usage(usage: list[dict]) -> dict:
     return out
 
 
+def attach_qrels(cases: list[dict], path: Path) -> None:
+    """검색 정답(문항당 수백 개)은 별도 파일에 두고 읽을 때 expect.relevant_items로 붙인다 (#40)."""
+    if not path.exists():
+        return
+    qrels = json.loads(path.read_text(encoding="utf-8"))
+    for case in cases:
+        if qrels.get(case["id"]):
+            case["expect"].setdefault("relevant_items", qrels[case["id"]])
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="미니 평가셋 실행")
     ap.add_argument("--modes", nargs="+", default=["rules", "llm"], choices=list(MODES))
@@ -305,6 +337,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from evaluation.schema import migrate_case, validate_spec
 
     spec["cases"] = [migrate_case(c) for c in spec["cases"]]       # v0.1 파일도 읽는다
+    attach_qrels(spec["cases"], args.cases.with_name("qrels-v1.json"))
     problems = validate_spec(spec)
     if problems:
         print("평가셋 형식 오류 → 실행하지 않음:\n  " + "\n  ".join(problems[:30]))

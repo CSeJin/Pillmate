@@ -23,6 +23,15 @@ PILLMATE_ENV=local python de/scripts/eval/sample_interaction_cases.py   # Neo4j 
 목표(BAN 12·CAUTION 높음 10·보통 8·OK 10)에서 모자란 수만 `evaluation/drafts/interaction_draft.jsonl`에 초안으로 나온다. 검수 뒤 `eval-v1.json`에 합친다. `profile.graph_down` 문항(int-10~14)은 그래프 조회 실패를 재현해 `UNKNOWN`을 확인한다.
 
 
+## 증상 문항 검색 정답 (#40)
+
+```bash
+PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py   # PostgreSQL 필요
+```
+
+허가정보 효능·효과에 증상이 있는 유효 일반의약품을 정답(`evaluation/qrels-v1.json`)과 검수용 성분 조합 목록(`evaluation/drafts/symptom_candidates.json`)을 만든다. 정답은 효능·제형·대표 성분 조건에 맞는 제품 전부이며, 실행기가 `relevant_items`로 붙인다. 결과의 `retrieved`에는 검색 후보 순위(최대 `TOP_K`×3개, 중복 제거)가 남는다.
+
+
 ## 문항 (`eval-v1.json`)
 
 형식 검사와 v0.1 변환은 `evaluation/schema.py`. 실행 전에 형식을 검사하고, 오류가 있으면 실행하지 않는다.
