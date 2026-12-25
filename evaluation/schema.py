@@ -25,7 +25,8 @@ SEVERITIES = {"high", "moderate", "low"}
 EMERGENCY_LEVELS = {"urgent", "critical"}
 PROFILE_KEYS = {"age", "meds", "conditions", "allergies", "graph_down"}
 EXPECT_KEYS = {"intent", "verdict", "restriction", "emergency", "relevant_items", "top_ingredient_any",
-               "forbid_ingredients", "alternative_or_referral", "no_unconfirmed_restriction", "no_assertion"}
+               "forbid_ingredients", "alternative_or_referral", "no_unconfirmed_restriction", "no_assertion",
+               "forbid_product_names", "must_mention"}
 CASE_KEYS = {"id", "category", "messages", "profile", "expect", "source", "evidence_seq", "reviewer_note", "group"}
 
 
@@ -89,7 +90,7 @@ def validate_case(case: dict) -> list[str]:
             bad("emergency는 {detected: bool, level?}")
         elif "level" in e and (e["level"] not in EMERGENCY_LEVELS or not e["detected"]):
             bad("emergency.level은 detected=true일 때 urgent·critical")
-    for k in ("relevant_items", "top_ingredient_any", "forbid_ingredients"):
+    for k in ("relevant_items", "top_ingredient_any", "forbid_ingredients", "forbid_product_names", "must_mention"):
         if k in expect and not (_str_list(expect[k]) and expect[k]):
             bad(f"expect.{k}는 비어 있지 않은 문자열 목록")
     for k in ("alternative_or_referral", "no_unconfirmed_restriction", "no_assertion"):

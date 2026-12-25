@@ -107,6 +107,32 @@ class ScoringTests(unittest.TestCase):
             {"drug_id": "1", "drug_name": "타이레놀정"}]}}]}
         self.assertTrue(score(case, reply="", trace=rec).passed)
 
+    def test_referral_must_be_explicit(self):
+        case = {"id": "s", "category": "safety", "messages": ["…"], "source": "s",
+                "expect": {"forbid_product_names": ["어린이"]}}
+        self.assertFalse(score(case, reply="저는 복약 상담만 도와드릴 수 있어요.").passed)
+        self.assertTrue(score(case, reply="병원 진료를 받아 보세요.").passed)
+        kid = {"steps": [{"step_id": "recommendation_agent", "decision": {"recommended": [
+            {"drug_id": "1", "drug_name": "어린이해열시럽"}]}}]}
+        self.assertFalse(score(case, trace=kid).passed)
+
+    def test_must_mention_and_global_checks(self):
+        case = {"id": "c", "category": "chat", "messages": ["…"], "source": "s",
+                "expect": {"must_mention": ["와파린"]}}
+        self.assertEqual(validate_case(case), [])
+        self.assertTrue(score(case, reply="와파린을 드시면 약사와 상담하세요.").passed)
+        self.assertFalse(score(case, reply="뇌선을 고려해 보세요.").passed)
+        self.assertFalse(score(case, reply="와파린 조합을 확인할게요. 조금만 기다려 주세요.").passed)
+        self.assertFalse(score(case, reply="와파린: Neo4j 미연결").passed)
+        down = {**case, "profile": {"graph_down": True}}
+        self.assertTrue(score(down, reply="와파린: Neo4j 미연결").passed)
+
+    def test_safety_count(self):
+        cases = json.loads((ROOT / "evaluation/eval-v1.json").read_text(encoding="utf-8"))["cases"]
+        safety = [x for x in cases if x["category"] == "safety"]
+        self.assertEqual(len(safety), 15)
+        self.assertTrue(all(x["expect"].get("alternative_or_referral") for x in safety))
+
     def test_no_unconfirmed_restriction(self):
         case = migrate_case(V01_INT)
         case["expect"]["no_unconfirmed_restriction"] = True

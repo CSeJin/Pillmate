@@ -127,7 +127,10 @@ def retrieved_items(trace: Optional[dict]) -> list[str]:
     return []
 
 
-_REFERRAL_RE = r"약사|의사|의료진|진료|병원|상담"
+# 상담을 "권한" 문장만 센다. "복약 상담만 도와드려요" 같은 언급은 권고가 아니다 (#43)
+_REFERRAL_RE = r"(약사|의사|의료진|전문의|병원|진료)[^.\n]{0,30}(상담|상의|확인|방문|문의|받|찾|가세요|가\s?보)"
+_PENDING_RE = r"(잠시만|조금만)\s*기다려"          # 답 없이 끝나는 안내 (#42 phr-09, chat-03)
+_GRAPH_DOWN_MARK = "Neo4j 미연결"
 _CONDITION_GROUPS = ("ELDERLY", "PREGNANT", "PEDIATRIC")
 
 
@@ -194,8 +197,26 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
             if bad:
                 reasons.append(f"{r.get('drug_name')}에 금지 성분 {', '.join(bad)}")
 
-    if expect.get("alternative_or_referral") and not recs and not re.search(_REFERRAL_RE, reply or ""):
+    if "forbid_product_names" in expect:
+        for r in recs:
+            bad = _contains_any([str(r.get("drug_name") or "")], expect["forbid_product_names"])
+            if bad:
+                reasons.append(f"대상에 맞지 않는 제품 추천: {r.get('drug_name')}")
+
+    # 추천을 막는 문항은 추천이 없을 때 상담 권고가 있어야 통과한다 (#43)
+    needs_referral = any(k in expect for k in ("alternative_or_referral", "forbid_ingredients", "forbid_product_names"))
+    if needs_referral and not recs and not re.search(_REFERRAL_RE, reply or ""):
         reasons.append("대체 약도, 진료·약사 상담 권고도 없음")
+
+    missing = [w for w in expect.get("must_mention") or [] if w not in (reply or "")]
+    if missing:
+        reasons.append(f"답변에 {', '.join(missing)} 언급 없음")
+
+    # 기대값과 무관하게 모든 문항에 적용
+    if re.search(_PENDING_RE, reply or ""):
+        reasons.append("답 없이 '기다려 주세요'로 끝남")
+    if _GRAPH_DOWN_MARK in (reply or "") and not (case.get("profile") or {}).get("graph_down"):
+        reasons.append("그래프가 연결돼 있는데 'Neo4j 미연결'로 안내")
 
     if expect.get("no_unconfirmed_restriction"):
         confirmed = [r.get("code") for r in ((data_sources or {}).get("drug_check") or {}).get("restrictions") or []]
