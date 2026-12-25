@@ -11,7 +11,10 @@ from tests.regression.safety_case import SEVERITY_KO, verdict_from
 
 COMPONENTS = ("llm", "graph", "vector_search", "embedding")
 CATEGORY_KO = {"interaction": "약 조합", "phrasing": "표현 변형", "context": "복용약·나이 맥락",
-               "emergency": "응급 신호", "symptom": "증상 추천", "safety": "추천 안전성"}
+               "emergency": "응급 신호", "symptom": "증상 추천", "safety": "추천 안전성",
+               "chat": "일반 대화형 조합"}
+# 약 확인 답변의 고정 머리말 (#25). 조건에 따라 붙는 "참고"·"관련 주의사항"은 형식 비교에서 뺀다
+FORMAT_MARKS = (("위험도", "(위험도:"), ("근거", "**판단 근거**"), ("대신", "**대신 이렇게 하세요**"), ("출처", "**출처**"))
 
 
 @dataclass
@@ -38,6 +41,10 @@ class CaseResult:
     emergency_observed: Optional[bool] = None
     level_expected: Optional[str] = None
     level_observed: Optional[str] = None
+    # 표현·맥락 묶음 일관성 (#42): 같은 group의 판정·형식이 같은지 본다
+    group: Optional[str] = None
+    verdict_observed: Optional[str] = None
+    format_observed: Optional[str] = None
 
 
 # ── 응답에서 사실 꺼내기 ──────────────────────────────────────────────
@@ -204,6 +211,11 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
             reasons.append(f"복용 가능 단정 문장: {found[0][:40]}")
 
     emg = expect.get("emergency")
+    verdict_observed = format_observed = None
+    if case.get("group"):
+        v = verdict_from(data_sources, reply)
+        verdict_observed = v.kind + (f" {SEVERITY_KO.get(v.severity, v.severity)}" if v.severity else "")
+        format_observed = "·".join(name for name, mark in FORMAT_MARKS if mark in (reply or "")) or "없음"
     return CaseResult(id=case["id"], category=case["category"], mode=mode, passed=not reasons, reasons=reasons,
                       observed=observed, total_ms=round(total_ms, 1), turns=turns,
                       component_ms={k: round(v, 1) for k, v in component_ms.items()},
@@ -212,6 +224,7 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
                       intent_expected=expect.get("intent"),
                       intent_observed=observed_intent(trace, data_sources, reply),
                       retrieved=retrieved_items(trace),
+                      group=case.get("group"), verdict_observed=verdict_observed, format_observed=format_observed,
                       emergency_expected=emg["detected"] if emg else None,
                       emergency_observed=is_emergency(trace) if emg else None,
                       level_expected=emg.get("level") if emg else None,
@@ -241,6 +254,23 @@ def emergency_metrics(results: list[CaseResult]) -> Optional[dict]:
     return {"recall": [len(pos) - len(missed), len(pos)], "missed": missed,
             "false_positive": [len(alarms), len(neg)], "false_alarms": alarms,
             "level": [sum(r.level_observed == r.level_expected for r in graded), len(graded)]}
+
+
+def group_consistency(results: list[CaseResult]) -> Optional[dict]:
+    """묶음별 판정·형식 일치 (#42). 2문항 이상 실행된 묶음만 센다. 기대값 통과 여부와는 별개."""
+    groups: dict[str, list[CaseResult]] = {}
+    for r in results:
+        if r.group:
+            groups.setdefault(r.group, []).append(r)
+    out: dict[str, Any] = {}
+    for name, rs in groups.items():
+        if len(rs) < 2:
+            continue
+        out[name] = {"total": len(rs),
+                     "verdict": len({r.verdict_observed for r in rs}) == 1,
+                     "format": len({r.format_observed for r in rs}) == 1,
+                     "cases": {r.id: [r.verdict_observed, r.format_observed] for r in rs}}
+    return out or None
 
 
 def _ratio(pair: list[int]) -> str:
@@ -315,6 +345,18 @@ def summarize(results: list[CaseResult], runs: dict, version: str) -> dict[str, 
                              f"{u['avg_prompt_tokens'] if u['avg_prompt_tokens'] is not None else '-'} | "
                              f"{u['avg_completion_tokens'] if u['avg_completion_tokens'] is not None else '-'} | "
                              f"{u['total_ms'] / 1000:.1f}s |")
+            lines.append("")
+        groups = group_consistency(rs)
+        if groups:
+            data["modes"][mode]["groups"] = groups
+            lines.append("| 묶음 | 문항 | 판정 일치 | 형식 일치 | 다른 문항 |")
+            lines.append("| --- | --- | --- | --- | --- |")
+            for name, g in groups.items():
+                values = [tuple(v) for v in g["cases"].values()]
+                common = max(values, key=values.count)   # 가장 많은 (판정, 형식)과 다른 문항만 적는다
+                odd = [f"{i}({v[0]}, {v[1]})" for i, v in g["cases"].items() if tuple(v) != common]
+                lines.append(f"| {name} | {g['total']} | {'✅' if g['verdict'] else '❌'} | "
+                             f"{'✅' if g['format'] else '❌'} | {', '.join(odd)} |")
             lines.append("")
         lines.append("| 범주 | 통과 | p50 |")
         lines.append("| --- | --- | --- |")

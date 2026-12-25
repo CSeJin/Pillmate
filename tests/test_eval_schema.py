@@ -3,6 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
+from evaluation.scoring import group_consistency, summarize
 from evaluation.schema import migrate_case, validate_case, validate_spec
 from evaluation.scoring import observed_intent, score_case
 
@@ -32,6 +33,24 @@ class SchemaTests(unittest.TestCase):
         spec = json.loads((ROOT / "evaluation/eval-v1.json").read_text(encoding="utf-8"))
         self.assertEqual(validate_spec(spec), [])
         self.assertGreaterEqual(len(spec["cases"]), 33)
+
+    def test_variant_and_context_counts(self):
+        cases = json.loads((ROOT / "evaluation/eval-v1.json").read_text(encoding="utf-8"))["cases"]
+        count = {c: sum(x["category"] == c for x in cases) for c in ("phrasing", "context", "chat")}
+        self.assertEqual(count, {"phrasing": 15, "context": 10, "chat": 5})
+
+    def test_group_consistency(self):
+        case = {"id": "a", "category": "phrasing", "group": "g", "messages": ["q"], "source": "s",
+                "expect": {"intent": "drug_check"}}
+        self.assertEqual(validate_case(case), [])
+        reply = "**x** (위험도: 금기)\n**판단 근거**\n**대신 이렇게 하세요**\n**출처**: s"
+        same = score(case, reply=reply, sources=drug_check([BAN]))
+        other = score({**case, "id": "b"}, reply="안내", sources=drug_check([]))
+        self.assertTrue(group_consistency([same, same])["g"]["verdict"])
+        g = group_consistency([same, other])["g"]
+        self.assertEqual((g["verdict"], g["format"]), (False, False))
+        self.assertIsNone(group_consistency([same]))
+        self.assertIn("| g | 2 | ❌ | ❌ |", summarize([same, other], {}, "t")["markdown"])
 
     def test_migrate_v01(self):
         m = migrate_case(V01_INT)
