@@ -51,3 +51,4 @@ de/docs/
 
 # 평가 원자료 (기준선 .md만 커밋)
 evaluation/results/*.json
+evaluation/drafts/
