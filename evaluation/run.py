@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from evaluation.scoring import CaseResult, score_case, summarize  # noqa: E402
+from evaluation.scoring import CaseResult, retrieval_scores, score_case, summarize  # noqa: E402
 
 CASES_PATH = Path(__file__).with_name("eval-v1.json")   # 2단계: v0.1(cases.json)을 v1 스키마로 옮김
 RESULTS_DIR = Path(__file__).with_name("results")
@@ -243,6 +244,35 @@ def capture_ranking(ranked: list):
         retriever._retrieve_from_postgresql = original
 
 
+@contextmanager
+def capture_validation(errors: list):
+    """출력 검증 실패 사유 기록 (#44). 앱 코드는 고치지 않고 바깥에서 감싼다."""
+    from agents import enhanced_pipeline
+
+    original = enhanced_pipeline.validate_decision
+
+    def wrapped(*args, **kwargs):
+        result = original(*args, **kwargs)
+        errors.extend(result.errors)
+        return result
+
+    enhanced_pipeline.validate_decision = wrapped
+    try:
+        yield
+    finally:
+        enhanced_pipeline.validate_decision = original
+
+
+def git_commit() -> str:
+    """결과 머리에 남길 커밋 해시. 커밋하지 않은 변경이 있으면 -dirty."""
+    try:
+        out = subprocess.run(["git", "describe", "--always", "--dirty", "--exclude", "*"], cwd=ROOT,
+                             capture_output=True, text=True, timeout=10)
+        return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     from agents.chat_service import create_chat, send_message
     from agents.config import load_config
@@ -267,10 +297,11 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
     llm_usage: list[dict] = []
     down = bool(profile.get("graph_down"))
     ranked: list[str] = []
+    invalid: list[str] = []
     while messages:
         text = messages.pop(0)
         t0 = time.perf_counter()
-        with graph_unavailable() if down else nullcontext(), capture_ranking(ranked):
+        with graph_unavailable() if down else nullcontext(), capture_ranking(ranked), capture_validation(invalid):
             bundle, reply, _, sources, trace = send_message(bundle, text)
         wall += (time.perf_counter() - t0) * 1000
         turns += 1
@@ -291,6 +322,10 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
                       catalog=catalog)
     result.turn_log = turn_log
     result.retrieved = ranked or result.retrieved
+    relevant = (case.get("expect") or {}).get("relevant_items")
+    if relevant:
+        result.retrieval = retrieval_scores(result.retrieved, relevant)
+    result.validation_errors = invalid
     result.llm_usage = llm_usage
     return result
 
@@ -325,6 +360,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="미니 평가셋 실행")
     ap.add_argument("--modes", nargs="+", default=["rules", "llm"], choices=list(MODES))
     ap.add_argument("--only", help="쉼표로 구분한 case id만 실행")
+    ap.add_argument("--category", help="쉼표로 구분한 범주만 실행 (예: safety,chat)")
+    ap.add_argument("--repeat", type=int, default=1, help="같은 문항을 N번 실행해 일관성 기록")
+    ap.add_argument("--compare", type=Path, help="이전 결과 json. 통과 여부가 바뀐 문항만 표로")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR)
     ap.add_argument("--cases", type=Path, default=CASES_PATH, help="평가셋 파일 (기본 eval-v1.json)")
     ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
@@ -346,11 +384,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.only:
         wanted = {x.strip() for x in args.only.split(",")}
         cases = [c for c in cases if c["id"] in wanted]
+    if args.category:
+        wanted = {x.strip() for x in args.category.split(",")}
+        cases = [c for c in cases if c["category"] in wanted]
+    if not cases:
+        print("실행할 문항이 없습니다.")
+        return 2
+    baseline = json.loads(args.compare.read_text(encoding="utf-8")) if args.compare else None
     catalog = make_ingredient_lookup()
 
     timings = Timings()
     undo = install_probes(timings)
     results: list[CaseResult] = []
+    repeats: list[list[CaseResult]] = [[] for _ in range(max(1, args.repeat))]
     runs: dict[str, dict] = {}
     try:
         for mode in args.modes:
@@ -381,11 +427,15 @@ def main(argv: Optional[list[str]] = None) -> int:
                 for case in cases:
                     r = run_case(case, mode, timings, catalog)
                     results.append(r)
+                    repeats[0].append(r)
                     mark = "PASS" if r.passed else "FAIL"
                     print(f"  {mark} {case['id']:7} {r.total_ms / 1000:5.1f}s  {r.observed}"
                           + ("" if r.passed else f"  ← {'; '.join(r.reasons)}"))
                     if args.trace:
                         print_turn_log(r.turn_log)
+                for n in range(1, len(repeats)):          # 지표는 첫 실행, 일관성은 전체 실행으로
+                    print(f"  반복 {n + 1}/{len(repeats)}")
+                    repeats[n] += [run_case(case, mode, timings, catalog) for case in cases]
                 llm_calls = sum(r.component_calls.get("llm", 0) for r in results[before:])
                 runs[mode]["llm_calls"] = llm_calls
                 failed: dict[str, int] = defaultdict(int)
@@ -414,7 +464,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         for u in undo:
             u()
 
-    report = summarize(results, runs, spec.get("version", "?"))
+    meta = {"커밋": git_commit(), "LLM 모델": (runs.get("llm") or {}).get("model"),
+            "실행": datetime.now().strftime("%Y-%m-%d %H:%M")}
+    report = summarize(results, runs, spec.get("version", "?"), meta=meta, repeats=repeats, baseline=baseline)
     args.out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M")
     model = (runs.get("llm") or {}).get("model")
