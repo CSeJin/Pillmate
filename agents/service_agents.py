@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from agents.drug_typo import unrecognized_operands
 from agents.evidence_text import tidy_evidence, window
+from agents.followup import followup_unrecognized
 from agents.reasoning_trace import ReasoningTraceCollector
 from agents.service_router import (
     EmergencySignal,
@@ -785,7 +786,7 @@ def _snippet(text: str, keywords: str, width: int = 90) -> Optional[str]:
     return m.group(0).strip() if m else None
 
 
-def _graph_check(config, current: List[str], target: str, age: Optional[int] = None):
+def _graph_check(config, current: List[str], target: str, age: Optional[int] = None, pregnant: bool = False):
     """Neo4j assess: 복용약 vs 대상 약 상호작용(DUR 병용금기 + 허가정보 병용 주의 + 중복) + 대상 약의 DUR 환자군 제한(노인·임부·소아)
 
     반환: (status, interaction_findings, restriction_findings, note, 복용약 제품 매핑, 대상 약 제품)
@@ -809,7 +810,7 @@ def _graph_check(config, current: List[str], target: str, age: Optional[int] = N
         if not trows:
             return "warning", [], [], "Graph DB에서 대상 약 제품 매핑 실패", resolved, None
         target_product = {"item_seq": str(trows[0]["item_seq"]), "name": trows[0].get("name") or target}
-        out = graph.assess(seqs, target_product["item_seq"], age=age)
+        out = graph.assess(seqs, target_product["item_seq"], age=age, pregnant=pregnant)
         if not out.ok:
             return "failed", [], [], f"Graph DB 조회 실패: {out.error or out.backend.value}", resolved, target_product
         fs = (out.payload or {}).get("findings") or []
@@ -885,9 +886,9 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
     elif risk_key in ("high", "moderate"):
         head = f"{main} 복용에 주의가 필요합니다."
     elif current:
-        head = f"{_josa(others, '과와')} {main} 사이에 확인된 상호작용은 없습니다."
+        head = f"{_josa(others, '과와')} {main} 사이의 상호작용은 확인되지 않았습니다."
     else:
-        head = f"{main} 복용 시 확인된 금기는 없습니다."
+        head = f"{main} 복용 시 금기는 확인되지 않았습니다."
     lines.append(f"**{head}** (위험도: {label})")
     lines.append("")
 
@@ -966,7 +967,9 @@ def add_typo_notice(result: ServiceResult, fixes: List[Tuple[str, str]]) -> None
 
 
 def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[Any], lexicon: List[str],
-                      config=None, interaction_only: bool = False) -> ServiceResult:
+                      config=None, interaction_only: bool = False,
+                      pair: Optional[Tuple[List[str], str]] = None,
+                      pair_unrecognized: Optional[List[str]] = None) -> ServiceResult:
     trace = ReasoningTraceCollector()
     _router_step(trace, route, text)
 
@@ -977,6 +980,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         current, target = _pick_pair(mentions, current, drugs)
     elif interaction_only and len(mentions) == 1:
         target = mentions
+    if pair:    # 후속 질문: 직전에 확인한 조합을 그대로 본다. 새로 '복용 중'이라고 말한 약은 없다 (#55)
+        current, target, stated_current = list(pair[0]), [pair[1]], []
     profile_meds = [m for m in (user_input.current_drug_names or []) if m and m != "없음" and m not in target]
     for m in profile_meds:
         for name, _ in find_drug_mentions(m, lexicon) or [(m, 0)]:
@@ -1042,8 +1047,9 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     # --- 상호작용 / 안전성 (Neo4j: DUR 병용금기 + 허가정보 병용 주의 + DUR 환자군 제한) ---
     findings: List[Dict[str, Any]] = []
     age_flag = bool(age and age >= 65)
-    if current or age_flag:
-        gstatus, gfind, grestr, gnote, current_products, graph_target = _graph_check(config, current, main, age)
+    pregnant_flag = any(_PREGNANT_RE.search(c or "") for c in conditions)   # 임부 제한도 복용약 없이 조회한다 (#55)
+    if current or age_flag or pregnant_flag:
+        gstatus, gfind, grestr, gnote, current_products, graph_target = _graph_check(config, current, main, age, pregnant=pregnant_flag)
     else:
         gstatus, gfind, grestr, gnote, current_products, graph_target = "skipped", [], [], "복용 중인 약 없음", [], None
     seen = set()
@@ -1062,7 +1068,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed")})
     # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가' (#24-2)
-    graph_unchecked = bool(current) and gstatus != "success"
+    graph_unchecked = bool(current or pregnant_flag) and gstatus != "success"
     # 판정 근거 순서: DUR 병용금기 → 허가정보 병용 주의(심각도 높은 순) → 중복
     order = {"contraindication": 0, "label_caution": 1}
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
@@ -1071,7 +1077,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR"} for r in grestr]
     restrictions, conditional = split_restrictions(all_restrictions, age, conditions)
     allergy_flag = [a for a in allergies if a and (a in main or main in a)]
-    unrecognized = unrecognized_operands(text, lexicon)   # 물어본 약을 다 알아듣지 못하면 'OK'를 쓰지 않는다 (#54)
+    unrecognized = pair_unrecognized if pair else unrecognized_operands(text, lexicon)   # 물어본 약을 다 알아듣지 못하면 'OK'를 쓰지 않는다 (#54)
     risk = "high" if any(f["level"] == "ban" or f.get("severity") == "high" for f in findings) or allergy_flag \
         or any(r["level"] == "ban" for r in restrictions) else (
         "unknown" if graph_unchecked else "moderate" if findings or restrictions else
@@ -1140,8 +1146,20 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                               "conditional_restrictions": conditional,      # 조건 미확인 → '해당되면' 참고
                               "evidence": [{"label": e["label"], "text": e["text"], "item_seq": e["item_seq"],
                                             "product": e["product"]} for e in evid[:3]]}}
-    state_patch = {"active_service": None, "last_drug_check": {"target": main, "current": current, "risk": risk}}
+    state_patch = {"active_service": None, "last_drug_check": {"target": main, "current": current, "risk": risk,
+                                                           "unrecognized": list(unrecognized or [])}}
     return ServiceResult("\n".join(lines), trace.finalize(pipeline_status="completed").to_dict(), state_patch, data_sources=sources)
+
+
+def handle_drug_followup(text: str, route: RouteDecision, user_input, drugs: List[Any], lexicon: List[str],
+                         last: Dict[str, Any], pair: Tuple[List[str], str], config=None) -> ServiceResult:
+    """'조금만 먹으면 괜찮지?' 같은 후속 질문: 추천으로 가지 않고 직전 조합의 판정을 다시 안내한다 (#55)."""
+    result = handle_drug_check(text, route, user_input, drugs, lexicon, config=config, pair=pair,
+                               pair_unrecognized=followup_unrecognized(text, last))
+    names = ", ".join([*pair[0], pair[1]])
+    result.message = (f"앞서 확인한 약({names}) 기준으로 다시 안내합니다. 양이나 횟수를 줄이면 괜찮다고 판단할 근거는 "
+                      f"조회한 데이터에 없습니다. 다른 약이나 증상이라면 이름을 알려주세요.\n\n{result.message}")
+    return result
 
 
 # ===========================================================================
