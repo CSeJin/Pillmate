@@ -161,6 +161,43 @@ class GraphBackedDrugCheckTests(_Base, unittest.TestCase):
         self.assertIn("확인하지 못했습니다", res.message)
         self.assertNotIn("특별한 상호작용이나 금기는 확인되지 않았습니다", res.message)
 
+    def test_graph_unavailable_says_disconnected(self):
+        res = self.check("와파린 먹는데 이부프로펜 먹어도 돼?", graph=False)
+        self.assertIn("Graph DB)에 연결되지 않아", res.message)
+
+    def test_unmapped_target_is_not_reported_as_disconnected(self):
+        """그래프가 연결돼 있는데 약을 못 찾으면 '미연결'이 아니라 '찾지 못함' (#71)."""
+        res = self.check("와파린 먹는데 몬테루카스트 먹어도 돼?")
+        self.assertEqual(res.data_sources["drug_check"]["risk_level"], "unknown")
+        self.assertIn("'몬테루카스트': 약물 상호작용 데이터에서 제품을 찾지 못해", res.message)
+        self.assertNotIn("Neo4j 미연결", res.message)
+        self.assertNotIn("연결되지 않아", res.message)
+
+    def test_unmapped_current_is_unknown_not_safe(self):
+        """복용약을 그래프에서 못 찾으면 그 쌍은 본 게 아니다: '상호작용 없음'으로 답하지 않는다 (#71)."""
+        res = self.check("몬테루카스트 먹는데 이부프로펜 먹어도 돼?")
+        self.assertEqual(res.data_sources["drug_check"]["risk_level"], "unknown")
+        self.assertIn("'몬테루카스트': 약물 상호작용 데이터에서 제품을 찾지 못해", res.message)
+        self.assertNotIn("상호작용은 확인되지 않았습니다", res.message)
+
+    def test_english_names_reach_the_graph(self):
+        """영문 성분명을 한글로 바꿔 판정한다 (phr-14·15, #71)."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from agents.drug_lexicon import korean_names
+
+        lex = {"ingredients": {"ibuprofen": ["이부프로펜"], "methotrexate": ["메토트렉세이트"],
+                               "warfarin": ["와파린"], "acetaminophen": ["아세트아미노펜"]}, "products": {}}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "lex.json"
+            path.write_text(json.dumps(lex), encoding="utf-8")
+            ban, fixes = korean_names("ibuprofen이랑 methotrexate 같이 먹어도 돼?", str(path))
+            caution, _ = korean_names("Warfarin, ACETAMINOPHEN 같이 먹어도 돼?", str(path))
+        self.assertEqual(fixes, [("ibuprofen", "이부프로펜"), ("methotrexate", "메토트렉세이트")])
+        self.assertEqual(self.check(ban).data_sources["drug_check"]["risk_level"], "high")
+        self.assertEqual(self.check(caution).data_sources["drug_check"]["risk_level"], "moderate")
+
     def test_no_meds_young_adult_is_low(self):
         res = self.check("저는 30대 성인이고 현재 복용 중인 약이나 기저질환은 없습니다. 두통이 있는데 이부프로펜을 먹어도 될까요?")
         self.assertEqual(res.data_sources["drug_check"]["risk_level"], "low")

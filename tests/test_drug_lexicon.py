@@ -11,11 +11,14 @@ X = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(X)
 
 INGREDIENTS = [
-    {"name_kor": "이부프로펜", "name_eng": "Ibuprofen", "aliases": []},
-    {"name_kor": "와파린나트륨", "name_eng": "Warfarin Sodium", "aliases": []},
-    {"name_kor": "실데나필시트르산염", "name_eng": "Sildenafil Citrate", "aliases": []},
+    {"name_kor": "이부프로펜", "name_eng": "Ibuprofen", "aliases": [], "in_dur": True},
+    {"name_kor": "와파린나트륨", "name_eng": "Warfarin Sodium", "aliases": [], "in_dur": True},
+    {"name_kor": "실데나필시트르산염", "name_eng": "Sildenafil Citrate", "aliases": [], "in_dur": True},
     {"name_kor": "니트로글리세린", "name_eng": "", "aliases": []},
-    {"name_kor": "아세트아미노펜", "name_eng": "Acetaminophen", "aliases": ["파라세타몰"]},
+    {"name_kor": "아세트아미노펜", "name_eng": "Acetaminophen", "aliases": ["파라세타몰"], "in_dur": True},
+    # 허가정보 성분: 영문명 순서가 어긋나 있어 쓰지 않는다 (#71)
+    {"name_kor": "작약가루", "name_eng": "Ibuprofen", "aliases": ["Ibuprofen", "작약분"]},
+    {"name_kor": "감초", "name_eng": "Acetaminophen", "aliases": ["Acetaminophen"]},
     {"name_kor": "", "name_eng": "x", "aliases": []},
     {"name_kor": "건강", "name_eng": "", "aliases": []},       # 한약재(건강=말린 생강)지만 일상어 → 제외
     {"name_kor": "홍삼", "name_eng": "", "aliases": []},       # 허용 목록
@@ -43,6 +46,14 @@ class ExportRuleTests(unittest.TestCase):
         self.assertEqual(ing["ibuprofen"], ["이부프로펜"])       # 영문 소문자
         self.assertEqual(ing["파라세타몰"], ["아세트아미노펜"])  # 그래프 별칭
         self.assertIn("니트로글리세린", ing)
+
+    def test_english_names_from_dur_only(self):
+        ing = self.lex["ingredients"]
+        self.assertEqual(ing["ibuprofen"], ["이부프로펜"])          # 작약가루 제외
+        self.assertEqual(ing["acetaminophen"], ["아세트아미노펜"])
+        self.assertEqual(ing["warfarin"], ["와파린나트륨"])        # 염 표기를 뗀 영문명
+        self.assertNotIn("Ibuprofen", ing)                          # 대문자 키 없음
+        self.assertEqual(ing["작약분"], ["작약가루"])               # 한글 별칭은 그대로
 
     def test_product_aliases(self):
         prod = self.lex["products"]
@@ -85,3 +96,15 @@ class GeneratedLexiconTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_korean_names_only_for_single_ingredient(tmp_path):
+    """영문 성분명 → 한글 (#71): 대소문자 무시, 성분 하나로 정해질 때만, 다른 영문 단어 안에서는 바꾸지 않는다."""
+    from agents.drug_lexicon import korean_names
+
+    p = tmp_path / "lex.json"
+    p.write_text(json.dumps({"ingredients": {"ibuprofen": ["이부프로펜"], "ginseng": ["인삼", "홍삼"]},
+                             "products": {}}), encoding="utf-8")
+    assert korean_names("IBUPROFEN 먹어도 돼?", str(p)) == ("이부프로펜 먹어도 돼?", [("IBUPROFEN", "이부프로펜")])
+    assert korean_names("ginseng 먹어도 돼?", str(p))[1] == []
+    assert korean_names("ibuprofenx 먹어도 돼?", str(p))[1] == []
