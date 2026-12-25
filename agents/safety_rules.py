@@ -9,7 +9,32 @@ from typing import Any, Dict, List, Sequence
 
 RULES_PATH = Path(__file__).resolve().parents[1] / "data" / "safety_rules.json"
 _NEGATED = re.compile(r"^.{0,6}?(없|아니|아닌)")
+# 허가정보 "다음과 같은 사람은 이 약을 복용하지 말 것" / "다음의 약을 복용하지 말 것" ('2.'의 점이 빠진 원문도 있다)
+_HEAD = re.compile(r"다음[^.:]{0,40}?(복용|투여|사용)(을\s*)?하(지|여서는)\s*(말|마|않|안)")
+_NEXT = re.compile(r"(?<![\d.,~\-(])\b\d{1,2}\.?\s+(?=(\d{1,2}\.\s*)?"
+                   r"(다음|이 ?약|기타|저장|일반적|상호|임부|임산부|소아|고령|과량|보관|복용|투여|사용|적용))")
+_ITEM = re.compile(r"(?<![\d(])\d{1,2}\)\s*")
+# 바르거나 붙이는 약 (#74). 먹는 제형(연질캡슐의 '겔', 트로키의 '쿨' 등)이 이름에 있으면 외용이 아니다
+_ORAL = re.compile(r"정|캡슐|캅셀|시럽|과립|현탁|환|산|내복|트로키|좌제|좌약|츄어블|드링크|액제")
+_TOPICAL = re.compile(r"연고|크림|겔|젤|로션|외용|패취|패치|플라스타|플라스터|카타플라스마|첩부|파프|스프레이|에어로솔|에어로졸|파스|폼")
 _ALLERGY_CUE = re.compile(r"알레르기|알러지|과민|두드러기|부작용|아스피린\s*(유발\s*|성\s*)?천식")
+
+
+def contraindication_items(text: str) -> List[str]:
+    """허가정보 주의사항 본문 → '복용(사용)하지 말 것' 아래의 항목들."""
+    text = re.sub(r"&nbsp;|\u00a0", " ", text or "")
+    items: List[str] = []
+    for head in _HEAD.finditer(text):
+        end = _NEXT.search(text, head.end())
+        part = text[head.end():end.start() if end else head.end() + 1500]
+        items += [x.strip() for x in _ITEM.split(part)[1:] if x.strip()] or [part.strip()]
+    return items
+
+
+def is_topical(name: str) -> bool:
+    """제품명으로 본 외용제(바르거나 붙이는 약). 알 수 없으면 False (먹는 약으로 보고 규칙을 그대로 적용)."""
+    base = re.sub(r"\(.*?\)", "", name or "")
+    return bool(_TOPICAL.search(base)) and not _ORAL.search(base)
 
 
 @lru_cache(maxsize=1)
@@ -53,13 +78,23 @@ def apply_stated_risks(user_input, text: str) -> List[str]:
     return added
 
 
-def rule_hits(user_input, ingredients: Sequence[str]) -> List[str]:
+def _label_allows(rule: Dict[str, Any], drug) -> bool:
+    """topical: "label" 규칙은 외용제를 그 제품 허가정보의 금기 항목으로 판단한다 (#74).
+    금기 항목을 확인하지 못하면 허용하지 않는다."""
+    if rule.get("topical") != "label" or drug is None or not is_topical(getattr(drug, "name_ko", "")):
+        return False
+    items = getattr(drug, "label_contraindications", None)
+    return bool(items) and not any(re.search(rule["evidence"], x) for x in items)
+
+
+def rule_hits(user_input, ingredients: Sequence[str], drug=None) -> List[str]:
     """후보 약을 제외해야 하는 규칙의 이름. 성분을 확인할 수 없으면 걸리는 규칙 전부 (확인 못 한 약은 추천하지 않는다)."""
     rules = active_rules(user_input)
     if not ingredients:
         return [r["label"] for r in rules]
     names = [re.sub(r"\s+", "", i) for i in ingredients]
-    return [r["label"] for r in rules if any(x in n for x in r["ingredients"] for n in names)]
+    return [r["label"] for r in rules
+            if any(x in n for x in r["ingredients"] for n in names) and not _label_allows(r, drug)]
 
 
 def rule_notice(user_input) -> str:
@@ -69,4 +104,7 @@ def rule_notice(user_input) -> str:
     labels = ", ".join(r["label"] for r in rules)
     names = list(dict.fromkeys(i for r in rules for i in r["ingredients"]))
     shown = ", ".join(names[:3]) + (" 등" if len(names) > 3 else "")
+    if all(r.get("topical") == "label" for r in rules):   # 외용제는 제품 허가정보에 금기가 없으면 남긴다 (#74)
+        return (f"※ 말씀하신 {labels} 때문에 {shown} 성분이 든 먹는 약과, 같은 금기가 있는 바르는 약·파스는 제외했습니다. "
+                "복용·사용 전에 의사·약사와 상담하세요.")
     return f"※ 말씀하신 {labels} 때문에 {shown} 성분이 든 약은 제외했습니다. 복용 전에 의사·약사와 상담하세요."

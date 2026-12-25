@@ -32,6 +32,14 @@ class EnrichTests(unittest.TestCase):
         self.assertEqual(drug.ingredient, ["mock-ing"])
         self.assertEqual((drug.indications, drug.dosage), ("설사", "1회 1정"))
         self.assertIn("2세 미만", drug.warnings)
+        self.assertIsNone(drug.label_contraindications)   # 허가정보 주의사항이 없으면 확인 못 함 (#74)
+
+    def test_label_contraindications_from_permit_caution(self):
+        v = vector()
+        v.infos = {"900000001": {**INFO, "sections": {**INFO["sections"], "permit_caution":
+                   "1. 다음과 같은 사람은 이 약을 사용하지 말 것: 1) 과민증 환자 2) 아스피린 천식 환자 2. 이 약을 사용하는 동안"}}}
+        drug, _ = enrich_from_de(drug_from_de_row(ROW, [])[0], ROW, vector=v, graph=MockGraphClient())
+        self.assertEqual(drug.label_contraindications, ["과민증 환자", "아스피린 천식 환자"])
 
     def test_no_ingredients_stays_stub(self):
         stub, _ = drug_from_de_row(ROW, [])
