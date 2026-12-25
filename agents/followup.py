@@ -12,8 +12,13 @@ _FOLLOWUP_RE = re.compile(
 )
 _RECOMMEND_RE = re.compile(r"추천|뭐\s*(?:를\s*)?(?:먹|써)|(?:어떤|무슨|다른)\s*약|약\s*(?:좀\s*)?(?:알려|골라|찾아)")
 _FOOD_RE = re.compile(r"술|음주|맥주|소주|커피|자몽|우유")
-_PREGNANT_RE = re.compile(r"임신\s*(?:중|했|한|\d)|임산부|임부")
-_NOT_RE = re.compile(r"아니|아닌|않")
+_PREGNANT_RE = re.compile(r"임신\s*(?:중|했|한|이에|이야|초기|중기|말기|\d)|임산부|임부")
+# 임신 바로 뒤의 부정만 본다. "임신 중인데 괜찮지 않을까?"의 '않'은 임신 부정이 아니다
+_NOT_PREGNANT_RE = re.compile(r"(?:임신|임산부|임부)(?:\s*중)?(?:은|이|는|가)?\s*(?:아니|아닌|아님|안\s*했|하지\s*않)")
+# 나이 진술: "72살", "72세", "70대". "2대 맞았어", "1세대", "20살 때부터"는 나이가 아니다
+_AGE_RE = re.compile(r"(?<!\d)(?:(\d{1,3})\s*(?:살|세(?!대))|([1-9]0)\s*대)(?!\s*(?:때|부터|학))")
+_OTHERS_RE = re.compile(r"아이|아기|아들|딸|조카|손주|엄마|아빠|어머니|아버지|부모|할머니|할아버지|남편|아내|동생|친구")
+_SELF_RE = re.compile(r"(?:^|\s)(?:저는|전|저|제가|제\s*나이|나는|난|나|내가|내\s*나이)\s")
 
 
 def followup_pair(text: str, mentions: Sequence[str], last: Optional[Dict[str, Any]]
@@ -34,7 +39,32 @@ def followup_unrecognized(text: str, last: Dict[str, Any]) -> List[str]:
 
 
 def says_pregnant(text: str) -> bool:
-    return bool(_PREGNANT_RE.search(text)) and not _NOT_RE.search(text)
+    return bool(_PREGNANT_RE.search(text)) and not _NOT_PREGNANT_RE.search(text)
+
+
+def apply_stated_facts(user_input, text: str) -> List[str]:
+    """이번 말에서 확인한 나이·임신을 대화 상태에 저장하고, 새로 알게 된 것만 돌려준다 (#56).
+
+    가족·친구의 나이는 저장하지 않는다(그 턴의 판정에만 쓴다). 프로필 나이는 본인을 가리키는 말일 때만 바꾼다.
+    """
+    facts: List[str] = []
+    found = _AGE_RE.search(text)
+    if found and not _OTHERS_RE.search(text):
+        age = int(found.group(1) or found.group(2))
+        if age != user_input.age and (user_input.age is None or _SELF_RE.search(text)):
+            user_input.age = age
+            facts.append(f"{age}{'대' if found.group(2) else '세'}")
+    if says_pregnant(text) and "임신" not in user_input.conditions:
+        user_input.conditions = [c for c in user_input.conditions if c != "없음"] + ["임신"]
+        facts.append("임신")
+    return facts
+
+
+def rejudge_pair(last: Optional[Dict[str, Any]]) -> Optional[Tuple[List[str], str]]:
+    """나이·임신만 새로 말한 턴: 직전에 확인한 약이 있으면 다시 판정한다."""
+    if not last or last.get("superseded") or not last.get("target"):
+        return None
+    return list(last.get("current") or []), last["target"]
 
 
 def with_discussed_drugs(user_input, last: Optional[Dict[str, Any]]):

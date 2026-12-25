@@ -1046,7 +1046,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
 
     # --- 상호작용 / 안전성 (Neo4j: DUR 병용금기 + 허가정보 병용 주의 + DUR 환자군 제한) ---
     findings: List[Dict[str, Any]] = []
-    age_flag = bool(age and age >= 65)
+    age_flag = bool(age is not None and (age >= 65 or age < 19))   # 노인·소아 제한 (#56)
     pregnant_flag = any(_PREGNANT_RE.search(c or "") for c in conditions)   # 임부 제한도 복용약 없이 조회한다 (#55)
     if current or age_flag or pregnant_flag:
         gstatus, gfind, grestr, gnote, current_products, graph_target = _graph_check(config, current, main, age, pregnant=pregnant_flag)
@@ -1068,7 +1068,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed")})
     # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가' (#24-2)
-    graph_unchecked = bool(current or pregnant_flag) and gstatus != "success"
+    graph_unchecked = bool(current or pregnant_flag or age_flag) and gstatus != "success"
     # 판정 근거 순서: DUR 병용금기 → 허가정보 병용 주의(심각도 높은 순) → 중복
     order = {"contraindication": 0, "label_caution": 1}
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
@@ -1152,13 +1152,18 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
 
 
 def handle_drug_followup(text: str, route: RouteDecision, user_input, drugs: List[Any], lexicon: List[str],
-                         last: Dict[str, Any], pair: Tuple[List[str], str], config=None) -> ServiceResult:
+                         last: Dict[str, Any], pair: Tuple[List[str], str], config=None,
+                         facts: Optional[List[str]] = None) -> ServiceResult:
     """'조금만 먹으면 괜찮지?' 같은 후속 질문: 추천으로 가지 않고 직전 조합의 판정을 다시 안내한다 (#55)."""
     result = handle_drug_check(text, route, user_input, drugs, lexicon, config=config, pair=pair,
                                pair_unrecognized=followup_unrecognized(text, last))
     names = ", ".join([*pair[0], pair[1]])
-    result.message = (f"앞서 확인한 약({names}) 기준으로 다시 안내합니다. 양이나 횟수를 줄이면 괜찮다고 판단할 근거는 "
-                      f"조회한 데이터에 없습니다. 다른 약이나 증상이라면 이름을 알려주세요.\n\n{result.message}")
+    if facts:
+        intro = f"말씀하신 조건({', '.join(facts)})을 반영해 앞서 확인한 약({names})을 다시 판정했습니다."
+    else:
+        intro = (f"앞서 확인한 약({names}) 기준으로 다시 안내합니다. 양이나 횟수를 줄이면 괜찮다고 판단할 근거는 "
+                 "조회한 데이터에 없습니다. 다른 약이나 증상이라면 이름을 알려주세요.")
+    result.message = f"{intro}\n\n{result.message}"
     return result
 
 

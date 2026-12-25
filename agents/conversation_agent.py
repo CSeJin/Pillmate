@@ -57,7 +57,7 @@ from agents.slot_extractor import (
 from agents.symptom_utils import dedupe_symptoms_for_chat
 from agents.emergency import EmergencySignal
 from agents.drug_typo import correct_typos
-from agents.followup import followup_pair, says_pregnant, with_discussed_drugs
+from agents.followup import apply_stated_facts, followup_pair, rejudge_pair, with_discussed_drugs
 from agents.service_router import (
     COMMON_RX_DRUGS, RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message,
 )
@@ -486,6 +486,9 @@ class ConversationalAgent:
         text, typo_fixes = correct_typos(text, lexicon, COMMON_RX_DRUGS)   # 오타 약 이름 (#54)
         route = route_message(text, lexicon=lexicon, active_service=st.get("active_service"))
         ui = session.user_input
+        facts = apply_stated_facts(ui, text)   # 어느 흐름으로 가든 나이·임신은 저장 (#56)
+        if "임신" in facts:
+            session.confirmed_slots.add("conditions")
 
         in_emergency = session.phase == ConversationPhase.EMERGENCY
         last = st.get("last_drug_check")
@@ -494,6 +497,9 @@ class ConversationalAgent:
             ServiceIntent.NONE, ServiceIntent.DRUG_CHECK, ServiceIntent.INTERACTION,
         }:
             pair = followup_pair(text, route.drug_mentions, last)
+            if not pair and facts and route.intent == ServiceIntent.NONE and not route.drug_mentions \
+                    and not extract_slots_from_message(text, self.drugs, self.symptoms).extracted_symptoms:
+                pair = rejudge_pair(last)
         if in_emergency and route.intent not in {
             ServiceIntent.EMERGENCY, ServiceIntent.PHARMACY, ServiceIntent.SCHEDULE,
         }:
@@ -513,11 +519,8 @@ class ConversationalAgent:
                 interaction_checker=make_graph_pair_checker(self.config),
             )
         elif pair:
-            ui.age = extract_age(text) or ui.age
-            if says_pregnant(text) and "임신" not in ui.conditions:
-                ui.conditions.append("임신")
-                session.confirmed_slots.add("conditions")
-            result = handle_drug_followup(text, route, ui, self.drugs, lexicon, last, pair, config=self.config)
+            result = handle_drug_followup(text, route, ui, self.drugs, lexicon, last, pair, facts=facts,
+                                          config=self.config)
         elif route.intent in {ServiceIntent.INTERACTION, ServiceIntent.DRUG_CHECK}:
             age = extract_age(text)
             if age and not ui.age:
