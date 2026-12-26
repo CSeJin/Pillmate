@@ -55,6 +55,17 @@ except ImportError:
 
 TABLE = "drug_documents_v2"
 EMBED_CACHE_SIZE = 2048   # 질문 임베딩 캐시 (1024차원 float 목록, 약 2048 × 8KB)
+# 허가정보 검색용 부분 HNSW 인덱스 (#90). search_drugs의 허가정보 검색은 summary·일반의약품·허가 유효 행(약 9.8천)만 보는데,
+# doc_type 전체 인덱스(16만 행, 1.3GB)를 타면 처음 보는 질문마다 캐시에 없는 페이지를 읽는다 (중앙값 445ms → 118ms, 최대 4.9s → 0.3s).
+# 조건은 search()가 만드는 WHERE와 글자까지 같아야 플래너가 이 인덱스를 고른다. 덤프 복원 뒤 restore_vector_local·publish_vector가 만든다
+PERMIT_OTC_INDEX = f"{TABLE}_hnsw_permit_otc_summary"
+PERMIT_OTC_INDEX_SQL = (
+    f"CREATE INDEX IF NOT EXISTS {PERMIT_OTC_INDEX} ON {TABLE} USING hnsw (embedding vector_cosine_ops) "
+    "WITH (m = 16, ef_construction = 64) "
+    "WHERE doc_type = 'drug_permit' AND section = 'summary' AND is_otc IS TRUE AND is_active IS TRUE")
+# 서버 기동 시 미리 읽어 둘 인덱스 (증상 추천 검색이 매번 쓰는 두 개)
+PREWARM_INDEXES = (f"{TABLE}_hnsw_drug_efficacy", PERMIT_OTC_INDEX)
+
 # 프로세스 단위 캐시 (#90): 에이전트는 파이프라인을 돌릴 때마다 DrugVectorDB를 새로 만든다
 _MODEL_EMBED_CACHE: dict[str, list[float]] = {}
 _PERMIT_NAME_MAPS: dict[tuple, dict] = {}
@@ -137,6 +148,23 @@ class DrugVectorDB:
 
     def close(self):
         self.conn.close()
+
+    def prewarm(self) -> dict[str, int]:
+        """PREWARM_INDEXES를 DB 캐시에 올린다 (pg_prewarm). 확장을 만들 권한이 없거나 인덱스가 없으면 건너뛴다.
+        반환: 인덱스 → 읽은 블록 수"""
+        out: dict[str, int] = {}
+        with self.conn.cursor() as cur:
+            try:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
+            except Exception:
+                pass
+            for name in PREWARM_INDEXES:
+                try:
+                    cur.execute("SELECT pg_prewarm(%s::regclass)", [name])
+                    out[name] = int(cur.fetchone()[0])
+                except Exception:
+                    continue
+        return out
 
     def __enter__(self):
         return self

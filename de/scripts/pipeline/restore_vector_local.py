@@ -37,6 +37,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 TABLE = "drug_documents_v2"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from vector_tools import PERMIT_OTC_INDEX_SQL  # noqa: E402  (검색과 같은 조건의 부분 인덱스)
 ARCHIVE_TABLE = "dur_interaction_archive"
 DUMP_PREFIX = "gold/pgvector_dump/"
 DOC_TYPES = {"drug_caution", "drug_efficacy", "drug_permit", "drug_side_effect", "drug_usage",
@@ -240,6 +242,9 @@ def main(argv: list[str] | None = None) -> int:
                          "postgres의 shm_size를 늘리거나 --jobs·--maintenance-work-mem을 줄이세요. "
                          "확인 전이라 '복원됨'으로 기록하지 않았으니 다시 실행하면 처음부터 복원합니다.")
     with connect(db) as c, c.cursor() as cur:
+        # 덤프에 없는 검색용 부분 인덱스 (#90, vector_tools.PERMIT_OTC_INDEX_SQL)
+        cur.execute(f"SET maintenance_work_mem = '{args.maintenance_work_mem}'")
+        cur.execute(PERMIT_OTC_INDEX_SQL)
         cur.execute(f"ANALYZE {TABLE}")
         cur.execute(f"SELECT doc_type, count(*) FROM {TABLE} GROUP BY 1 ORDER BY 1")
         counts = {k: int(v) for k, v in cur.fetchall()}

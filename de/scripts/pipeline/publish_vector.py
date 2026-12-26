@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import paramiko
 from loguru import logger
 from utils_s3 import get_s3_client, BUCKET  # noqa: E402
+from vector_tools import PERMIT_OTC_INDEX_SQL  # noqa: E402
 
 TABLE = "drug_documents_v2"
 DOC_TYPES = {"drug_caution", "drug_efficacy", "drug_permit", "drug_side_effect", "drug_usage",
@@ -113,6 +114,8 @@ def main():
         # 4. 권한
         r.psql(args.port, f"ALTER TABLE {TABLE} OWNER TO airflow;")
         r.psql(args.port, f"GRANT SELECT ON {TABLE} TO drug_reader;")
+        # 덤프에 없는 검색용 부분 인덱스 (#90). 9.8천 행이라 수십 초
+        r.psql(args.port, f"SET maintenance_work_mem = '256MB'; {PERMIT_OTC_INDEX_SQL};", timeout=1800)
         r.psql(args.port, f"ANALYZE {TABLE};")
         logger.info(f"  ✅ 교체 완료 ({(time.time() - t0) / 60:.1f}분)")
 

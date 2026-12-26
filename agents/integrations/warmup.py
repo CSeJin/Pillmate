@@ -41,6 +41,9 @@ def warm_up(config=None) -> Dict[str, float]:
             client = LiveVectorClient()
             try:
                 client.search_drugs(WARMUP_QUERY, top_k=5)   # 임베딩·HNSW 페이지·품목코드 이름표를 올린다
+                db = getattr(client, "_db", None)
+                if db is not None and hasattr(db, "prewarm"):
+                    logger.info("인덱스 미리 읽기: %s", db.prewarm())   # 효능·허가정보 검색 인덱스 (pg_prewarm)
             finally:
                 client.close()
         step("vector", vector)

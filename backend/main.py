@@ -43,6 +43,11 @@ async def lifespan(app):
     start_background_warmup()
     yield
     close_pool()
+    try:   # 그래프 드라이버는 프로세스에서 함께 쓴다 (#90)
+        from agents.integrations.de_import import load_de_module
+        load_de_module("graph_tools").close_drivers()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="의약품 통합 헬스케어 서버", lifespan=lifespan)
