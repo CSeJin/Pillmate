@@ -44,7 +44,7 @@ def _recent_dialogue(session: ConversationSession, limit: int = 8) -> str:
     return "\n".join(lines)
 
 
-def build_session_context(session: ConversationSession) -> str:
+def build_session_context(session: ConversationSession, *, dialogue: bool = True) -> str:
     ui = session.user_input
     meds = ', '.join(ui.current_drug_names + ui.current_drug_ids) or ('없음' if 'current_meds' in session.confirmed_slots else '미입력')
     allergies = ', '.join(ui.allergies) or ('없음' if 'allergies' in session.confirmed_slots else '미입력')
@@ -59,7 +59,7 @@ def build_session_context(session: ConversationSession) -> str:
         f"복용 중 약: {meds}\n"
         f"알레르기: {allergies}\n"
         f"기저/특이 상태: {', '.join(ui.conditions) or '미입력'}\n"
-        f"\n[최근 대화]\n{_recent_dialogue(session)}"
+        + (f"\n[최근 대화]\n{_recent_dialogue(session)}" if dialogue else "")
     )
 
 
@@ -170,10 +170,11 @@ def generate_rag_reply_llm(
 - 약 이름·용량·주의사항은 초안과 동일하게 유지
 - 새 약/새 의학 사실 추가 금지
 - 초안에 없는 복용 가능·안전 단정("함께 드셔도 괜찮아요", "안전합니다", "문제없습니다") 금지
-- 2~4문단, ChatGPT처럼 대화체
+- 초안의 항목 순서를 유지하고 문장만 대화체로 다듬을 것. 초안보다 길게 쓰지 말 것
+- 인사·감사 문장("안녕하세요", "말씀해 주셔서 감사합니다")으로 시작하지 말 것
 
 [세션]
-{build_session_context(session)}
+{build_session_context(session, dialogue=False)}
 
 [사용자]
 {user_message}
