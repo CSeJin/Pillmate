@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
-from agents.drug_lexicon import ingredients_of_name
+from agents.drug_lexicon import ingredients_in_text, ingredients_of_name
 from agents.safety_rules import active_rules, rule_hits
 from agents.integrations.graph_client import DrugGraphClient
 from agents.integrations.safety_de import merge_assess_into_contraindication, run_neo4j_assess
@@ -55,11 +55,23 @@ def allergy_hits(allergies: List[str], ingredients: List[str], product_name: str
         a = _compact(allergy)
         if not a or a in _NO_ALLERGY:
             continue
-        names = (a, *(_compact(x) for x in _SAME_SUBSTANCE.get(a, ())))
+        stated = (a, *(_compact(x) for x in ingredients_in_text(a)))     # "타이레놀" → 아세트아미노펜 (#83)
+        names = (*stated, *(_compact(x) for n in stated for x in _SAME_SUBSTANCE.get(n, ())))
         if any(n in i or (len(i) >= 2 and i in n) for n in names for i in ings) \
                 or (product and any(n in product for n in names)):
             hits.append(allergy)
     return hits
+
+
+def allergy_excluded(user_input: UserInput, drug: Drug) -> bool:
+    """알레르기 때문에 어차피 제외될 약인지. 검색에서 미리 빼고 대체 성분을 채운다 (#83).
+    성분을 모르는 약은 남겨 두고 check_drug_contraindication이 판정한다."""
+    if not any(_compact(a) not in _NO_ALLERGY for a in user_input.allergies):
+        return False
+    if allergy_hits(user_input.allergies, drug.ingredient, drug.name_ko):
+        return True
+    only_allergies = UserInput(symptoms=[], allergies=list(user_input.allergies))
+    return bool(drug.ingredient) and bool(rule_hits(only_allergies, drug.ingredient, drug))
 
 
 @dataclass

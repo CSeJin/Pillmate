@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, List
 
 from agents.models import Drug, Symptom, UserInput
+from agents.safety_rules import stated_allergy_drugs
 
 SYMPTOM_ALIASES: dict[str, str] = {
     "두통": "두통",
@@ -181,6 +182,9 @@ ALLERGY_KEYWORDS = (
 )
 
 
+_NOT_A_NAME = {"저는", "저도", "제가", "나는", "나도", "내가", "뭔가", "약간", "특정", "무슨", "어떤"}
+
+
 @dataclass
 class SlotExtractionResult:
     user_input: UserInput
@@ -294,7 +298,8 @@ def _extract_drugs(text: str, drugs: List[Drug]) -> tuple[List[str], List[str]]:
             if name not in names:
                 names.append(name)
 
-    return _unique(ids), _unique(names)
+    allergic = stated_allergy_drugs(text)     # "타이레놀 먹으면 두드러기 나요"는 복용 중인 약이 아니다 (#83)
+    return _unique(ids), _unique(n for n in names if n not in allergic)
 
 
 def _extract_allergies(text: str) -> List[str]:
@@ -304,7 +309,11 @@ def _extract_allergies(text: str) -> List[str]:
     found = [kw for kw in ALLERGY_KEYWORDS if kw in text]
     if "알레르기" in text and not found and not _is_negative(text):
         snippet = text.split("알레르기", 1)[-1].strip(" :은는이가")
-        if snippet and not _is_negative(snippet):
+        # "게보린 알레르기 있어요"는 이름이 앞에 있다 (#83)
+        before = re.search(r"([가-힣A-Za-z0-9]{2,}?)(?:에는|에도|에|은|는|도)?\s*알레르기", text)
+        if before and re.match(r"(도\s*)?(있|예요|이에요|야|임)", snippet) and before.group(1) not in _NOT_A_NAME:
+            found.append(before.group(1))
+        elif snippet and not _is_negative(snippet):
             found.append(snippet[:40])
     return _unique(found)
 

@@ -7,6 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Sequence
 
+from agents.drug_lexicon import ingredients_in_text, names_in_text
+
 RULES_PATH = Path(__file__).resolve().parents[1] / "data" / "safety_rules.json"
 _NEGATED = re.compile(r"^.{0,6}?(없|아니|아닌)")
 # 허가정보 "다음과 같은 사람은 이 약을 복용하지 말 것" / "다음의 약을 복용하지 말 것" ('2.'의 점이 빠진 원문도 있다)
@@ -18,6 +20,21 @@ _ITEM = re.compile(r"(?<![\d(])\d{1,2}\)\s*")
 _ORAL = re.compile(r"정|캡슐|캅셀|시럽|과립|현탁|환|산|내복|트로키|좌제|좌약|츄어블|드링크|액제")
 _TOPICAL = re.compile(r"연고|크림|겔|젤|로션|외용|패취|패치|플라스타|플라스터|카타플라스마|첩부|파프|스프레이|에어로솔|에어로졸|파스|폼")
 _ALLERGY_CUE = re.compile(r"알레르기|알러지|과민|두드러기|부작용|아스피린\s*(유발\s*|성\s*)?천식")
+# 약 이름 바로 뒤의 알레르기 말 (#83). "타이레놀 먹는데 꽃가루 알레르기"처럼 떨어져 있으면 잡지 않는다
+_AFTER_NAME = re.compile(
+    r"^\s*(?:(?:이랑|랑|하고|와|과|,)\s*[가-힣A-Za-z]+?\s*){0,3}?(?:에는|에도|에|은|는|도)?\s*(?:대한\s*)?(?:알레르기|알러지|과민)"
+    r"|^\s*(?:을|를|만)?\s*(?:먹|복용하|바르|뿌리)(?:으면|면)[^.,?!]{0,10}?(?:두드러기|알레르기|알러지)")
+
+
+def stated_allergy_drugs(text: str) -> List[str]:
+    """"타이레놀 알레르기 있어요"처럼 알레르기라고 말한 약 이름."""
+    text = text or ""
+    names: List[str] = []
+    for name, end in names_in_text(text):
+        cue = _AFTER_NAME.search(text[end:])
+        if cue and not _NEGATED.search(text[end + cue.end():]):
+            names.append(name)
+    return names
 
 
 def contraindication_items(text: str) -> List[str]:
@@ -58,8 +75,13 @@ def _mentions(rule: Dict[str, Any], text: str) -> bool:
 
 
 def active_rules(user_input) -> List[Dict[str, Any]]:
-    return [r for r in load_rules()
-            if any(_mentions(r, value) for value in getattr(user_input, r["field"]) or [])]
+    def values(field: str) -> List[str]:
+        stated = getattr(user_input, field) or []
+        if field != "allergies":
+            return stated
+        return [" ".join([v, *ingredients_in_text(v)]) for v in stated]   # "부루펜" → 이부프로펜 (#83)
+
+    return [r for r in load_rules() if any(_mentions(r, v) for v in values(r["field"]))]
 
 
 def apply_stated_risks(user_input, text: str) -> List[str]:
@@ -75,6 +97,11 @@ def apply_stated_risks(user_input, text: str) -> List[str]:
         if rule["label"] not in values:
             setattr(user_input, rule["field"], [v for v in values if v != "없음"] + [rule["label"]])
             added.append(rule["label"])
+    for name in stated_allergy_drugs(text):
+        covered = any(r["field"] == "allergies" and _mentions(r, name) for r in load_rules())   # 계열 이름으로 이미 저장
+        if not covered and name not in user_input.allergies:
+            user_input.allergies = [v for v in user_input.allergies if v != "없음"] + [name]
+            added.append(name)
     return added
 
 

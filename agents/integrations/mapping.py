@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Tuple
 
+from agents.drug_lexicon import ingredients_in_text, names_in_text
+
 from agents.integrations.types import DataBackend
 from agents.models import Drug, UserInput
 
@@ -18,8 +20,9 @@ def item_seq_from_drug_id(drug_id: str) -> str:
 
 def build_symptom_queries(user_input: UserInput, user_text: str = "") -> List[str]:
     parts = [s.strip() for s in user_input.symptoms if s.strip()]
-    if user_text.strip():
-        parts.append(user_text.strip())
+    text = _without_allergy(user_text, user_input.allergies)
+    if text:
+        parts.append(text)
     seen: set[str] = set()
     out: List[str] = []
     for p in parts:
@@ -28,6 +31,17 @@ def build_symptom_queries(user_input: UserInput, user_text: str = "") -> List[st
             seen.add(key)
             out.append(p)
     return out or ["일반의약품"]
+
+
+def _without_allergy(text: str, allergies: List[str]) -> str:
+    """알레르기 약 이름이 검색어에 남으면 그 성분 약만 찾아지므로 뺀다 (#83)."""
+    stated = [a for a in allergies if a and a not in ("없음", "모름", "없어요")]
+    if stated:
+        names = {n for a in stated for n in (a, *ingredients_in_text(a), *(x for x, _ in names_in_text(a)))}
+        for name in sorted(names, key=len, reverse=True):
+            text = re.sub(re.escape(name) + r"\S*", " ", text)
+        text = re.sub(r"(알레르기|알러지|과민)\S*(\s*있\S*)?", " ", text)
+    return " ".join(text.split())
 
 
 def lookup_drug_by_id(drugs: List[Drug], item_seq: str) -> Optional[Drug]:

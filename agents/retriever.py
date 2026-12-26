@@ -4,6 +4,7 @@ import re
 
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
+from agents.contraindication import allergy_excluded
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -258,6 +259,8 @@ def _retrieve_from_postgresql(
         if match_kind == "stub":   # drugs.json에 없으면 Neo4j 성분·PostgreSQL 제품 문서로 채운다 (#24)
             drug, match_kind = enrich_from_de(drug, row, vector=de_ctx.vector, graph=de_ctx.graph)
         if not fits_age(drug, user_input.age):   # 성인에게 어린이용 제품 제외 (#82)
+            continue
+        if allergy_excluded(user_input, drug):   # 대체 성분으로 후보를 채운다 (#83)
             continue
         de_score = float(row.get("score") or 0.0)
         rule = score_drug(user_input, drug)
