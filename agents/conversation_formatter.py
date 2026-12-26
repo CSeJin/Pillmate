@@ -135,6 +135,10 @@ def _safety_unavailable(result: PipelineResult) -> bool:
 
 
 NO_CANDIDATE_REFERRAL = "증상이 계속되거나 심해지면 약사·의료진 상담을 권해드려요."
+# 추천이 "가장 알맞은 약"으로 읽히지 않게 추천 답변 끝에 그대로 붙인다. LLM이 다듬은 뒤에 붙여 문장이 바뀌지 않는다 (#85)
+LIMIT_NOTICE = ("이 추천은 허가된 효능·효과에 해당 증상이 적혀 있는 약을 안내한 것으로, "
+                "가장 알맞은 약이라는 뜻은 아닙니다. 복용 전 약사와 상담하세요.")
+
 # 용법 근거를 찾지 못한 제품: 복용법을 지어내지 않고 제품 설명서를 보게 한다 (#100)
 NO_DOSAGE = "제품에 동봉된 설명서(첨부문서)의 용법·용량을 확인하고, 모르면 약사에게 물어보세요."
 _REFERRAL = re.compile(r"(약사|의사|의료진|전문의|병원|진료)[^.\n]{0,30}(상담|상의|방문|문의|진료|가\s?보)")
@@ -241,9 +245,13 @@ def format_recommendation_message(
 
     lines.append("")
     lines.append("궁금한 점 있으면 이어서 물어보세요. (예: 왜 이 약인가요? / 부작용은?)")
-    lines.append("")
-    lines.append("_※ 참고용 안내이며, 실제 복약은 의사·약사 상담이 우선입니다._")
     return "\n".join(lines)
+
+
+def with_limit_notice(message: str) -> str:
+    """추천 답변 끝에 한계 안내를 한 번만 붙인다 (#85)."""
+    body = message.replace(LIMIT_NOTICE, "").rstrip()
+    return f"{body}\n\n{LIMIT_NOTICE}"
 
 
 def format_follow_up_why(result: PipelineResult, user_message: str = "") -> str:

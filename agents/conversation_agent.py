@@ -19,6 +19,7 @@ from agents.conversation_formatter import (
     format_follow_up_why_empty,
     format_mixed_input_note,
     format_recheck_notice,
+    with_limit_notice,
     format_recommendation_message,
     new_safety_facts,
     recommended_names,
@@ -442,6 +443,8 @@ class ConversationalAgent:
                 session=session,
                 result=result,
             )
+            if result.decision.recommended:
+                message = with_limit_notice(message)   # 다듬은 뒤에 붙여 문장을 고정 (#85)
             if discussed:
                 message = (f"※ 앞에서 물어보신 {', '.join(discussed)}을(를) 함께 드실 수 있다고 보고 걸렀습니다. "
                            f"병용 주의는 약사에게 확인해 주세요. 드시지 않는다면 알려주세요.\n\n{message}")
