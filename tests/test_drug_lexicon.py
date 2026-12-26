@@ -23,6 +23,7 @@ INGREDIENTS = [
     {"name_kor": "건강", "name_eng": "", "aliases": []},       # 한약재(건강=말린 생강)지만 일상어 → 제외
     {"name_kor": "홍삼", "name_eng": "", "aliases": []},       # 허용 목록
     {"name_kor": "정제수", "name_eng": "", "aliases": []},     # 첨가제 → 제외
+    {"name_kor": "카페인", "name_eng": "Caffeine", "aliases": ["무수카페인"], "in_dur": True},
 ]
 DRUGS = [
     {"name": "타이레놀정500밀리그람(아세트아미노펜)", "ingredients": ["아세트아미노펜"]},
@@ -32,6 +33,11 @@ DRUGS = [
     {"name": "감기정", "ingredients": ["아세트아미노펜"]},           # 일반 단어 → 제외
     {"name": "나라정", "ingredients": ["아세트아미노펜"]},           # 2글자 브랜드 → 제외
     {"name": "성분없는정", "ingredients": []},                       # 성분 연결 없음 → 제외
+    {"name": "게보린정(수출명:돌로린정)", "ingredients": ["아세트아미노펜", "카페인"]},   # 국내 판매 (#86)
+    {"name": "오라메디연고{수출명:오라메디파스타(ORAMEDYPASTE)}", "ingredients": ["트리암시놀론"]},
+    {"name": "마바정(수출용)", "ingredients": ["이부프로펜"]},          # 수출 전용 → 제외
+    {"name": "판콜에스내복액", "ingredients": ["아세트아미노펜", "카페인"]},
+    {"name": "펜잘큐정", "ingredients": ["아세트아미노펜", "카페인"]},
 ]
 
 
@@ -61,6 +67,26 @@ class ExportRuleTests(unittest.TestCase):
         self.assertIn("타이레놀정", prod)
         self.assertEqual(prod["비아그라"], ["실데나필시트르산염"])   # 전문의약품 포함
         self.assertIn("판콜에이", prod)
+
+    def test_export_name_kept_export_only_dropped(self):
+        prod = self.lex["products"]
+        self.assertEqual(prod["게보린"], ["아세트아미노펜", "카페인"])
+        self.assertIn("오라메디연고", prod)
+        self.assertIn("오라메디", prod)
+        self.assertNotIn("마바정", prod)
+        self.assertNotIn("마바", X.all_names(self.lex))
+
+    def test_caffeine_is_ingredient(self):
+        ing = self.lex["ingredients"]
+        self.assertEqual(ing["카페인"], ["카페인"])
+        self.assertEqual(ing["무수카페인"], ["카페인"])
+        self.assertEqual(X.mentions("카페인 먹어도 돼?", X.all_names(self.lex)), ["카페인"])
+
+    def test_brand_alias_unions_variants(self):
+        self.assertEqual(self.lex["products"]["판콜"], ["아세트아미노펜", "카페인", "클로르페니라민"])
+        self.assertEqual(self.lex["products"]["펜잘"], ["아세트아미노펜", "카페인"])
+        lex = X.build_lexicon(INGREDIENTS, [d for d in DRUGS if d["name"] != "판콜에스내복액"])
+        self.assertNotIn("판콜", lex["products"])               # 대표 제품이 하나라도 없으면 만들지 않음
 
     def test_excluded(self):
         names = X.all_names(self.lex)

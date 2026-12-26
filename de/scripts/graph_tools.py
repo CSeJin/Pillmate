@@ -102,6 +102,18 @@ def canon_ingredient(name: str | None) -> str:
     return n
 
 
+# 제품명 → 사용자가 부르는 이름: 괄호·함량·끝 제형을 뗀다  '게보린정(수출명:돌로린정)' → '게보린' (#86)
+_PRODUCT_FORMS = re.compile(r"(필름코팅정|연질캡슐|경질캡슐|서방정|장용정|츄어블정|발포정|캡슐|내복액|시럽|현탁액|과립|정|액|산)$")
+
+
+def base_product_name(name: str | None, keep_form: bool = False) -> str:
+    n = re.sub(r"\s+", "", name or "")
+    n = re.sub(r"\{.*?\}", "", n)
+    n = re.sub(r"[\(\[（].*?[\)\]）]", "", n)
+    n = re.split(r"\d", n, maxsplit=1)[0].strip("-_/·.,")
+    return n if keep_form else (_PRODUCT_FORMS.sub("", n) or n)
+
+
 # 유형별 기본 문구 (원본에 사유가 없을 때 화면 표시용)
 DEFAULT_MESSAGE = {
     "contraindication": "함께 복용하면 안 되는 성분 조합입니다 (식약처 병용금기).",
@@ -129,7 +141,7 @@ RETURN d.item_seq AS item_seq, d.name AS name, d.manufacturer AS manufacturer,
        d.etc_otc AS etc_otc, d.is_otc AS is_otc, d.is_active AS is_active
 ORDER BY CASE WHEN replace(d.name, ' ', '') = $name THEN 0 ELSE 1 END,
          d.is_active DESC,
-         CASE WHEN d.name CONTAINS '수출' THEN 1 ELSE 0 END,      // 수출용·수출명 제품은 국내 대표 제품으로 쓰지 않음
+         CASE WHEN d.name =~ '.*수출[ ]*(전)?용.*' THEN 1 ELSE 0 END,   // 수출용은 국내 대표 제품으로 쓰지 않음 ('(수출명:…)'만 붙은 국내 제품은 남김, #86)
          coalesce(d.is_finished_drug, true) DESC,                  // 원료의약품보다 완제의약품
          d.is_otc DESC, size(d.name)
 LIMIT $limit
@@ -251,7 +263,8 @@ class DrugGraph:
     # ── 1. 제품 찾기 ───────────────────────
     def find_drug(self, query: str, limit: int = 10, otc_only: bool = False) -> list[dict]:
         """제품명(부분 일치) / 바코드(13자리) / 품목기준코드(9자리) → 제품 후보 목록
-        정렬: 이름 완전 일치 → 허가 유효 → 수출용 아님 → 완제의약품 → 일반의약품 → 이름이 짧은 순
+        정렬: 이름 완전 일치 → 괄호·제형을 뗀 이름 일치('게보린' → 게보린정) → 허가 유효 → 수출용 아님
+              → 완제의약품 → 일반의약품 → 이름이 짧은 순
         otc_only=False(기본): 복용 중인 약 입력용 — 전문의약품도 찾아야 금기 검사가 됨
         otc_only=True       : 추천·안내할 약을 찾을 때 — 허가 유효한 일반의약품만
         """
@@ -261,7 +274,11 @@ class DrugGraph:
         barcode = q if re.fullmatch(r"\d{13}", q) else None
         seq = q if re.fullmatch(r"\d{9}", q) else None
         name = None if (barcode or seq) else q
-        rows = self._run(Q_FIND, barcode=barcode, seq=seq, name=name, limit=limit * (5 if otc_only else 1))
+        rows = self._run(Q_FIND, barcode=barcode, seq=seq, name=name, limit=limit * 5)
+        if name:                                    # 안정 정렬: Cypher 순서는 같은 등급 안에서 유지
+            rows.sort(key=lambda r: 0 if re.sub(r"\s+", "", r.get("name") or "") == name
+                      else 1 if name in (base_product_name(r.get("name"), keep_form=True), base_product_name(r.get("name")))
+                      else 2)
         if otc_only:
             rows = [r for r in rows if r.get("is_otc") and r.get("is_active")]
         return rows[:limit]
