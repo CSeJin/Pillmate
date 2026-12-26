@@ -118,3 +118,11 @@ def test_symptom_with_condition_goes_through_normal_flow(chat):
     agent, session, calls = chat
     agent.process_message(session, "임신 중인데 이번엔 기침이 나요")
     assert calls and "임신" in calls[-1].conditions
+
+
+def test_recheck_searches_with_symptoms_not_new_fact(chat):
+    """추천 뒤 말한 조건 문장("간 질환이 있어요")을 검색어로 쓰지 않는다 (#88, saf-19)."""
+    agent, session, calls = chat
+    with patch("agents.conversation_agent.run_enhanced_pipeline_core", side_effect=_pipeline(calls)) as run:
+        agent.process_message(session, "간 질환이 있어요")
+    assert run.call_args.kwargs["context_text"] == "두통"

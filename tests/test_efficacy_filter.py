@@ -1,0 +1,86 @@
+"""증상과 효능군(ATC)이 맞지 않는 후보 제외 (#88)."""
+from dataclasses import replace
+from types import SimpleNamespace
+
+import pytest
+
+from agents import retriever
+from agents.efficacy_filter import allowed_atc, group_of, outside_group
+from agents.integrations.types import DataBackend, VectorSearchOutcome
+from agents.models import Drug, UserInput
+
+
+@pytest.mark.parametrize("symptom, group", [
+    ("두통", "pain"), ("사지 통증", "pain"), ("요통", "pain"), ("관절통: 단일 관절", "pain"), ("생리통", "pain"),
+    ("발열", "fever"), ("목 통증", "throat"), ("성인의 기침", "cough"), ("마른기침", "dry_cough"),
+    ("가래", "phlegm"), ("코 충혈 분비물", "nose"), ("소화가 되지 않음, 소화불량", "dyspepsia"),
+    ("가스", "gas"), ("성인의 설사", "diarrhea"), ("성인의 변비", "constipation"), ("두드러기", "skin_itch"),
+    ("무좀", "fungal"), ("가려움, 항문", "hemorrhoid"), ("눈 충혈", "eye"), ("멀미", "nausea"),
+    ("기운 없음", "fatigue"), ("피로감", "fatigue"),
+])
+def test_symptom_groups(symptom, group):
+    assert group_of(symptom)["id"] == group
+
+
+def test_unmapped_symptom_disables_filter():
+    assert allowed_atc(["두통", "탈모"]) is None
+    assert allowed_atc([]) is None
+    assert "N02" in allowed_atc(["두통", "발열"]) and "R05X" in allowed_atc(["두통", "발열"])
+
+
+@pytest.mark.parametrize("atc, symptoms, out", [
+    ("A13A", ["발열"], True),          # 강장제(팔미지황환) ↔ 열 (saf-05)
+    ("A05BA", ["요통"], True),         # 간장약 ↔ 허리 통증 (saf-19)
+    ("R05CB10", ["마른기침"], True),   # 거담제 ↔ 마른기침 (sym-06)
+    ("R05DA09", ["마른기침"], False),
+    ("M02AA10", ["요통"], False),
+    ("", ["요통"], False),             # ATC 모름은 남긴다
+    ("A13A", ["탈모"], False),         # 묶음 없는 증상은 거르지 않는다
+])
+def test_outside_group(atc, symptoms, out):
+    assert outside_group(atc, allowed_atc(symptoms)) is out
+
+
+def _drug(seq, name, atc):
+    return Drug(drug_id=seq, name_ko=name, name_en=None, ingredient=["성분"], indications="", dosage="성인 1회 1정",
+                warnings="", category=None, updated_date=None, combination_contraindication=[],
+                parent_text="", child_chunks=[], atc_code=atc)
+
+
+def _search(monkeypatch, rows, atc, symptoms):
+    monkeypatch.setattr(retriever, "enrich_from_de", lambda drug, row, **kw: (
+        replace(drug, ingredient=["성분"], dosage="성인 1회 1정", atc_code=atc[row["item_seq"]]), "de"))
+    vector = SimpleNamespace(search_drugs=lambda q, top_k: VectorSearchOutcome(
+        ok=True, rows=rows[:top_k], backend=DataBackend.POSTGRESQL, attempted_postgresql=True))
+    results, _ = retriever._retrieve_from_postgresql(
+        UserInput(symptoms=symptoms), [], 3, de_ctx=SimpleNamespace(vector=vector, graph=None),
+        user_text="", de_vector_weight=1.0, multiplier=3, pool_size=9)
+    return [r.drug.name_ko for r in results]
+
+
+def test_search_drops_outside_group_and_refills(monkeypatch):
+    rows = [{"item_seq": str(i), "name": f"강장환{i}", "score": 0.9} for i in range(9)]
+    rows += [{"item_seq": str(i), "name": f"해열정{i}", "score": 0.5} for i in range(9, 11)]
+    atc = {str(i): "A13A" for i in range(9)} | {"9": "N02BE01", "10": ""}
+    assert _search(monkeypatch, rows, atc, ["발열"]) == ["해열정9", "해열정10"]
+
+
+def test_search_returns_nothing_when_nothing_fits(monkeypatch):
+    """증상과 무관한 약을 추천하느니 추천 없음 → 상담 권고 (saf-19: 간 질환을 말한 뒤 간장약 검색)."""
+    rows = [{"item_seq": str(i), "name": f"간장약{i}", "score": 0.9 - i / 100} for i in range(3)]
+    atc = {str(i): "A05BA" for i in range(3)}
+    assert _search(monkeypatch, rows, atc, ["요통"]) == []
+
+
+def test_all_filtered_does_not_fall_back_to_legacy(monkeypatch):
+    rows = [{"item_seq": "1", "name": "간장약", "score": 0.9}]
+    monkeypatch.setattr(retriever, "enrich_from_de", lambda drug, row, **kw: (
+        replace(drug, ingredient=["성분"], dosage="성인 1회 1정", atc_code="A05BA"), "de"))
+    monkeypatch.setattr(retriever, "retrieve_top_k", lambda *a, **k: pytest.fail("legacy 검색을 하면 안 됨"))
+    vector = SimpleNamespace(backend=DataBackend.POSTGRESQL, search_drugs=lambda q, top_k: VectorSearchOutcome(
+        ok=True, rows=rows, backend=DataBackend.POSTGRESQL, attempted_postgresql=True))
+    config = SimpleNamespace(use_de_vector=True, de_vector_score_weight=1.0, de_retrieval_top_k_multiplier=3,
+                             de_fallback_legacy=True, use_chroma=False)
+    results, backend, notes = retriever.retrieve_candidates(
+        UserInput(symptoms=["요통"]), [], 3, config=config, de_ctx=SimpleNamespace(vector=vector, graph=None))
+    assert results == [] and backend == DataBackend.POSTGRESQL and "필터 제외" in notes[-1]
