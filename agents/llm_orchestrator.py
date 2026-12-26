@@ -153,6 +153,24 @@ def orchestrate_turn_llm(
         return None
 
 
+_INTRO_LINE = re.compile(r"^지금 말씀해 주신 \*\*.+?\*\* 기준으로 일반의약품 후보를 살펴봤어요\.$", re.MULTILINE)
+
+
+_INTRO_SYSTEM = "너는 약국 상담 답변의 첫머리 한두 문장만 쓰는 도우미다. 약·성분·효능·복용법·주의사항은 절대 쓰지 않는다."
+_SENTENCE = re.compile(r"[^.!?]+[.!?]")
+
+
+def _intro_sentences(text: str, limit: int = 2) -> str:
+    """첫 단락에서 끝난 문장만 최대 limit개 쓴다. 지시를 어기고 길게 써도 뒤는 버린다."""
+    para = (text or "").strip().split("\n\n")[0].replace("\n", " ")
+    return " ".join(x.strip() for x in _SENTENCE.findall(para)[:limit])
+
+
+def _user_lines(session: ConversationSession, limit: int = 4) -> str:
+    said = [t.content.strip() for t in session.turns if t.role == "user" and t.content.strip()]
+    return "\n".join(f"- {x}" for x in said[-limit:])
+
+
 def generate_rag_reply_llm(
     user_message: str,
     session: ConversationSession,
@@ -161,38 +179,40 @@ def generate_rag_reply_llm(
     *,
     model: Optional[str] = None,
 ) -> Optional[str]:
+    """추천 초안의 첫 줄(템플릿 도입)만 LLM이 쓴 1~2문장으로 바꾼다. 약 이름·용법·주의는 초안 그대로 (#89)."""
     if not is_llm_enabled():
         return None
-
-    prompt = f"""아래 [RAG 초안]은 검색·안전성 파이프라인 결과입니다. 이 사실만 근거로 사용자에게 자연스럽게 답하세요.
+    symptoms = ", ".join(pipeline_result.user_input.symptoms) or "말씀하신 증상"
+    prompt = f"""약 상담 답변의 첫머리 1~2문장만 한국어 대화체로 쓰세요. 그 아래에는 정해진 추천 안내가 이어집니다.
 
 규칙:
-- 약 이름·용량·주의사항은 초안과 동일하게 유지
-- 새 약/새 의학 사실 추가 금지
-- 초안에 없는 복용 가능·안전 단정("함께 드셔도 괜찮아요", "안전합니다", "문제없습니다") 금지
-- 2~4문단, ChatGPT처럼 대화체
+- 사용자가 말한 불편에 공감하고, 그 증상 기준으로 일반의약품 후보를 살펴봤다고 말할 것
+- 약 이름·성분·효능·용법·복용 가능 여부는 쓰지 말 것 (아래 안내에 있음)
+- 인사("안녕하세요")·감사 문장으로 시작하지 말 것, 질문하지 말 것
 
-[세션]
-{build_session_context(session)}
+[증상]
+{symptoms}
 
-[사용자]
-{user_message}
-
-[RAG 초안]
-{draft_message}
+[사용자 말]
+{_user_lines(session)}
 """
     try:
         resp = chat_completion(
             "rag_reply",
             model=model,
             temperature=0.4,
+            max_tokens=80,
             messages=[
-                {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
+                {"role": "system", "content": _INTRO_SYSTEM},
                 {"role": "user", "content": prompt},
             ],
         )
-        text = (resp.choices[0].message.content or "").strip()
-        return text or None
+        intro = _intro_sentences(resp.choices[0].message.content or "")
+        if not intro:
+            return None
+        if _INTRO_LINE.search(draft_message):
+            return _INTRO_LINE.sub(lambda _: intro, draft_message, count=1)
+        return f"{intro}\n\n{draft_message}"
     except Exception as exc:
         note_exception("rag_reply", exc)
         return None

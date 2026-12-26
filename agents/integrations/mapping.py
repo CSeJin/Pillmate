@@ -163,6 +163,9 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
     return enriched, "de"
 
 
+_NO_MEDS = {"없음", "모름", "없어요"}
+
+
 def resolve_current_item_seqs(
     user_input: UserInput,
     drugs: List[Drug],
@@ -187,11 +190,13 @@ def resolve_current_item_seqs(
             notes.append(note)
 
     for drug_id in user_input.current_drug_ids:
+        if (drug_id or "").strip() in _NO_MEDS:      # 슬롯 답 "없어요"가 남긴 표시는 약이 아니다 (#89)
+            continue
         add(item_seq_from_drug_id(drug_id), f"복용약 ID→item_seq: {drug_id}")
 
     for name in user_input.current_drug_names:
         name = (name or "").strip()
-        if not name:
+        if not name or name in _NO_MEDS:
             continue
         local = lookup_drug_by_name(drugs, name)
         if local:

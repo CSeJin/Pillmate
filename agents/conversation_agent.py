@@ -86,6 +86,9 @@ import os
 MAX_CLARIFY_TURNS = 3
 
 
+_PLAIN_ANSWER_SLOTS = {"current_meds", "allergies", "conditions"}
+
+
 def _use_llm_orchestrator() -> bool:
     if not is_llm_enabled():
         return False
@@ -309,6 +312,17 @@ class ConversationalAgent:
         if found:
             note_guard("orchestrate_turn", found)
         return text
+
+    def _is_plain_slot_answer(self, session: ConversationSession, text: str) -> bool:
+        """대기 중인 슬롯에 "없어요"처럼 부정으로만 답한 턴. 규칙 슬롯 흐름이 처리해 LLM을 부르지 않는다 (#89)."""
+        if session.pending_slot not in _PLAIN_ANSWER_SLOTS:
+            return False
+        if session.phase not in {ConversationPhase.COLLECTING, ConversationPhase.CLARIFYING}:
+            return False
+        ex = extract_slots_from_message(text, self.drugs, self.symptoms, pending_slot=session.pending_slot)
+        if not ex.is_negative_answer or ex.extracted_symptoms or ex.extracted_drugs:
+            return False
+        return set(ex.extracted_allergies) <= {"없음"} and set(ex.extracted_conditions) <= {"없음"}
 
     def _process_message_llm(
         self,
@@ -694,7 +708,7 @@ class ConversationalAgent:
                 and not extract_slots_from_message(text, self.drugs, self.symptoms).extracted_symptoms:
             return self._rerun_with_new_facts(session, text)   # 조건만 말한 턴: LLM 없이 바로 다시 추천 (#70)
 
-        if _use_llm_orchestrator():
+        if _use_llm_orchestrator() and not self._is_plain_slot_answer(session, text):
             llm_response = self._process_message_llm(session, text)
             if llm_response is not None:
                 return llm_response
