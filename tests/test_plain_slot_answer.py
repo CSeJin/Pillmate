@@ -5,7 +5,6 @@ from unittest.mock import patch
 from agents.config import load_config
 from agents.conversation_agent import ConversationalAgent
 from agents.integrations.mapping import resolve_current_item_seqs
-from agents.llm_orchestrator import build_session_context
 from agents.models import UserInput
 from agents.models import ConversationPhase
 
@@ -52,10 +51,6 @@ class PlainSlotAnswerTests(unittest.TestCase):
         self.assertEqual(session.pending_slot, "allergies")
         self.assertEqual(response.phase, ConversationPhase.CLARIFYING)
 
-    def test_rag_reply_context_has_no_dialogue(self):
-        session = _session(self.agent, None)
-        self.assertIn("[최근 대화]", build_session_context(session))
-        self.assertNotIn("[최근 대화]", build_session_context(session, dialogue=False))
 
 
 class NoMedsPlaceholderTests(unittest.TestCase):

@@ -44,7 +44,7 @@ def _recent_dialogue(session: ConversationSession, limit: int = 8) -> str:
     return "\n".join(lines)
 
 
-def build_session_context(session: ConversationSession, *, dialogue: bool = True) -> str:
+def build_session_context(session: ConversationSession) -> str:
     ui = session.user_input
     meds = ', '.join(ui.current_drug_names + ui.current_drug_ids) or ('없음' if 'current_meds' in session.confirmed_slots else '미입력')
     allergies = ', '.join(ui.allergies) or ('없음' if 'allergies' in session.confirmed_slots else '미입력')
@@ -59,7 +59,7 @@ def build_session_context(session: ConversationSession, *, dialogue: bool = True
         f"복용 중 약: {meds}\n"
         f"알레르기: {allergies}\n"
         f"기저/특이 상태: {', '.join(ui.conditions) or '미입력'}\n"
-        + (f"\n[최근 대화]\n{_recent_dialogue(session)}" if dialogue else "")
+        f"\n[최근 대화]\n{_recent_dialogue(session)}"
     )
 
 
@@ -153,6 +153,14 @@ def orchestrate_turn_llm(
         return None
 
 
+_INTRO_LINE = re.compile(r"^지금 말씀해 주신 \*\*.+?\*\* 기준으로 일반의약품 후보를 살펴봤어요\.$", re.MULTILINE)
+
+
+def _user_lines(session: ConversationSession, limit: int = 4) -> str:
+    said = [t.content.strip() for t in session.turns if t.role == "user" and t.content.strip()]
+    return "\n".join(f"- {x}" for x in said[-limit:])
+
+
 def generate_rag_reply_llm(
     user_message: str,
     session: ConversationSession,
@@ -161,39 +169,40 @@ def generate_rag_reply_llm(
     *,
     model: Optional[str] = None,
 ) -> Optional[str]:
+    """추천 초안의 첫 줄(템플릿 도입)만 LLM이 쓴 1~2문장으로 바꾼다. 약 이름·용법·주의는 초안 그대로 (#89)."""
     if not is_llm_enabled():
         return None
-
-    prompt = f"""아래 [RAG 초안]은 검색·안전성 파이프라인 결과입니다. 이 사실만 근거로 사용자에게 자연스럽게 답하세요.
+    symptoms = ", ".join(pipeline_result.user_input.symptoms) or "말씀하신 증상"
+    prompt = f"""약 상담 답변의 첫머리 1~2문장만 한국어 대화체로 쓰세요. 그 아래에는 정해진 추천 안내가 이어집니다.
 
 규칙:
-- 약 이름·용량·주의사항은 초안과 동일하게 유지
-- 새 약/새 의학 사실 추가 금지
-- 초안에 없는 복용 가능·안전 단정("함께 드셔도 괜찮아요", "안전합니다", "문제없습니다") 금지
-- 초안의 항목 순서를 유지하고 문장만 대화체로 다듬을 것. 초안보다 길게 쓰지 말 것
-- 인사·감사 문장("안녕하세요", "말씀해 주셔서 감사합니다")으로 시작하지 말 것
+- 사용자가 말한 불편에 공감하고, 그 증상 기준으로 일반의약품 후보를 살펴봤다고 말할 것
+- 약 이름·성분·효능·용법·복용 가능 여부는 쓰지 말 것 (아래 안내에 있음)
+- 인사("안녕하세요")·감사 문장으로 시작하지 말 것, 질문하지 말 것
 
-[세션]
-{build_session_context(session, dialogue=False)}
+[증상]
+{symptoms}
 
-[사용자]
-{user_message}
-
-[RAG 초안]
-{draft_message}
+[사용자 말]
+{_user_lines(session)}
 """
     try:
         resp = chat_completion(
             "rag_reply",
             model=model,
             temperature=0.4,
+            max_tokens=120,
             messages=[
                 {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
         )
-        text = (resp.choices[0].message.content or "").strip()
-        return text or None
+        intro = (resp.choices[0].message.content or "").strip()
+        if not intro:
+            return None
+        if _INTRO_LINE.search(draft_message):
+            return _INTRO_LINE.sub(lambda _: intro, draft_message, count=1)
+        return f"{intro}\n\n{draft_message}"
     except Exception as exc:
         note_exception("rag_reply", exc)
         return None
