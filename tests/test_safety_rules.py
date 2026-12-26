@@ -153,3 +153,24 @@ def test_added_nsaid_allergy_excludes_family_keeps_acetaminophen(name):
     assert apply_stated_risks(ui, f"{name} 알레르기가 있어요") == ["이부프로펜 계열 알레르기"]
     assert rule_hits(ui, ["이부프로펜"]) == rule_hits(ui, ["나프록센"]) == ["이부프로펜 계열 알레르기"]
     assert rule_hits(ui, ["아세트아미노펜"]) == []
+
+
+@pytest.mark.parametrize("allergies, expected", [
+    (["게보린"], "※ 말씀하신 게보린(아세트아미노펜·이소프로필안티피린·카페인) 알레르기 때문에 이 성분들과, "
+                 "이소프로필안티피린과 같은 계열인 이부프로펜, 덱시부프로펜, 나프록센 등이 든 약은 제외했습니다. "
+                 "복용 전에 의사·약사와 상담하세요."),
+    (["타이레놀"], "※ 말씀하신 타이레놀(아세트아미노펜) 알레르기 때문에 이 성분이 든 약은 제외했습니다. "
+                   "복용 전에 의사·약사와 상담하세요."),
+    (["이부프로펜 계열 알레르기", "이부프로펜"], "※ 말씀하신 이부프로펜 계열 알레르기 때문에 이부프로펜, 덱시부프로펜, "
+                                              "나프록센 등 성분이 든 약은 제외했습니다. 복용 전에 의사·약사와 상담하세요."),
+])
+def test_allergy_notice_uses_stated_name_and_excluded_ingredients(allergies, expected):
+    """제품명으로 말한 알레르기는 그 이름과 뺀 성분을, 성분으로 말하면 지금 문장을 쓴다 (#108)."""
+    assert rule_notice(UserInput(symptoms=[], allergies=allergies)) == expected
+
+
+def test_allergy_notice_from_stated_text():
+    ui = UserInput(symptoms=["두통"])
+    apply_stated_risks(ui, "게보린 알레르기 있는데 두통약 추천해줘")
+    notice = rule_notice(ui)
+    assert notice.startswith("※ 말씀하신 게보린(") and "이부프로펜 계열 알레르기" not in notice
