@@ -30,6 +30,7 @@ AI Agent가 호출하는 '결정적 안전 검사' 함수 모음입니다.
   python graph_tools.py                             # 동작 확인 (코니트라캡슐 vs 리피스탄정)
 """
 import json
+import copy
 import os
 import re
 from pathlib import Path
@@ -273,16 +274,60 @@ RETURN d.item_seq AS item_seq, d.name AS name, d.etc_otc AS etc_otc,
 
 # ─────────────────────────────────────
 # 조회 클래스
-# ─────────────────────────────────────
+# 프로세스 단위로 함께 쓰는 드라이버·조회 결과 (#90)
+# 에이전트는 파이프라인마다 DrugGraph를 새로 만든다 → 드라이버를 매번 새로 열면 첫 질의(find_drug)가 연결 시간까지 진다
+# (rules 60문항: find_drug 144회 21.2s, 호출당 147ms / check_status 1,315회 6.0s).
+# 제품 찾기·성분 정보는 그래프를 다시 적재하기 전에는 바뀌지 않으므로 결과를 다시 쓴다. 적재 뒤에는 clear_caches()
+_DRIVERS: dict[tuple, object] = {}
+_CACHES: dict[tuple, dict] = {}
+_CACHE_MAX = 5000
+
+
+def clear_caches() -> None:
+    """그래프를 다시 적재한 뒤 같은 프로세스에서 새 데이터를 보려면 호출."""
+    for c in _CACHES.values():
+        c.clear()
+
+
+def close_drivers() -> None:
+    """프로세스 종료 시 함께 쓰던 드라이버를 닫는다."""
+    for d in _DRIVERS.values():
+        try:
+            d.close()
+        except Exception:
+            pass
+    _DRIVERS.clear()
+
+
 class DrugGraph:
-    def __init__(self, uri: str | None = None, user: str | None = None, password: str | None = None):
-        self.driver = GraphDatabase.driver(
-            uri or os.getenv("NEO4J_URI", "bolt://localhost:7687"),
-            auth=(user or os.getenv("NEO4J_USER", "neo4j"), password or os.getenv("NEO4J_PASSWORD", "")),
-        )
+    def __init__(self, uri: str | None = None, user: str | None = None, password: str | None = None,
+                 shared: bool = True):
+        """shared=True(기본): 같은 접속 정보의 드라이버와 조회 결과를 프로세스에서 함께 쓴다 (close해도 드라이버는 남음)"""
+        uri = uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
+        auth = (user or os.getenv("NEO4J_USER", "neo4j"), password or os.getenv("NEO4J_PASSWORD", ""))
+        key = (uri, auth[0])
+        self._shared = shared
+        if shared and key in _DRIVERS:
+            self.driver = _DRIVERS[key]
+        else:
+            self.driver = GraphDatabase.driver(uri, auth=auth)
+            if shared:
+                _DRIVERS[key] = self.driver
+        self._cache = _CACHES.setdefault(key, {}) if shared else None
 
     def close(self):
-        self.driver.close()
+        if not self._shared:
+            self.driver.close()
+
+    def _cached(self, key: tuple, fn):
+        cache = getattr(self, "_cache", None)   # 테스트용 가짜 그래프(__init__을 거치지 않음)는 캐시하지 않는다
+        if cache is None:
+            return fn()
+        if key not in cache:
+            if len(cache) >= _CACHE_MAX:
+                cache.clear()
+            cache[key] = fn()
+        return copy.deepcopy(cache[key])   # 호출한 쪽이 결과를 고쳐도 캐시는 그대로
 
     def __enter__(self):
         return self
@@ -308,7 +353,8 @@ class DrugGraph:
         barcode = q if re.fullmatch(r"\d{13}", q) else None
         seq = q if re.fullmatch(r"\d{9}", q) else None
         name = None if (barcode or seq) else q
-        rows = self._run(Q_FIND, barcode=barcode, seq=seq, name=name, limit=limit * 5)
+        rows = self._cached(("find", barcode, seq, name, limit * 5),
+                            lambda: self._run(Q_FIND, barcode=barcode, seq=seq, name=name, limit=limit * 5))
         if name:                                    # 안정 정렬: Cypher 순서는 같은 등급 안에서 유지
             rows.sort(key=lambda r: 0 if re.sub(r"\s+", "", r.get("name") or "") == name
                       else 1 if name in (base_product_name(r.get("name"), keep_form=True), base_product_name(r.get("name")))
@@ -320,7 +366,7 @@ class DrugGraph:
     # ── 2. 성분 정보 유무 ──────────────────
     def check_status(self, item_seq: str) -> dict:
         """status: NOT_FOUND(제품 없음) / UNKNOWN(성분 정보 없음) / CHECKABLE(검사 가능)"""
-        rows = self._run(Q_STATUS, seq=item_seq)
+        rows = self._cached(("status", item_seq), lambda: self._run(Q_STATUS, seq=item_seq))
         if not rows:
             return {"item_seq": item_seq, "status": "NOT_FOUND", "drug": None, "ingredients": []}
         drug, ingredients = rows[0]["drug"], rows[0]["ingredients"]
