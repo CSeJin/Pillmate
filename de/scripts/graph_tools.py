@@ -102,6 +102,40 @@ def canon_ingredient(name: str | None) -> str:
     return n
 
 
+def duplicate_message(kind: str, ingredients) -> str:
+    """성분 중복 문장: 겹치는 성분 이름을 모두 넣어 한 문장으로 (#107)  ['아세트아미노펜','카페인'] → '아세트아미노펜·카페인이 중복됩니다…'"""
+    names = "·".join(dict.fromkeys(n for n in ingredients if n)) or "같은 성분"
+    ch = names[-1]
+    final = "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 != 0
+    return DEFAULT_MESSAGE[kind].format(subject=names + ("이" if final else "가"))
+
+
+def merge_duplicates(rows: list[dict]) -> list[dict]:
+    """성분 중복 행을 같은 약 쌍마다 한 행으로 합친다 (표시용). 성분별 코드는 ingredients에 남긴다 (#107)
+    duplicate_ingredient: 복용약 하나 × 후보약, current_duplicate: 복용약 두 개"""
+    out, groups = [], {}
+    for r in rows:
+        kind = r.get("type")
+        if kind == "duplicate_ingredient":
+            key = (kind, r.get("current_seq"))
+            name = canon_ingredient(r.get("candidate_ingredient"))
+        elif kind == "current_duplicate":
+            key = (kind, r.get("drug_a_seq"), r.get("drug_b_seq"))
+            name = canon_ingredient(r.get("ingredient_b"))
+        else:
+            out.append(r)
+            continue
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {**r, "ingredients": []}
+            out.append(g)
+        if name and name not in g["ingredients"]:
+            g["ingredients"].append(name)
+    for (kind, *_), g in groups.items():
+        g["message"] = duplicate_message(kind, g["ingredients"])
+    return out
+
+
 # 제품명 → 사용자가 부르는 이름: 괄호·함량·끝 제형을 뗀다  '게보린정(수출명:돌로린정)' → '게보린' (#86)
 _PRODUCT_FORMS = re.compile(r"(필름코팅정|연질캡슐|경질캡슐|서방정|장용정|츄어블정|발포정|캡슐|내복액|시럽|현탁액|과립|정|액|산)$")
 
@@ -117,9 +151,9 @@ def base_product_name(name: str | None, keep_form: bool = False) -> str:
 # 유형별 기본 문구 (원본에 사유가 없을 때 화면 표시용)
 DEFAULT_MESSAGE = {
     "contraindication": "함께 복용하면 안 되는 성분 조합입니다 (식약처 병용금기).",
-    "duplicate_ingredient": "같은 성분이 중복됩니다. 함께 먹으면 과다 복용 위험이 있습니다.",
+    "duplicate_ingredient": "{subject} 중복됩니다. 함께 먹으면 과다 복용 위험이 있습니다.",
     "current_contraindication": "지금 함께 복용 중인 약끼리 병용금기 성분이 있습니다. 약사·의사와 상담하세요.",
-    "current_duplicate": "지금 복용 중인 약끼리 같은 성분이 중복됩니다. 1일 총 복용량을 확인하세요.",
+    "current_duplicate": "지금 복용 중인 약끼리 {subject} 중복됩니다. 1일 총 복용량을 확인하세요.",
     "effect_duplicate": "같은 효능군의 약입니다. 함께 먹으면 효과·부작용이 겹칠 수 있습니다.",
     "label_caution": "함께 복용 시 주의가 필요한 조합입니다 (식약처 허가정보 사용상의 주의사항).",
     "current_label_caution": "지금 복용 중인 약끼리 함께 복용 시 주의가 필요한 조합이 있습니다 (허가정보 사용상의 주의사항).",
@@ -367,7 +401,10 @@ class DrugGraph:
             rows.append(r)
         for r in rows:
             r["level"] = "ban" if r["type"] == "contraindication" else "caution"
-            r["message"] = r.get("reason") or DEFAULT_MESSAGE[r["type"]]
+            if r["type"] == "duplicate_ingredient":
+                r["message"] = duplicate_message(r["type"], [canon_ingredient(r["candidate_ingredient"])])
+            else:
+                r["message"] = r.get("reason") or DEFAULT_MESSAGE[r["type"]]
         return rows
 
     def check_current(self, current: list[str], all_duplicates: bool = False) -> list[dict]:
@@ -405,7 +442,8 @@ class DrugGraph:
                                 "drug_a_seq": sa, "drug_a": da["name"], "code_a": x["code"], "ingredient_a": x["name"],
                                 "drug_b_seq": sb, "drug_b": db["name"], "code_b": y["code"], "ingredient_b": y["name"],
                                 "reason": None, "source": "성분 비교 (식약처 허가정보 주성분)", "source_url": None,
-                                "level": "caution", "message": DEFAULT_MESSAGE["current_duplicate"]})
+                                "level": "caution",
+                                "message": duplicate_message("current_duplicate", [canon_ingredient(y["name"])])})
         return out
 
     # ── 4. 환자군 제한 ────────────────────
@@ -580,12 +618,13 @@ class DrugGraph:
                 result["notes"].append(f"복용 중인 '{name}'은(는) 성분 정보가 없어 상호작용을 확인하지 못했습니다.")
 
         result["current_warnings"] = self.check_current(current)
-        for w in result["current_warnings"]:
+        for w in merge_duplicates(result["current_warnings"]):   # 성분 중복은 약 쌍마다 한 줄 (#107)
             what = {"current_contraindication": "병용금기",
                     "current_label_caution": "함께 복용 시 주의가 필요한 조합"}.get(w["type"], "성분 중복")
+            pair = ("·".join(w["ingredients"]) if w["type"] == "current_duplicate" else
+                    w["ingredient_a"] + ("" if w["ingredient_a"] == w["ingredient_b"] else " + " + w["ingredient_b"]))
             result["notes"].append(f"지금 복용 중인 '{w['drug_a']}'와(과) '{w['drug_b']}'은(는) {what}입니다"
-                                   f" ({w['ingredient_a']}{'' if w['ingredient_a'] == w['ingredient_b'] else ' + ' + w['ingredient_b']})."
-                                   " 후보약과 별개로 약사·의사와 확인하세요.")
+                                   f" ({pair}). 후보약과 별개로 약사·의사와 확인하세요.")
 
         for f in self.check_interactions(current, candidate):
             result["findings"].append(f)

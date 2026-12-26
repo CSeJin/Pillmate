@@ -859,6 +859,30 @@ def _same_drug(name: str, ingredient: str) -> bool:
     return bool(a and b and (a in b or b in a))
 
 
+# 성분 중복 근거: 겹치는 성분을 모두 넣어 한 줄로 (#107). 문장은 템플릿, LLM은 성분 이름을 쓰지 않는다
+DUPLICATE_MESSAGE = "{subject} 중복됩니다. 함께 먹으면 과다 복용 위험이 있습니다."
+_SALT_FORM = re.compile(r"\s+|[\(\[][^\)\]]*[\)\]]")
+
+
+def _merge_duplicate_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    merged: Optional[Dict[str, Any]] = None
+    for f in findings:
+        if f.get("type") != "duplicate_ingredient":
+            out.append(f)
+            continue
+        name = _SALT_FORM.sub("", f.get("ingredient") or "") or None
+        if merged is None:
+            merged = {**f, "ingredients": []}
+            out.append(merged)
+        if name and name not in merged["ingredients"]:
+            merged["ingredients"].append(name)
+    if merged is not None:
+        names = "·".join(merged["ingredients"]) or "같은 성분"
+        merged["message"] = DUPLICATE_MESSAGE.format(subject=_josa(names, "이가"))
+    return out
+
+
 def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, conditional, allergy_flag,
                          graph_unchecked, no_meds, no_conditions, age, products, evid,
                          unrecognized: Optional[List[str]] = None,
@@ -1070,7 +1094,9 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                                     if f.get("type") == "label_caution" and f.get("evidence_product")
                                     else f.get("source") or "Neo4j"),
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
-                         "effects": f.get("effects") or [], "reviewed": f.get("reviewed")})
+                         "effects": f.get("effects") or [], "reviewed": f.get("reviewed"),
+                         "ingredient": f.get("candidate_ingredient")})
+    findings = _merge_duplicate_findings(findings)
     # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가' (#24-2)
     # 연결 실패와 그래프에서 약을 못 찾은 경우는 안내를 나눈다 (#71). 복용약 하나라도 못 찾으면 그 쌍은 본 게 아니다
     needs_graph = bool(current or pregnant_flag or age_flag)
