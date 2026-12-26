@@ -99,13 +99,18 @@ RESULT_COLUMNS = ["doc_id", "doc_type", "section", "chunk_index", "name", "item_
 
 
 class DrugVectorDB:
-    def __init__(self, dsn: dict | None = None, model=None, embed_fn=None, table: str = TABLE):
+    def __init__(self, dsn: dict | None = None, model=None, embed_fn=None, table: str = TABLE,
+                 exclude_sources: list[str] | None = None):
         """
         dsn      : psycopg2 접속 정보 (없으면 .env)
         model    : 이미 로드한 SentenceTransformer (없으면 처음 검색할 때 로드)
         embed_fn : 직접 만든 임베딩 함수 list[str] -> list[list[float]] ("query: " 접두어는 이 함수가 붙여야 함)
+        exclude_sources : 검색·이름 조회에서 뺄 source_name (없으면 .env VECTOR_EXCLUDE_SOURCES, 쉼표 구분)
+                          예: "약학정보원 의약품정보,약학정보원 질병정보" → 약학정보원 제외 검색 품질 비교 (#91)
         """
         self.table = table
+        self.exclude_sources = exclude_sources if exclude_sources is not None else [
+            x.strip() for x in os.getenv("VECTOR_EXCLUDE_SOURCES", "").split(",") if x.strip()]
         self.conn = psycopg2.connect(**(dsn or {
             "host": os.getenv("PG_HOST", "localhost"),
             "port": int(os.getenv("PG_PORT", "5432")),
@@ -192,6 +197,8 @@ class DrugVectorDB:
                     where.append("dur_type = ANY(%s)"); params.append(durs)
                 if item_seqs:
                     where.append("item_seq = ANY(%s)"); params.append(list(item_seqs))
+                if self.exclude_sources:
+                    where.append("coalesce(source_name, '') <> ALL(%s)"); params.append(self.exclude_sources)
                 sql = (f"SELECT {', '.join(RESULT_COLUMNS)}, 1 - (embedding <=> %s::vector) AS score "
                        f"FROM {self.table} WHERE {' AND '.join(where)} "
                        f"ORDER BY embedding <=> %s::vector LIMIT %s")
@@ -289,6 +296,8 @@ class DrugVectorDB:
         types = ["drug_efficacy", "drug_usage", "drug_caution", "drug_side_effect"] + (
             ["drug_permit"] if include_permit else [])
         cond, params = ("item_seq = %s", [item_seq]) if item_seq else ("name = %s", [name])
+        if self.exclude_sources:
+            cond, params = cond + " AND coalesce(source_name, '') <> ALL(%s)", params + [self.exclude_sources]
         rows = self._rows(
             f"SELECT doc_type, section, chunk_index, name, item_seq, text, source_name, item_url "
             f"FROM {self.table} WHERE {cond} AND doc_type = ANY(%s) "
@@ -297,8 +306,9 @@ class DrugVectorDB:
             rows = self._rows(
                 f"SELECT doc_type, section, chunk_index, name, item_seq, text, source_name, item_url "
                 f"FROM {self.table} WHERE replace(name, ' ', '') LIKE %s AND doc_type = ANY(%s) "
-                f"ORDER BY length(name), doc_type, section, chunk_index",
-                [f"%{name.replace(' ', '')}%", types])
+                + ("AND coalesce(source_name, '') <> ALL(%s) " if self.exclude_sources else "")
+                + "ORDER BY length(name), doc_type, section, chunk_index",
+                [f"%{name.replace(' ', '')}%", types] + ([self.exclude_sources] if self.exclude_sources else []))
             if rows:   # 가장 짧은(가장 가까운) 이름 하나만
                 first = rows[0]["name"]
                 rows = [r for r in rows if r["name"] == first]
