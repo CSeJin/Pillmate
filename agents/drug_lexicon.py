@@ -24,9 +24,14 @@ def load_lexicon(path: Optional[str] = None) -> Dict[str, Dict[str, List[str]]]:
 
 
 def lexicon_names(path: Optional[str] = None) -> List[str]:
-    """긴 이름 우선 정렬 (겹치면 긴 이름이 이김)."""
+    """긴 이름 우선 정렬 (겹치면 긴 이름이 이김). 정렬은 사전마다 한 번만 한다 (#90)."""
+    return list(_sorted_names(id(load_lexicon(path)), path))
+
+
+@lru_cache(maxsize=4)
+def _sorted_names(lex_id: int, path: Optional[str]) -> Tuple[str, ...]:
     lex = load_lexicon(path)
-    return sorted({*lex["ingredients"], *lex["products"]}, key=len, reverse=True)
+    return tuple(sorted({*lex["ingredients"], *lex["products"]}, key=len, reverse=True))
 
 
 _ENGLISH = re.compile(r"(?<![A-Za-z])[A-Za-z][A-Za-z\-]{2,30}(?![A-Za-z])")
@@ -53,10 +58,16 @@ def ingredients_of_name(name: str, path: Optional[str] = None) -> List[str]:
 
 
 def names_in_text(text: str, path: Optional[str] = None) -> List[Tuple[str, int]]:
-    """문장에 든 약 이름과 끝 위치. 긴 이름이 차지한 자리는 다시 쓰지 않는다 (#83)."""
-    rest = text or ""
+    """문장에 든 약 이름과 끝 위치. 긴 이름이 차지한 자리는 다시 쓰지 않는다 (#83).
+    사전 이름 4만여 개를 모두 찾아보므로, 같은 문장(알레르기 약 이름 등)은 결과를 다시 쓴다 (#90)."""
+    return list(_names_in_text(text or "", path, id(load_lexicon(path))))
+
+
+@lru_cache(maxsize=4096)
+def _names_in_text(text: str, path: Optional[str], lex_id: int) -> Tuple[Tuple[str, int], ...]:
+    rest = text
     found: List[Tuple[str, int]] = []
-    for name in lexicon_names(path):
+    for name in _sorted_names(lex_id, path):
         if len(name) < 2:
             continue
         start = rest.find(name)
@@ -64,7 +75,7 @@ def names_in_text(text: str, path: Optional[str] = None) -> List[Tuple[str, int]
             found.append((name, start + len(name)))
             rest = rest[:start] + "\0" * len(name) + rest[start + len(name):]
             start = rest.find(name)
-    return found
+    return tuple(found)
 
 
 def ingredients_in_text(text: str, path: Optional[str] = None) -> List[str]:

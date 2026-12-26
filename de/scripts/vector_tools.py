@@ -54,6 +54,10 @@ except ImportError:
     pass
 
 TABLE = "drug_documents_v2"
+EMBED_CACHE_SIZE = 2048   # 질문 임베딩 캐시 (1024차원 float 목록, 약 2048 × 8KB)
+# 프로세스 단위 캐시 (#90): 에이전트는 파이프라인을 돌릴 때마다 DrugVectorDB를 새로 만든다
+_MODEL_EMBED_CACHE: dict[str, list[float]] = {}
+_PERMIT_NAME_MAPS: dict[tuple, dict] = {}
 MODEL_NAME = "intfloat/multilingual-e5-large"   # 임베딩할 때와 같은 모델이어야 함 (1024차원)
 DISCLAIMER = "검색된 문서는 참고 정보이며, 복용 여부 판단은 그래프 판정(assess)과 약사·의사 상담을 따르세요."
 
@@ -142,14 +146,23 @@ class DrugVectorDB:
 
     # ── 내부 ─────────────────────────────
     def _embed(self, queries: list[str]) -> list[list[float]]:
-        if self._embed_fn:
-            return [list(map(float, v)) for v in self._embed_fn(queries)]
-        if self._model is None:
-            from sentence_transformers import SentenceTransformer
-            import torch
-            self._model = SentenceTransformer(MODEL_NAME, device="cuda" if torch.cuda.is_available() else "cpu")
-        vecs = self._model.encode([f"query: {q}" for q in queries], normalize_embeddings=True)
-        return [v.tolist() for v in vecs]
+        """질문 임베딩. 같은 질문은 다시 계산하지 않는다 (재추천·후속 턴에서 같은 증상 문장이 반복됨, #90)"""
+        # 모델 임베딩은 프로세스에서 함께 쓰고, 직접 넘긴 embed_fn은 이 객체 안에서만 캐시한다
+        cache = self.__dict__.setdefault("_embed_cache", {}) if self._embed_fn else _MODEL_EMBED_CACHE
+        todo = list(dict.fromkeys(q for q in queries if q not in cache))
+        if todo:
+            if self._embed_fn:
+                vecs = [list(map(float, v)) for v in self._embed_fn(todo)]
+            else:
+                if self._model is None:
+                    from sentence_transformers import SentenceTransformer
+                    import torch
+                    self._model = SentenceTransformer(MODEL_NAME, device="cuda" if torch.cuda.is_available() else "cpu")
+                vecs = [v.tolist() for v in self._model.encode([f"query: {q}" for q in todo], normalize_embeddings=True)]
+            if len(cache) + len(todo) > EMBED_CACHE_SIZE:
+                cache.clear()
+            cache.update(zip(todo, vecs))
+        return [cache[q] for q in queries]
 
     def _rows(self, sql: str, params) -> list[dict]:
         with self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -270,18 +283,28 @@ class DrugVectorDB:
         need = {_norm_name(r["name"]) for r in rows if not r.get("item_seq") and r.get("name")}
         if not need:
             return
-        found = self._rows(
-            f"SELECT DISTINCT ON (k) k, item_seq, name, is_otc, is_active FROM ("
-            f"  SELECT regexp_replace(lower(regexp_replace(name, '\\([^)]*\\)|\\s', '', 'g')), '밀리그[램람]', 'mg', 'g') AS k, "
-            f"         item_seq, name, is_otc, is_active "
-            f"  FROM {self.table} WHERE doc_type = 'drug_permit' AND section = 'summary' AND chunk_index = 0"
-            f") t WHERE k = ANY(%s) ORDER BY k, is_active DESC NULLS LAST, is_otc DESC NULLS LAST, "
-            f"(position('수출용' in name) > 0), item_seq", [list(need)])
-        by_key = {f["k"]: f for f in found}
+        by_key = self._permit_names()
         for r in rows:
             if not r.get("item_seq") and (f := by_key.get(_norm_name(r.get("name")))):
                 r["item_seq"] = f["item_seq"]
                 r["item_seq_from"] = f"허가정보 제품명 일치: {f['name']}"
+
+    def _permit_names(self) -> dict[str, dict]:
+        """정규화한 허가정보 제품명 → 대표 제품. 검색마다 표 전체를 정규식으로 훑던 질의(약 140ms)를 한 번만 한다 (#90)
+        같은 이름이면 허가 유효 → 일반의약품 → 수출용 아님 → 품목코드 순"""
+        key = (self.table, getattr(getattr(self, "conn", None), "dsn", ""))
+        if key in _PERMIT_NAME_MAPS:
+            return _PERMIT_NAME_MAPS[key]
+        rows = self._rows(
+            f"SELECT item_seq, name, is_otc, is_active FROM {self.table} "
+            f"WHERE doc_type = 'drug_permit' AND section = 'summary' AND chunk_index = 0", [])
+        flag = lambda v: 0 if v is True else 1 if v is False else 2   # SQL의 DESC NULLS LAST
+        rank = lambda f: (flag(f["is_active"]), flag(f["is_otc"]), "수출용" in (f["name"] or ""), f["item_seq"] or "")
+        out: dict[str, dict] = {}
+        for f in sorted(rows, key=rank):
+            out.setdefault(_norm_name(f["name"]), f)
+        _PERMIT_NAME_MAPS[key] = out
+        return out
 
     # ── 특정 약 정보 (임베딩 없음) ────────
     def get_drug_info(self, item_seq: str | None = None, name: str | None = None,

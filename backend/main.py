@@ -38,6 +38,9 @@ async def lifespan(app):
     from agents.llm_client import log_llm_startup_check
     configure_app_logging()
     app.state.LLM_STATUS = log_llm_startup_check()
+    # E5 모델·약 이름 사전·DB 캐시를 백그라운드로 올린다. 첫 질문이 콜드 스타트를 기다리지 않게 (#90)
+    from agents.integrations.warmup import start_background_warmup
+    start_background_warmup()
     yield
     close_pool()
 

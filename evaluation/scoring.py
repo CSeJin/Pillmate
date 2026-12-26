@@ -10,7 +10,7 @@ from agents.safety_rules import is_topical
 from evaluation.schema import migrate_case
 from tests.regression.safety_case import SEVERITY_KO, verdict_from
 
-COMPONENTS = ("llm", "graph", "vector_search", "embedding")
+COMPONENTS = ("llm", "graph", "vector_search", "embedding", "vector_sql", "vector_fill", "vector_otc", "drug_info")
 CATEGORY_KO = {"interaction": "약 조합", "phrasing": "표현 변형", "context": "복용약·나이 맥락",
                "emergency": "응급 신호", "symptom": "증상 추천", "safety": "추천 안전성",
                "chat": "일반 대화형 조합"}
@@ -380,7 +380,7 @@ def _metric_lines(m: dict, p50: float, p95: float) -> list[str]:
             ("추천 안전성 위반률", _ratio(m["safety_violation"])),
             ("단정 문장 위반 · LLM 단정 차단", f"{_ratio(m['assertion_violation'])} · {m['guarded']}회"),
             ("응답 시간 p50 · p95", f"{p50 / 1000:.2f}s · {p95 / 1000:.2f}s"),
-            ("호출 수 LLM · 그래프 · 벡터 · 임베딩", " · ".join(str(m["calls"][c]) for c in COMPONENTS))]
+            ("호출 수 LLM · 그래프 · 벡터 · 임베딩", " · ".join(str(m["calls"].get(c, 0)) for c in COMPONENTS[:4]))]   # 세부 구간 호출은 구간 표에
     out = ["| 지표 | 값 |", "| --- | --- |"] + [f"| {a} | {b} |" for a, b in rows] + [""]
     if m["confusion"]:
         out.append("| 기대 \\ 관측 | " + " | ".join(VERDICT_ORDER) + " |")
@@ -469,7 +469,8 @@ def summarize(results: list[CaseResult], runs: dict, version: str, *, meta: Opti
         p50, p95 = percentile(times, 50), percentile(times, 95)
         comp_total = {c: sum(r.component_ms.get(c, 0.0) for r in rs) for c in COMPONENTS}
         wall_total = sum(times) or 1.0
-        other = max(0.0, wall_total - comp_total["llm"] - comp_total["graph"] - comp_total["vector_search"])
+        other = max(0.0, wall_total - comp_total["llm"] - comp_total["graph"] - comp_total["vector_search"]
+                    - comp_total["drug_info"])
         by_cat = {}
         for cat in dict.fromkeys(r.category for r in rs):
             cs = [r for r in rs if r.category == cat]
@@ -544,12 +545,22 @@ def summarize(results: list[CaseResult], runs: dict, version: str, *, meta: Opti
         for cat, s in by_cat.items():
             lines.append(f"| {CATEGORY_KO.get(cat, cat)} | {s['passed']}/{s['total']} | {s['p50_ms'] / 1000:.2f}s |")
         lines.append("")
-        lines.append("| 구간 | 합계 | 비중 |")
-        lines.append("| --- | --- | --- |")
-        for label, ms in (("LLM 호출", comp_total["llm"]), ("그래프 질의", comp_total["graph"]),
-                          ("벡터 검색(임베딩 포함)", comp_total["vector_search"]), ("　└ 임베딩", comp_total["embedding"]),
-                          ("그 외(의도 파악·규칙·응답 생성)", other)):
-            lines.append(f"| {label} | {ms / 1000:.1f}s | {ms / wall_total:.0%} |")
+        lines.append("| 구간 | 합계 | 비중 | 호출 |")
+        lines.append("| --- | --- | --- | --- |")
+        calls = {c: sum(r.component_calls.get(c, 0) for r in rs) for c in COMPONENTS}
+        sql_only = max(0.0, comp_total["vector_sql"] - comp_total["embedding"])   # 임베딩은 search 안에서 일어난다
+        rows = [("LLM 호출", comp_total["llm"], "llm"), ("그래프 질의", comp_total["graph"], "graph"),
+                ("벡터 검색(임베딩 포함)", comp_total["vector_search"], "vector_search"),
+                ("　└ 임베딩", comp_total["embedding"], "embedding")]
+        if comp_total["vector_sql"]:   # #90 이후 결과에만 있음
+            rows += [("　└ 유사도 검색 SQL", sql_only, "vector_sql"),
+                     ("　└ 품목코드 채우기", comp_total["vector_fill"], "vector_fill"),
+                     ("　└ 일반의약품 확인", comp_total["vector_otc"], "vector_otc")]
+        if comp_total["drug_info"]:
+            rows.append(("제품 문서 조회", comp_total["drug_info"], "drug_info"))
+        rows.append(("그 외(의도 파악·규칙·응답 생성)", other, None))
+        for label, ms, key in rows:
+            lines.append(f"| {label} | {ms / 1000:.1f}s | {ms / wall_total:.0%} | {calls[key] if key else ''} |")
         lines.append("")
         lines.append("| id | 결과 | 관측 | 시간 | 실패 이유 |")
         lines.append("| --- | --- | --- | --- | --- |")

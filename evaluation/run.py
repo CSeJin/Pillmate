@@ -96,10 +96,25 @@ def install_probes(timings: Timings) -> list[Callable[[], None]]:
         from sentence_transformers import SentenceTransformer
         return SentenceTransformer, "encode"
 
+    def vector_db(attr):
+        def target():
+            from agents.integrations.de_import import load_de_module
+            return load_de_module("vector_tools").DrugVectorDB, attr
+        return target
+
+    def drug_info():
+        from agents.integrations.vector_client import LiveVectorClient
+        return LiveVectorClient, "get_drug_info"
+
     probe("llm", openai_create)
     probe("graph", graph_query)
     probe("vector_search", vector_search)      # 임베딩 포함
     probe("embedding", embedding)
+    # 벡터 검색 안쪽 구간과 검색 밖의 제품 문서 조회 (#90)
+    probe("vector_sql", vector_db("search"))            # 유사도 검색 (임베딩 포함)
+    probe("vector_fill", vector_db("_fill_item_seq"))   # 품목코드 채우기 (제품명 정규화 조회)
+    probe("vector_otc", vector_db("_keep_otc"))         # 일반의약품·허가 유효 확인
+    probe("drug_info", drug_info)                      # 후보마다 제품 문서 조회 (벡터 검색 밖)
     print(f"  측정 구간: {', '.join(installed)}")
     return undo
 
