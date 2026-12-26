@@ -80,5 +80,5 @@ def rerank_results(
             )
         )
 
-    reranked.sort(key=lambda item: (item.blocked, -item.final_score))
+    reranked.sort(key=lambda item: (item.blocked, item.retrieval.deprioritized, -item.final_score))
     return reranked
