@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Sequence
 
-from agents.drug_lexicon import ingredients_in_text, names_in_text
+from agents.drug_lexicon import ingredients_in_text, load_lexicon, names_in_text
 
 RULES_PATH = Path(__file__).resolve().parents[1] / "data" / "safety_rules.json"
 _NEGATED = re.compile(r"^.{0,6}?(없|아니|아닌)")
@@ -124,14 +124,51 @@ def rule_hits(user_input, ingredients: Sequence[str], drug=None) -> List[str]:
             if any(x in n for x in r["ingredients"] for n in names) and not _label_allows(r, drug)]
 
 
+def _with_josa(word: str, pair: str) -> str:
+    ch = word[-1] if word else ""
+    final = "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 != 0
+    return word + (pair[0] if final else pair[1])
+
+
+def _shown(names: Sequence[str]) -> str:
+    names = list(dict.fromkeys(names))
+    return ", ".join(names[:3]) + (" 등" if len(names) > 3 else "")
+
+
+def product_allergies(user_input) -> List[tuple]:
+    """제품명으로 말한 알레르기와 그 제품의 성분 [(게보린, [아세트아미노펜, 이소프로필안티피린, 카페인])] (#108)."""
+    lex = load_lexicon()
+    return [(v, lex["products"][v]) for v in dict.fromkeys(user_input.allergies or [])
+            if lex["products"].get(v) and not lex["ingredients"].get(v)]
+
+
 def rule_notice(user_input) -> str:
+    """추천에서 뺀 이유. 제품명으로 말한 알레르기는 그 이름과 실제로 뺀 성분을 쓴다 (#108). 문장은 템플릿."""
     rules = active_rules(user_input)
-    if not rules:
+    products = product_allergies(user_input)
+    if not rules and not products:
         return ""
-    labels = ", ".join(r["label"] for r in rules)
-    names = list(dict.fromkeys(i for r in rules for i in r["ingredients"]))
-    shown = ", ".join(names[:3]) + (" 등" if len(names) > 3 else "")
-    if all(r.get("topical") == "label" for r in rules):   # 외용제는 제품 허가정보에 금기가 없으면 남긴다 (#74)
-        return (f"※ 말씀하신 {labels} 때문에 {shown} 성분이 든 먹는 약과, 같은 금기가 있는 바르는 약·파스는 제외했습니다. "
-                "복용·사용 전에 의사·약사와 상담하세요.")
-    return f"※ 말씀하신 {labels} 때문에 {shown} 성분이 든 약은 제외했습니다. 복용 전에 의사·약사와 상담하세요."
+    stated = [v for v in user_input.allergies or [] if v not in {p for p, _ in products}]
+    direct = [r for r in rules if r["field"] != "allergies" or any(_mentions(r, v) for v in stated)]
+    parts: List[str] = []
+    if direct:
+        labels = ", ".join(r["label"] for r in direct)
+        shown = _shown([i for r in direct for i in r["ingredients"]])
+        if all(r.get("topical") == "label" for r in direct):   # 외용제는 제품 허가정보에 금기가 없으면 남긴다 (#74)
+            parts.append(f"말씀하신 {labels} 때문에 {shown} 성분이 든 먹는 약과, 같은 금기가 있는 바르는 약·파스는 제외했습니다.")
+        else:
+            parts.append(f"말씀하신 {labels} 때문에 {shown} 성분이 든 약은 제외했습니다.")
+    for name, ings in products:
+        family = []
+        for r in rules:
+            if r in direct or r["field"] != "allergies":
+                continue
+            cause = [i for i in ings if _mentions(r, i)]
+            others = [i for i in r["ingredients"] if i not in ings]
+            if cause and others:
+                family.append(f"{_with_josa('·'.join(cause), '과와')} 같은 계열인 {_shown(others)}")
+        own = "이 성분들" if len(ings) > 1 else "이 성분"
+        what = f"{own}과, {', '.join(family)}이 든 약은" if family else f"{own}이 든 약은"
+        parts.append(f"말씀하신 {name}({'·'.join(ings)}) 알레르기 때문에 {what} 제외했습니다.")
+    return "※ " + " ".join(parts) + (" 복용·사용 전에 의사·약사와 상담하세요." if direct and all(
+        r.get("topical") == "label" for r in direct) and not products else " 복용 전에 의사·약사와 상담하세요.")
