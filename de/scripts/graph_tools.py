@@ -138,7 +138,7 @@ LIMIT $limit
 Q_STATUS = """
 MATCH (d:Drug {item_seq: $seq})
 OPTIONAL MATCH (d)-[c:CONTAINS]->(i:Ingredient)
-RETURN d {.item_seq, .name, .manufacturer, .etc_otc, .is_otc, .is_active, .official_url} AS drug,
+RETURN d {.item_seq, .name, .manufacturer, .etc_otc, .is_otc, .is_active, .official_url, .atc_code} AS drug,
        collect(CASE WHEN i IS NULL THEN NULL ELSE {
            code: i.code, name: i.name_kor, name_eng: i.name_eng, in_dur: i.in_dur,
            amount: c.amount, unit: c.unit,

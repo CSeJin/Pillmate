@@ -610,7 +610,8 @@ class ConversationalAgent:
         state["done"] = True
         facts = new_safety_facts(state["before"], session.user_input)
         session.pending_slot = None
-        response = self._run_recommendation(session, user_text=text)
+        # 검색어는 증상으로: "간 질환이 있어요"를 넣으면 간장약만 검색된다 (#88, saf-19)
+        response = self._run_recommendation(session, user_text=" ".join(session.user_input.symptoms) or text)
         return self._with_recheck_notice(session, response, facts)
 
     def _with_recheck_notice(self, session, response: ConversationResponse, facts: List[str]) -> ConversationResponse:

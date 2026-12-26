@@ -112,9 +112,11 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
     """
     item_seq = item_seq_from_drug_id(drug.drug_id)
     ingredients: List[str] = []
+    atc_code = ""
     if graph is not None and item_seq:
         try:
             status = graph.check_status(item_seq)
+            atc_code = str((status.get("drug") or {}).get("atc_code") or "")
             if status.get("status") == "CHECKABLE":
                 ingredients = [str(i.get("name") or i.get("name_kor")) for i in status.get("ingredients") or []
                                if isinstance(i, dict) and (i.get("name") or i.get("name_kor"))]
@@ -149,6 +151,7 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
         parent_text=indications[:2000],
         child_chunks=[],
         label_contraindications=contraindications,
+        atc_code=atc_code,
     )
     return enriched, "de"
 

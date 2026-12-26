@@ -5,6 +5,7 @@ import re
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
+from agents.efficacy_filter import allowed_atc, outside_group
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -252,6 +253,7 @@ def _retrieve_from_postgresql(
         return [], outcome
 
     results: List[RetrievalResult] = []
+    allowed = allowed_atc(user_input.symptoms)
     for index, row in enumerate(outcome.rows):
         if index >= wanted and len(results) >= limit:   # 앞 순위에서 다 채웠으면 더 보강하지 않는다
             break
@@ -273,6 +275,11 @@ def _retrieve_from_postgresql(
             reasons.append("catalog 미매칭 stub — 성분 정보 없음(Neo4j)")
         elif match_kind == "de":
             reasons.append("DE 데이터로 보강 (성분: Neo4j, 문서: PostgreSQL)")
+        out = outside_group(drug.atc_code, allowed)
+        if allowed:
+            reasons.append(f"ATC={drug.atc_code or '없음'} 효능군 확인")
+        if out:      # 효능군 밖 (#88). 다 빠지면 추천 없음 → 상담 권고 (#75)
+            continue
         results.append(
             RetrievalResult(
                 drug=drug,
@@ -332,6 +339,10 @@ def retrieve_candidates(
         if outcome.ok and de_results:
             retrieval_backend = outcome.backend
             notes.append(f"Retrieval: {outcome.backend.value} hits={len(de_results)}")
+        elif outcome.ok and outcome.rows:
+            # 검색은 됐지만 효능군·나이·알레르기로 모두 빠짐: legacy로 넘기지 않고 추천 없음 (#88)
+            notes.append(f"Retrieval: {outcome.backend.value} hits=0 (후보 {len(outcome.rows)}건 모두 필터 제외)")
+            return [], outcome.backend, notes
         elif outcome.attempted_postgresql:
             err = outcome.error or "no rows"
             notes.append(
