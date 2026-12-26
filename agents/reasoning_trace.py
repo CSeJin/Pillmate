@@ -538,6 +538,7 @@ def recommendation_decision_trace(decision) -> Dict[str, Any]:
             "drug_name": x.retrieval.drug.name_ko,
             "final_score": round(x.final_score, 3),
             "risk_level": x.risk_level,
+            "indications": (getattr(x.retrieval.drug, "indications", "") or "")[:300],   # 평가 효능 채점 (#84)
         }
         for x in decision.recommended
     ]
