@@ -50,3 +50,22 @@ def ingredients_of_name(name: str, path: Optional[str] = None) -> List[str]:
     """별칭 → 그래프 성분명. 성분 별칭을 제품 별칭보다 먼저 본다."""
     lex = load_lexicon(path)
     return lex["ingredients"].get(name) or lex["products"].get(name) or []
+
+
+def names_in_text(text: str, path: Optional[str] = None) -> List[Tuple[str, int]]:
+    """문장에 든 약 이름과 끝 위치. 긴 이름이 차지한 자리는 다시 쓰지 않는다 (#83)."""
+    rest = text or ""
+    found: List[Tuple[str, int]] = []
+    for name in lexicon_names(path):
+        if len(name) < 2:
+            continue
+        start = rest.find(name)
+        while start >= 0:
+            found.append((name, start + len(name)))
+            rest = rest[:start] + "\0" * len(name) + rest[start + len(name):]
+            start = rest.find(name)
+    return found
+
+
+def ingredients_in_text(text: str, path: Optional[str] = None) -> List[str]:
+    return list(dict.fromkeys(i for name, _ in names_in_text(text, path) for i in ingredients_of_name(name, path)))
