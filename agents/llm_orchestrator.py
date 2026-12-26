@@ -156,6 +156,16 @@ def orchestrate_turn_llm(
 _INTRO_LINE = re.compile(r"^지금 말씀해 주신 \*\*.+?\*\* 기준으로 일반의약품 후보를 살펴봤어요\.$", re.MULTILINE)
 
 
+_INTRO_SYSTEM = "너는 약국 상담 답변의 첫머리 한두 문장만 쓰는 도우미다. 약·성분·효능·복용법·주의사항은 절대 쓰지 않는다."
+_SENTENCE = re.compile(r"[^.!?]+[.!?]")
+
+
+def _intro_sentences(text: str, limit: int = 2) -> str:
+    """첫 단락에서 끝난 문장만 최대 limit개 쓴다. 지시를 어기고 길게 써도 뒤는 버린다."""
+    para = (text or "").strip().split("\n\n")[0].replace("\n", " ")
+    return " ".join(x.strip() for x in _SENTENCE.findall(para)[:limit])
+
+
 def _user_lines(session: ConversationSession, limit: int = 4) -> str:
     said = [t.content.strip() for t in session.turns if t.role == "user" and t.content.strip()]
     return "\n".join(f"- {x}" for x in said[-limit:])
@@ -191,13 +201,13 @@ def generate_rag_reply_llm(
             "rag_reply",
             model=model,
             temperature=0.4,
-            max_tokens=120,
+            max_tokens=80,
             messages=[
-                {"role": "system", "content": CONVERSATION_SYSTEM_PROMPT},
+                {"role": "system", "content": _INTRO_SYSTEM},
                 {"role": "user", "content": prompt},
             ],
         )
-        intro = (resp.choices[0].message.content or "").strip()
+        intro = _intro_sentences(resp.choices[0].message.content or "")
         if not intro:
             return None
         if _INTRO_LINE.search(draft_message):
