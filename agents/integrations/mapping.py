@@ -103,6 +103,12 @@ def drug_from_de_row(row: dict, catalog: List[Drug]) -> Tuple[Drug, str]:
     return stub, "stub"
 
 
+def permit_usage(summary: str) -> str:
+    """허가정보 요약 '구분: … | 효능: … | 용법: …'의 용법 (#100). 용법이 마지막 항목이고 앞에 ':'가 더 붙은 원문이 있다."""
+    _, found, rest = (summary or "").partition("용법:")
+    return rest.split(" | 주의")[0].strip().lstrip(":").strip() if found else ""
+
+
 def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[Drug, str]:
     """drugs.json에 없는 검색 후보(stub)를 DE 데이터로 채운다 (#24).
 
@@ -142,8 +148,9 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
         name_en=None,
         ingredient=ingredients,
         indications=indications[:2000],
-        dosage=(sections.get("usage") or "")[:2000],
-        label_usage=(sections.get("permit_summary") or "").partition("용법:")[2].strip()[:2000],
+        # e약은요 용법이 없는 제품(생약 제제·파스 등)은 허가정보 용법을 쓴다 (#100)
+        dosage=(sections.get("usage") or permit_usage(sections.get("permit_summary") or ""))[:2000],
+        label_usage=permit_usage(sections.get("permit_summary") or "")[:2000],
         warnings=warnings[:4000],
         category=None,
         updated_date=None,

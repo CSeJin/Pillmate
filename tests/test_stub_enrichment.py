@@ -76,3 +76,40 @@ class PipelineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PermitUsageTests(unittest.TestCase):
+    """e약은요 용법이 없는 제품은 허가정보 용법으로 복용법을 채운다 (#100)."""
+
+    SUMMARY = "구분: 일반의약품 | 주성분: 감초, 당귀 | 효능: : 관절통, 요통 | 용법: : 보통 성인 1회 1포를 1일 3회 복용한다."
+
+    def test_permit_usage(self):
+        from agents.integrations.mapping import permit_usage
+
+        self.assertEqual(permit_usage(self.SUMMARY), "보통 성인 1회 1포를 1일 3회 복용한다.")
+        self.assertEqual(permit_usage("구분: 일반의약품 | 효능: 요통"), "")
+
+    def test_dosage_falls_back_to_permit_usage(self):
+        v = vector()
+        v.infos = {"900000001": {**INFO, "sections": {"permit_summary": self.SUMMARY}}}
+        drug, _ = enrich_from_de(drug_from_de_row(ROW, [])[0], ROW, vector=v, graph=MockGraphClient())
+        self.assertEqual(drug.dosage, "보통 성인 1회 1포를 1일 3회 복용한다.")
+        self.assertEqual(drug.label_usage, drug.dosage)
+
+    def test_eyakeun_usage_wins(self):
+        v = vector()
+        v.infos = {"900000001": {**INFO, "sections": {**INFO["sections"], "permit_summary": self.SUMMARY}}}
+        drug, _ = enrich_from_de(drug_from_de_row(ROW, [])[0], ROW, vector=v, graph=MockGraphClient())
+        self.assertEqual(drug.dosage, "1회 1정")
+
+    def test_missing_dosage_uses_template(self):
+        from types import SimpleNamespace
+
+        from agents.conversation_formatter import NO_DOSAGE, format_recommendation_message
+
+        stub, _ = drug_from_de_row(ROW, [])
+        stub.dosage = ""
+        rec = SimpleNamespace(retrieval=SimpleNamespace(drug=stub, matched_symptoms=["설사"]), risk_level="low")
+        result = SimpleNamespace(is_emergency=False, user_input=UserInput(symptoms=["설사"]), symptom_context=[],
+                                 decision=SimpleNamespace(recommended=[rec], rejected=[], messages=[]))
+        self.assertIn(f"**복용법** {NO_DOSAGE}", format_recommendation_message(result))
