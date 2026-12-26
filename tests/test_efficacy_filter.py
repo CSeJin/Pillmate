@@ -7,7 +7,7 @@ import pytest
 from agents import retriever
 from agents.efficacy_filter import allowed_atc, group_of, outside_group
 from agents.integrations.types import DataBackend, VectorSearchOutcome
-from agents.models import Drug, UserInput
+from agents.models import Drug, RetrievalResult, UserInput
 
 
 @pytest.mark.parametrize("symptom, group", [
@@ -84,3 +84,50 @@ def test_all_filtered_does_not_fall_back_to_legacy(monkeypatch):
     results, backend, notes = retriever.retrieve_candidates(
         UserInput(symptoms=["요통"]), [], 3, config=config, de_ctx=SimpleNamespace(vector=vector, graph=None))
     assert results == [] and backend == DataBackend.POSTGRESQL and "필터 제외" in notes[-1]
+
+
+@pytest.mark.parametrize("name, atc, herbal", [
+    ("통진환(소경활혈탕)", "N02BG", True), ("한신삼소음엑스과립", "R05X", True), ("파이네신과립(은교산)", "R02A", True),
+    ("크라시에계지가작약탕엑스세립", "A03", True), ("헤도린과립(황련해독탕)", "", True),
+    ("타이레놀정500밀리그람(아세트아미노펜)", "N02BE01", False), ("판콜에이내복액", "R05X", False),
+    ("아세틸살리실산정", "N02BA01", False),       # 이름은 처방명 꼴이어도 특정 성분 ATC
+    ("어린이타이레놀산160밀리그램(아세트아미노펜)", "N02BE01", False),
+])
+def test_is_herbal(name, atc, herbal):
+    from agents.efficacy_filter import is_herbal
+    assert is_herbal(name, atc) is herbal
+
+
+def test_is_herbal_by_prescription_extract_ingredient():
+    from agents.efficacy_filter import is_herbal
+    assert is_herbal("맥그론과립", "R05", ["맥문동탕연조엑스"])          # 이름은 처방명 꼴이 아님 (sym-14)
+    assert not is_herbal("맥그론과립", "R05", ["덱스트로메토르판"])
+
+
+def test_search_puts_herbal_after_others_in_group(monkeypatch):
+    rows = [{"item_seq": "1", "name": "통진환(소경활혈탕)", "score": 0.9},
+            {"item_seq": "2", "name": "경통환(소경활혈탕)", "score": 0.8},
+            {"item_seq": "3", "name": "조아팝플라스타", "score": 0.5}]
+    atc = {"1": "N02BG", "2": "N02BG", "3": "M02AA10"}
+    assert _search(monkeypatch, rows, atc, ["요통"]) == ["조아팝플라스타", "통진환(소경활혈탕)", "경통환(소경활혈탕)"]
+
+
+def test_search_keeps_order_when_only_herbal_or_filter_off(monkeypatch):
+    rows = [{"item_seq": "1", "name": "통진환(소경활혈탕)", "score": 0.9},
+            {"item_seq": "2", "name": "조아팝플라스타", "score": 0.5}]
+    atc = {"1": "N02BG", "2": "M02AA10"}
+    assert _search(monkeypatch, rows, atc, ["탈모"]) == ["통진환(소경활혈탕)", "조아팝플라스타"]   # 묶음 없는 증상
+    assert _search(monkeypatch, rows[:1], atc, ["요통"]) == ["통진환(소경활혈탕)"]
+
+
+def test_reranker_keeps_herbal_after_others(monkeypatch):
+    """재정렬이 점수순으로 다시 줄 세워도 생약 제제는 뒤에 남는다 (#103, sym-20: 후보 5개 중 단일제 1개)."""
+    from agents import reranker
+    from agents.contraindication import ContraindicationCheck
+
+    monkeypatch.setattr(reranker, "check_drug_contraindication", lambda ui, drug, *a, **k: ContraindicationCheck(
+        drug_id=drug.drug_id, drug_name=drug.name_ko, risk_level="low"))
+    herbal = RetrievalResult(drug=_drug("1", "계지가작약탕엑스세립", "A03"), score=9.0, deprioritized=True)
+    single = RetrievalResult(drug=_drug("2", "가스제거정(시메티콘)", "A03AX13"), score=1.0)
+    ranked = reranker.rerank_results(UserInput(symptoms=["가스"]), [herbal, single], [])
+    assert [r.retrieval.drug.name_ko for r in ranked] == ["가스제거정(시메티콘)", "계지가작약탕엑스세립"]

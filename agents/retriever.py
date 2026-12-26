@@ -5,7 +5,7 @@ import re
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
-from agents.efficacy_filter import allowed_atc, outside_group
+from agents.efficacy_filter import allowed_atc, herbal_last, outside_group
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -231,6 +231,7 @@ def retrieve_top_k(
     return scored_results[:top_k]
 
 
+EFFICACY_REFILL = 2   # 효능군 필터가 켜졌을 때 검색 행 배수 (#103)
 AGE_REFILL = 5   # 어린이용을 빼고 후보가 모자랄 때를 대비해 더 받아 두는 배수 (#82)
 
 
@@ -248,12 +249,13 @@ def _retrieve_from_postgresql(
     queries = build_symptom_queries(user_input, user_text)
     wanted = max(top_k * multiplier, top_k)
     limit = max(pool_size, top_k)
-    outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL)
+    allowed = allowed_atc(user_input.symptoms)
+    # 효능군 필터가 켜지면 빠지는 후보가 많아 더 받아 둔다 (#103: saf-05·sym-22는 후보가 2개만 남음)
+    outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL * (EFFICACY_REFILL if allowed else 1))
     if not outcome.ok or not outcome.rows:
         return [], outcome
 
     results: List[RetrievalResult] = []
-    allowed = allowed_atc(user_input.symptoms)
     for index, row in enumerate(outcome.rows):
         if index >= wanted and len(results) >= limit:   # 앞 순위에서 다 채웠으면 더 보강하지 않는다
             break
@@ -293,6 +295,8 @@ def _retrieve_from_postgresql(
             )
         )
     results.sort(key=lambda r: r.score, reverse=True)
+    if allowed:   # 같은 효능군 안에서 생약 제제는 뒤로 (#103)
+        results = herbal_last(results)
     return results[:limit], outcome
 
 

@@ -137,9 +137,13 @@ def turn_record(user: str, reply: str, trace: Optional[dict], sources: Optional[
             item["intent"] = decision.get("intent")
         steps.append(item)
     llm = (trace or {}).get("llm") or {}
+    symptoms = list((((trace or {}).get("user_context") or {}).get("symptoms") or {}).get("values") or [])
+    from agents.efficacy_filter import allowed_atc   # 효능군 필터가 켜졌는지 (#88·#103 진단용)
     return {
         "user": user,
         "reply": (reply or "")[:400],
+        "symptoms": symptoms,
+        "atc_allowed": list(allowed_atc(symptoms) or []),
         "steps": steps,
         "drug_check": bool((sources or {}).get("drug_check")),
         "llm_calls": llm.get("calls", 0),

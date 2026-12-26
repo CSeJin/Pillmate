@@ -82,6 +82,7 @@ class RetrievalResult:
     retrieval_source: str = "legacy_json"
     de_document_snippet: Optional[str] = None
     catalog_match: str = "catalog"
+    deprioritized: bool = False   # 같은 효능군의 생약 제제: 재정렬 뒤에도 뒤에 둔다 (#103)
 
 
 class ConversationPhase(str, Enum):
