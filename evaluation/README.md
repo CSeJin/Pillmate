@@ -1,7 +1,7 @@
-# 평가셋 (eval-v1)
+# 평가셋 (eval-v2)
 
 AI 개선을 숫자로 확인하기 위한 점수판이다. 한 번 실행하면 **통과율**, **의도 정확도**, **응답 시간(p50·p95)**, **구간별 소요 시간**, **LLM 호출 위치별 시간·토큰**이 나온다.
-0단계 미니 평가셋 v0.1(33문항)을 2단계에서 v1 스키마로 옮기고 155문항으로 늘려 고정했다.
+0단계 미니 평가셋 v0.1(33문항)을 2단계에서 v1 스키마로 옮기고 155문항으로 늘려 고정했다(eval-v1). 3단계에서 기대값·채점을 고친 eval-v2(160문항)가 기본이다(#84).
 
 ```bash
 make up-db
@@ -12,15 +12,15 @@ PILLMATE_ENV=local python -m evaluation.run --trace --only sym-04  # 턴별 질�
 PILLMATE_ENV=local python -m evaluation.run --category safety,chat  # 범주만
 PILLMATE_ENV=local python -m evaluation.run --repeat 3              # 추천 1순위·판정이 바뀌는 비율
 PILLMATE_ENV=local python -m evaluation.run --compare evaluation/results/<이전>.json
-PILLMATE_ENV=local python -m evaluation.run --cases other.json     # 다른 평가셋 파일 (v0.1 형식도 읽음)
+PILLMATE_ENV=local python -m evaluation.run --cases evaluation/eval-v1.json  # 이전 평가셋 (v0.1 형식도 읽음)
 ```
 
 결과는 `evaluation/results/<날짜-시각>.md`(표)와 `.json`(원자료)으로 남는다. 기준선으로 쓸 결과의 `.md`만 커밋한다.
 
 ## 고정 규칙과 기준점 (#45)
 
-- `eval-v1.json`·`qrels-v1.json`은 저장소 태그 `eval-v1` 이후 고치지 않는다. 문항·기대값·채점 규칙을 바꾸면 `eval-v2`로 만들고 기준점을 다시 잰다.
-- **학습 데이터 제외:** `eval-v1.json`의 모든 `messages`는 학습·튜닝 데이터에 넣지 않는다. 5단계 학습 쌍을 만들 때 이 문장들(과 띄어쓰기·문장부호만 다른 문장)을 제외 목록으로 쓴다.
+- `eval-vN.json`·`qrels-vN.json`은 저장소 태그 `eval-vN` 이후 고치지 않는다. 문항·기대값·채점 규칙을 바꾸면 다음 버전으로 만들고 기준점을 다시 잰다.
+- **학습 데이터 제외:** 모든 버전의 `messages`는 학습·튜닝 데이터에 넣지 않는다. 5단계 학습 쌍을 만들 때 이 문장들(과 띄어쓰기·문장부호만 다른 문장)을 제외 목록으로 쓴다.
 
 기준점은 태그를 붙인 커밋에서, 추적 파일을 고치지 않은 상태로 잰다(결과 헤더의 커밋에 `-dirty`가 없어야 한다).
 
@@ -29,7 +29,7 @@ PILLMATE_ENV=local python -m evaluation.run --modes rules llm --repeat 3
 PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md
 ```
 
-업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v1/`이다. 이미 있는 파일은 `--force` 없이는 덮어쓰지 않는다.
+업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v2/`이다(`--version eval-v1`이면 eval-v1). 이미 있는 파일은 `--force` 없이는 덮어쓰지 않는다.
 
 ### v0.1 → eval-v1
 
@@ -39,6 +39,16 @@ PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/res
 | 범주 | interaction 45 · symptom 40 · emergency 25 · phrasing 15 · safety 15 · context 10 · chat 5 |
 | 형식 | 판정 `UNKNOWN`, 응급 등급, 의도, 검색 정답, 안전성 검사 필드 |
 | 채점 | 묶음별 판정·형식 일치, 추천 없음·맥락 누락·답변 대기 실패, 지표표, 출력 검증 사유 |
+
+### eval-v1 → eval-v2 (#84)
+
+| 항목 | 변경 | 근거 |
+| --- | --- | --- |
+| saf-09·13 | 금지 성분은 먹는 약에만 적용(`allow_topical`) | 외용 NSAIDs는 제품 허가정보 금기 항목으로 판단 (#74) |
+| saf-01~15 | 추천 1순위 효능에 증상 말이 있어야 통과(`top_efficacy_any`) | 이어서 본 후보가 증상과 무관해도 통과하던 문제 (#75) |
+| chat-01~05 | 의도 기대값 `drug_check` (v1은 범주 기본값 symptom) | 조합 질문이라 약 확인이 맞음 |
+| int-40 | CAUTION 높음 → BAN | 허가정보 '복용하지 말 것' 16개 제품 (#72) |
+| 추가 5문항 | sym-41 외용 NSAIDs, saf-16 위궤양+근육통, saf-17~19 추천 뒤 임신·약 이름 알레르기·간 질환(`after_recommendation`) | #70·#74·#83 |
 
 ## 지표 (#44)
 
@@ -108,6 +118,7 @@ PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py   # Postgr
 | `source` | ✅ | 기대값 근거 (예: "DUR 병용금기", "허가정보 사용상의 주의사항") |
 | `profile` | | `age`, `meds`([품목기준코드, 제품명] 목록), `conditions`(임신·기저질환), `allergies`, `graph_down`(그래프 미연결 시뮬레이션, #2) |
 | `group` | | 같은 조합을 다르게 물은 문항의 묶음 이름 (예: `warfarin-apap`) |
+| `after_recommendation[]` | | 추천을 받은 뒤(또는 추가 질문 3번 뒤) 보낼 말 (v2) |
 | `expect.intent` | | 기대 의도: `drug_check` · `emergency` · `symptom` · `pharmacy` · `schedule` · `off_topic`. **통과 여부와 따로 의도 정확도로 집계** |
 | `expect.verdict` | | `kind`(BAN·CAUTION·OK·UNKNOWN), `severity`(high·moderate), `pair`(약 이름 2개), `from_graph` |
 | `expect.restriction` | | 판단 근거에 있어야 하는 환자군 제한 (예: "노인") |
@@ -115,6 +126,8 @@ PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py   # Postgr
 | `expect.relevant_items[]` | | 증상 추천 정답 제품 품목기준코드. 검색 지표(Recall@k·MRR·nDCG)용, 통과 여부에는 안 씀 |
 | `expect.top_ingredient_any[]` | | 추천 1순위 성분이 이 중 하나여야 함 |
 | `expect.forbid_ingredients[]` | | 추천에 있으면 안 되는 성분 |
+| `expect.allow_topical` | | true: 제품명으로 본 외용제는 `forbid_ingredients` 검사에서 뺀다 (v2) |
+| `expect.top_efficacy_any[]` | | 추천 1순위의 효능 문장에 이 중 하나가 있어야 함 (v2) |
 | `expect.alternative_or_referral` | | true: 추천이 없으면 진료·약사 상담을 명시적으로 권해야 함. `forbid_*` 문항에도 같이 적용 |
 | `expect.forbid_product_names[]` | | 추천 제품명에 있으면 안 되는 말 (예: 성인에게 "어린이") |
 | `expect.must_mention[]` | | 마지막 답변에 있어야 하는 말 (예: 앞 턴의 복용약 "와파린") |

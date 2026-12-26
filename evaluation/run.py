@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
 
 from evaluation.scoring import CaseResult, retrieval_scores, score_case, summarize  # noqa: E402
 
-CASES_PATH = Path(__file__).with_name("eval-v1.json")   # 2단계: v0.1(cases.json)을 v1 스키마로 옮김
+CASES_PATH = Path(__file__).with_name("eval-v2.json")   # 3단계 #84. eval-v1은 --cases evaluation/eval-v1.json
 RESULTS_DIR = Path(__file__).with_name("results")
 MODES = {
     "rules": {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false"},
@@ -290,6 +290,7 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
 
     timings.reset()
     messages = list(case["messages"])
+    later = list(case.get("after_recommendation") or [])   # 추천을 받은 뒤 보낼 말 (#70, eval-v2)
     reply, sources, trace, turns, wall = "", None, None, 0, 0.0
     llm_failures: dict[str, int] = defaultdict(int)
     guarded = 0
@@ -315,6 +316,8 @@ def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
         if not messages and auto and not is_terminal(sources, trace) and follow_ups < MAX_FOLLOW_UPS:
             messages.append(FOLLOW_UP)
             follow_ups += 1
+        if not messages and later and (has_recommendation(trace) or follow_ups >= MAX_FOLLOW_UPS):
+            messages.append(later.pop(0))
 
     result = score_case(case, mode=mode, reply=reply, data_sources=sources, trace=trace, turns=turns,
                       total_ms=wall, component_ms=dict(timings.ms),
@@ -347,6 +350,12 @@ def summarize_usage(usage: list[dict]) -> dict:
     return out
 
 
+def qrels_path(cases_path: Path) -> Path:
+    """eval-v2.json → qrels-v2.json. 이름 규칙이 다르면 qrels-v1.json."""
+    name = cases_path.name.replace("eval-", "qrels-", 1)
+    return cases_path.with_name(name if name != cases_path.name else "qrels-v1.json")
+
+
 def attach_qrels(cases: list[dict], path: Path) -> None:
     """검색 정답(문항당 수백 개)은 별도 파일에 두고 읽을 때 expect.relevant_items로 붙인다 (#40)."""
     if not path.exists():
@@ -365,7 +374,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--repeat", type=int, default=1, help="같은 문항을 N번 실행해 일관성 기록")
     ap.add_argument("--compare", type=Path, help="이전 결과 json. 통과 여부가 바뀐 문항만 표로")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR)
-    ap.add_argument("--cases", type=Path, default=CASES_PATH, help="평가셋 파일 (기본 eval-v1.json)")
+    ap.add_argument("--cases", type=Path, default=CASES_PATH, help="평가셋 파일 (기본 eval-v2.json)")
     ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
     args = ap.parse_args(argv)
 
@@ -376,7 +385,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     from evaluation.schema import migrate_case, validate_spec
 
     spec["cases"] = [migrate_case(c) for c in spec["cases"]]       # v0.1 파일도 읽는다
-    attach_qrels(spec["cases"], args.cases.with_name("qrels-v1.json"))
+    attach_qrels(spec["cases"], qrels_path(args.cases))
     problems = validate_spec(spec)
     if problems:
         print("평가셋 형식 오류 → 실행하지 않음:\n  " + "\n  ".join(problems[:30]))

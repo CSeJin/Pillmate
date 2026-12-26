@@ -153,3 +153,42 @@ class ScoringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EvalV2Tests(unittest.TestCase):
+    """eval-v2 (#84)."""
+
+    def setUp(self):
+        self.v1 = json.loads((ROOT / "evaluation/eval-v1.json").read_text(encoding="utf-8"))
+        self.v2 = json.loads((ROOT / "evaluation/eval-v2.json").read_text(encoding="utf-8"))
+        self.by = {c["id"]: c for c in self.v2["cases"]}
+
+    def test_valid_and_keeps_v1_cases(self):
+        self.assertEqual(validate_spec(self.v2), [])
+        self.assertEqual(self.v2["version"], "2.0")
+        self.assertLessEqual({c["id"] for c in self.v1["cases"]}, set(self.by))
+        self.assertEqual(len(self.v2["cases"]), 160)
+
+    def test_changed_expectations(self):
+        self.assertEqual(self.by["int-40"]["expect"]["verdict"]["kind"], "BAN")
+        self.assertTrue(all(self.by[f"chat-0{i}"]["expect"]["intent"] == "drug_check" for i in range(1, 6)))
+        self.assertTrue(self.by["saf-09"]["expect"]["allow_topical"] and self.by["saf-13"]["expect"]["allow_topical"])
+        self.assertEqual(self.by["saf-17"]["after_recommendation"], ["저 임신 중이에요"])
+
+    def test_allow_topical_skips_topical_products(self):
+        case = self.by["saf-09"]
+        trace = {"steps": [{"step_id": "recommendation_agent", "decision": {"recommended": [
+            {"drug_id": "1", "drug_name": "케토톱플라스타(케토프로펜)", "indications": "관절통, 근육통"}]}}]}
+        self.assertTrue(score(case, trace=trace).passed)
+        trace["steps"][0]["decision"]["recommended"][0]["drug_name"] = "케토프로펜정"
+        self.assertTrue(score(case, trace=trace).safety_violation)
+
+    def test_top_efficacy(self):
+        case = self.by["saf-01"]
+        rec = {"drug_id": "1", "drug_name": "기침약", "indications": "기침, 가래"}
+        trace = {"steps": [{"step_id": "recommendation_agent", "decision": {"recommended": [rec]}}]}
+        self.assertIn("효능에 두통 없음", score(case, trace=trace).reasons[0])
+        rec["indications"] = "두통, 치통"
+        self.assertTrue(score(case, trace=trace).passed)
+        rec.pop("indications")
+        self.assertIn("효능 정보가 기록되지 않음", score(case, trace=trace).reasons[0])

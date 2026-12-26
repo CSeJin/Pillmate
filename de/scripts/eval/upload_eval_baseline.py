@@ -1,30 +1,33 @@
-"""평가셋과 기준점 결과를 S3 gold/eval/eval-v1/에 올린다 (#45).
+"""평가셋과 기준점 결과를 S3 gold/eval/<버전>/에 올린다 (#45, #84).
 
-사용:  PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md
+사용:  PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md [--version eval-v2]
 """
 import argparse
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-PREFIX = "gold/eval/eval-v1"
+VERSIONS = ("eval-v1", "eval-v2")
 
 
-def plan(result_md: Path) -> list[tuple[Path, str]]:
+def plan(result_md: Path, version: str = "eval-v2") -> list[tuple[Path, str]]:
     """올릴 (파일, S3 키) 목록. 결과는 md와 같은 이름의 json을 함께 올린다."""
-    files = [(ROOT / "evaluation" / name, f"{PREFIX}/{name}")
-             for name in ("eval-v1.json", "qrels-v1.json")]
-    files += [(p, f"{PREFIX}/results/{p.name}") for p in (result_md, result_md.with_suffix(".json"))]
+    prefix = f"gold/eval/{version}"
+    n = version.split("-v")[-1]
+    files = [(ROOT / "evaluation" / name, f"{prefix}/{name}")
+             for name in (f"eval-v{n}.json", f"qrels-v{n}.json")]
+    files += [(p, f"{prefix}/results/{p.name}") for p in (result_md, result_md.with_suffix(".json"))]
     return files
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("result_md", type=Path)
+    ap.add_argument("--version", choices=VERSIONS, default="eval-v2")
     ap.add_argument("--force", action="store_true", help="이미 있는 키를 덮어쓰고, -dirty 결과도 올린다")
     args = ap.parse_args(argv)
 
-    files = plan(args.result_md)
+    files = plan(args.result_md, args.version)
     missing = [str(p) for p, _ in files if not p.is_file()]
     if missing:
         print(f"파일이 없습니다: {', '.join(missing)}")
