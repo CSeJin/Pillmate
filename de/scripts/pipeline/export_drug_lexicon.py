@@ -71,9 +71,27 @@ ALLOW_SHORT_INGREDIENTS = {"답손", "리튬", "엽산", "홍삼", "인삼", "�
 EXCIPIENTS = {
     "정제수", "에탄올", "주사침", "디메틸", "수산화", "나트륨", "포도당", "젤라틴", "카보머", "포비돈",
     "만니톨", "약용탄", "대두유", "피마자", "레시틴", "레시친", "카제인", "케라틴", "탄닌산", "구연산",
-    "주석산", "락트산", "벤조산", "알긴산", "피트산", "피틴산", "요오드", "니코틴", "카페인",
+    "주석산", "락트산", "벤조산", "알긴산", "피트산", "피틴산", "요오드", "니코틴",
     "정향유", "박하유", "마늘유", "육계유", "등피유", "회향유", "홍화유", "임자유",
 }
+# 카페인은 첨가제가 아니라 진통제·감기약 성분이고, 약과 같이 먹어도 되는지 자주 묻는다 (#86)
+
+# 수출 전용 제품 ('…(수출용)'). '(수출명: …)'만 붙은 제품은 국내에서도 판다 (게보린정, 알마겔정 …) (#86)
+_EXPORT_ONLY = re.compile(r"수출\s*(전)?용")
+
+# 여러 제품을 묶어 부르는 브랜드 이름 → 대표 제품 별칭. 성분은 대표 제품 성분을 모두 합친다 (#86)
+# 어느 제품인지 모를 때 계열 성분을 모두 보는 쪽이 판정을 덜 놓친다
+BRAND_ALIASES = {
+    "판콜": ("판콜에스", "판콜에이"),
+    "펜잘": ("펜잘큐",),             # 펜잘정은 그래프에 없고 지금 파는 것은 펜잘큐정
+}
+
+# 사용자가 일상에서 부르는 이름: 사전에 꼭 있어야 한다 (#54, #86)
+COMMON_NAMES = ("게보린", "판콜", "타이레놀", "부루펜", "펜잘", "베아제", "카페인", "알마겔")
+
+# 증상·응급 문항 중 약 이름이 일부러 들어간 문항 (오탐 점검에서 뺀다)
+DRUG_IN_MESSAGE = {"emg-19"}      # "타이레놀 먹어도 돼?" 뒤 두드러기·호흡곤란
+
 # 약 이름이 없는 일상 문장 (오탐 점검용)
 EVERYDAY = [
     "건강이 걱정돼요", "요즘 잠을 잘 못 자요", "산소포화도가 낮대요", "생강차 마셔도 돼요?",
@@ -105,6 +123,7 @@ def strip_salt(name: str) -> str:
 def product_aliases(name: str) -> set[str]:
     """'타이레놀정500밀리그람(아세트아미노펜)' → {'타이레놀정', '타이레놀'}"""
     n = re.sub(r"\s+", "", name or "")
+    n = re.sub(r"\{.*?\}", "", n)                          # '{수출명:…(…)}' 중괄호 (안에 괄호가 있음)
     n = re.sub(r"[\(\[（].*?[\)\]）]", "", n)            # 괄호 속 성분·용도
     n = re.sub(r"^(수출용|수출명)[:：]?", "", n)
     n = re.split(r"\d", n, maxsplit=1)[0]                  # 함량부터 뒤는 버림
@@ -160,11 +179,16 @@ def build_lexicon(ingredient_rows: Iterable[dict], drug_rows: Iterable[dict]) ->
     prod: dict[str, set] = defaultdict(set)
     for r in drug_rows:
         ingredients = {re.sub(r"\s+", "", x) for x in r.get("ingredients") or [] if x}
-        if not ingredients:
-            continue                                # 성분 연결이 없으면 판정에 못 씀
+        if not ingredients or _EXPORT_ONLY.search(r.get("name") or ""):
+            continue                                # 성분 연결이 없으면 판정에 못 씀, 수출 전용은 국내에서 못 삼
         for a in product_aliases(r.get("name") or ""):
             if _ok(a, product=True) and a not in ingr:
                 prod[a].update(ingredients)
+
+    for brand, variants in BRAND_ALIASES.items():
+        if brand in prod or brand in ingr or not all(v in prod for v in variants):
+            continue                                # 대표 제품이 그래프에 없으면 만들지 않음 (점검에서 드러남)
+        prod[brand] = set().union(*(prod[v] for v in variants))
 
     return {
         "version": 1,
@@ -209,8 +233,10 @@ def check(lex: dict) -> dict:
 
     pair_names = sorted({n for c in spec["cases"] for n in pair_of(c.get("expect") or {})})
     report["eval_missing"] = [n for n in pair_names if n not in lex["ingredients"] and n not in lex["products"]]
+    report["common_missing"] = [n for n in COMMON_NAMES if n not in lex["ingredients"] and n not in lex["products"]]
     # 약 이름이 없어야 하는 문장에서 걸리는 이름 = 라우터 오탐 후보
-    texts = [m for c in spec["cases"] if c["category"] in ("emergency", "symptom") for m in c["messages"]]
+    texts = [m for c in spec["cases"] if c["category"] in ("emergency", "symptom") and c["id"] not in DRUG_IN_MESSAGE
+             for m in c["messages"]]
     texts += EVERYDAY
     if SYMPTOMS_PATH.exists():
         texts += sorted({s.get("name", "") for s in json.loads(SYMPTOMS_PATH.read_text(encoding="utf-8"))})
@@ -226,6 +252,8 @@ def print_report(r: dict) -> None:
           + ", ".join(f"{k}({len(v)})" for k, v in list(r['broad_products'].items())[:10]))
     print(("✅ 평가셋 약 이름 전부 있음" if not r["eval_missing"]
            else f"❌ 평가셋 약 이름 누락: {', '.join(r['eval_missing'])}"))
+    print(("✅ 일상 이름 전부 있음" if not r["common_missing"]
+           else f"❌ 일상 이름 누락: {', '.join(r['common_missing'])}"))
     if r["false_hits"]:
         print(f"⚠️ 약이 아닌 문장에서 걸린 이름 {len(r['false_hits'])}건:")
         for t, hits in list(r["false_hits"].items())[:20]:
@@ -240,7 +268,7 @@ Q_INGREDIENTS = ("MATCH (i:Ingredient) RETURN i.name_kor AS name_kor, i.name_eng
                  "coalesce(i.in_dur, false) AS in_dur")
 Q_DRUGS = """
 MATCH (d:Drug)
-WHERE coalesce(d.is_active, true) AND coalesce(d.is_finished_drug, true) AND NOT d.name CONTAINS '수출'
+WHERE coalesce(d.is_active, true) AND coalesce(d.is_finished_drug, true)
 MATCH (d)-[:CONTAINS]->(i:Ingredient)
 RETURN d.name AS name, collect(DISTINCT i.name_kor) AS ingredients
 """
@@ -275,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
 
     report = check(lex)
     print_report(report)
-    return 1 if report["eval_missing"] else 0
+    return 1 if report["eval_missing"] or report["common_missing"] else 0
 
 
 if __name__ == "__main__":
