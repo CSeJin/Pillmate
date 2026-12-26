@@ -132,3 +132,24 @@ def test_notice_mentions_topical_only_for_label_rules():
     ui = UserInput(symptoms=[])
     apply_stated_risks(ui, "위궤양이 있어요")
     assert "먹는 약" in rule_notice(ui)
+
+
+def test_nsaid_allergy_match_covers_every_nsaid():
+    """nsaid 묶음의 성분 어느 것을 말해도 계열 규칙이 걸린다. 아스피린은 aspirin_allergy (#99)."""
+    import json
+    import re
+
+    from agents.safety_rules import RULES_PATH, load_rules
+
+    sets = json.loads(RULES_PATH.read_text(encoding="utf-8"))["ingredient_sets"]
+    rule = next(r for r in load_rules() if r["id"] == "nsaid_allergy")
+    missing = [i for i in sets["nsaid"] if i != "아스피린" and not re.fullmatch(rule["match"], i)]
+    assert missing == []
+
+
+@pytest.mark.parametrize("name", ["덱시부프로펜", "아세클로페낙", "에토돌락", "인도메타신", "펠루비프로펜", "이소프로필안티피린"])
+def test_added_nsaid_allergy_excludes_family_keeps_acetaminophen(name):
+    ui = UserInput(symptoms=[])
+    assert apply_stated_risks(ui, f"{name} 알레르기가 있어요") == ["이부프로펜 계열 알레르기"]
+    assert rule_hits(ui, ["이부프로펜"]) == rule_hits(ui, ["나프록센"]) == ["이부프로펜 계열 알레르기"]
+    assert rule_hits(ui, ["아세트아미노펜"]) == []
