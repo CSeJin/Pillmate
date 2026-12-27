@@ -27,6 +27,26 @@ SLOT_QUESTIONS = {
 }
 
 
+# 증상을 못 알아들었을 때 같은 질문을 되풀이하지 않는다 (#87). 두 번째는 예시를 주고, 세 번째는 상담 권고로 끝낸다
+SYMPTOM_RETRY_QUESTION = (
+    "말씀하신 내용에서 증상을 정확히 찾지 못했어요. "
+    "어디가 어떻게 불편한지 짧게 한 번 더 말씀해 주시겠어요?\n"
+    "(예: \"머리가 아파요\", \"콧물이 나요\", \"속이 쓰려요\", \"무릎이 쑤셔요\")"
+)
+SYMPTOM_UNCLEAR_REFERRAL = (
+    "말씀해 주신 내용으로는 어떤 증상인지 알아듣지 못해 일반의약품을 고르기 어려워요. "
+    "불편한 증상이 계속되면 가까운 약국 약사나 의료진에게 직접 상담받으세요.\n\n"
+    "다른 표현으로 다시 말씀해 주시면 다시 살펴볼게요."
+)
+SYMPTOM_QUESTIONS = (SLOT_QUESTIONS["symptoms"], SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL)
+
+# 추천 뒤 "고마워요" 같은 말에는 추천을 다시 돌리지 않고 이 문장으로 답한다 (#87)
+CLOSING_MESSAGE = (
+    "도움이 되었다니 다행이에요. 복용 중 불편한 점이 생기거나 증상이 계속되면 약사·의료진과 상담하세요. "
+    "다른 증상이나 궁금한 점이 있으면 언제든 말씀해 주세요."
+)
+
+
 def get_next_slot(session: ConversationSession) -> Optional[str]:
     order = ("symptoms", "current_meds", "allergies", "conditions")
     ui = session.user_input
