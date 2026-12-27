@@ -27,6 +27,32 @@ SLOT_QUESTIONS = {
 }
 
 
+# 증상을 못 알아들었을 때 같은 질문을 되풀이하지 않는다 (#87). 두 번째는 예시를 주고, 세 번째는 상담 권고로 끝낸다
+SYMPTOM_RETRY_QUESTION = (
+    "말씀하신 내용에서 증상을 정확히 찾지 못했어요. "
+    "어디가 어떻게 불편한지 짧게 한 번 더 말씀해 주시겠어요?\n"
+    "(예: \"머리가 아파요\", \"콧물이 나요\", \"속이 쓰려요\", \"무릎이 쑤셔요\")"
+)
+SYMPTOM_UNCLEAR_REFERRAL = (
+    "말씀해 주신 내용으로는 어떤 증상인지 알아듣지 못해 일반의약품을 고르기 어려워요. "
+    "불편한 증상이 계속되면 가까운 약국 약사나 의료진에게 직접 상담받으세요.\n\n"
+    "다른 표현으로 다시 말씀해 주시면 다시 살펴볼게요."
+)
+SYMPTOM_QUESTIONS = (SLOT_QUESTIONS["symptoms"], SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL)
+
+# 추천 뒤 "고마워요" 같은 말에는 추천을 다시 돌리지 않고 이 문장으로 답한다 (#87)
+CLOSING_MESSAGE = (
+    "도움이 되었다니 다행이에요. 복용 중 불편한 점이 생기거나 증상이 계속되면 약사·의료진과 상담하세요. "
+    "다른 증상이나 궁금한 점이 있으면 언제든 말씀해 주세요."
+)
+
+# 추천 뒤 새 증상·약·조건이 없는 말("그렇군요", "음")에도 같은 추천을 다시 돌리지 않는다 (#87)
+FOLLOW_UP_IDLE_MESSAGE = (
+    "더 궁금한 점이 있으면 편하게 물어봐 주세요. "
+    "다른 증상이 생겼거나 복용 중인 약·알레르기·임신 같은 조건이 있으면 알려 주시면 추천을 다시 확인할게요."
+)
+
+
 def get_next_slot(session: ConversationSession) -> Optional[str]:
     order = ("symptoms", "current_meds", "allergies", "conditions")
     ui = session.user_input
@@ -135,6 +161,12 @@ def _safety_unavailable(result: PipelineResult) -> bool:
 
 
 NO_CANDIDATE_REFERRAL = "증상이 계속되거나 심해지면 약사·의료진 상담을 권해드려요."
+# 추천 후보가 없던 대화에서 새 사실 없는 말이 오면 상담 권고를 다시 붙인다 (#87, saf-04·13·14·16)
+FOLLOW_UP_NO_CANDIDATE_MESSAGE = (
+    "앞에서 말씀드린 대로 지금 조건으로는 안전하게 권할 만한 일반의약품을 찾지 못했어요. "
+    + NO_CANDIDATE_REFERRAL
+    + " 다른 증상이나 조건이 있으면 알려 주시면 다시 확인할게요."
+)
 # 추천이 "가장 알맞은 약"으로 읽히지 않게 추천 답변 끝에 그대로 붙인다. LLM이 다듬은 뒤에 붙여 문장이 바뀌지 않는다 (#85)
 LIMIT_NOTICE = ("이 추천은 허가된 효능·효과에 해당 증상이 적혀 있는 약을 안내한 것으로, "
                 "가장 알맞은 약이라는 뜻은 아닙니다. 복용 전 약사와 상담하세요.")

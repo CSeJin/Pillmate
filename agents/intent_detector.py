@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from enum import Enum
 
 from agents.off_topic import is_off_topic, looks_like_follow_up
@@ -16,6 +17,7 @@ class UserIntent(str, Enum):
     FOLLOW_UP_SAFETY = "follow_up_safety"
     FOLLOW_UP_ADVISORY = "follow_up_advisory"
     RESET = "reset"
+    CLOSING = "closing"
     EXIT = "exit"
     UNKNOWN = "unknown"
 
@@ -35,6 +37,19 @@ _ADVISORY_CUE_KEYWORDS = (
     "먹어도", "복용해도", "괜찮", "될까", "해도", "써도", "위험", "문제", "상관",
     "타이레놀", "이부프로펜", "아세트아미노펜", "38도", "39도", "40도",
 )
+
+
+# 추천 뒤의 인사·맞장구. 이 말에는 추천을 다시 돌리지 않는다 (#87)
+_CLOSING_RE = re.compile(
+    r"^(네|넵|예|아|오|와)?[\s,.!~]*(정말|진짜|너무|많이)?\s*"
+    r"(고마워요?|고맙습니다|고마워|감사(합니다|해요|드려요)?|땡큐|thanks?( you)?|"
+    r"알겠(어요|습니다)?|알았어요?|잘\s*알겠(어요|습니다)?|오케이|ok(ay)?|ㅇㅋ|좋아요)"
+    r"[\s.!~^ㅎㅋ]*$"
+)
+
+
+def is_closing(text: str) -> bool:
+    return bool(_CLOSING_RE.match((text or "").strip().lower()))
 
 
 def _has_symptom_cue(text: str) -> bool:
@@ -72,6 +87,8 @@ def detect_intent(
             "주의" in text and "상태" not in text
         ):
             return UserIntent.FOLLOW_UP_SAFETY
+        if is_closing(text):
+            return UserIntent.CLOSING
         if _is_advisory_question(text) or looks_like_follow_up(text):
             return UserIntent.FOLLOW_UP_ADVISORY
         if _has_symptom_cue(text) and not any(

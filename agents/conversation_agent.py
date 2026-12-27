@@ -10,6 +10,10 @@ from agents.conversation_formatter import (
     OFF_TOPIC_MESSAGE,
     WELCOME_MESSAGE,
     SLOT_QUESTIONS,
+    CLOSING_MESSAGE,
+    FOLLOW_UP_IDLE_MESSAGE,
+    FOLLOW_UP_NO_CANDIDATE_MESSAGE,
+    SYMPTOM_QUESTIONS,
     format_early_advisory,
     format_first_symptom_ack,
     format_follow_up_advisory,
@@ -229,6 +233,7 @@ class ConversationalAgent:
         ui = session.user_input
         if ui.symptoms:
             session.confirmed_slots.add("symptoms")
+            session.service_state.pop("symptom_miss", None)
         if ui.current_drug_ids or ui.current_drug_names:
             session.confirmed_slots.add("current_meds")
         if ui.allergies:
@@ -238,8 +243,26 @@ class ConversationalAgent:
 
         return extraction
 
+    def _has_new_facts(self, text: str) -> bool:
+        """추천을 다시 돌릴 거리(증상·약·알레르기·조건)가 이번 말에 있는지 (#87)."""
+        ex = extract_slots_from_message(text, self.drugs, self.symptoms)
+        return bool(ex.extracted_symptoms or ex.extracted_drugs or ex.extracted_allergies
+                    or ex.extracted_conditions)
+
+    def _ask_symptoms(self, session: ConversationSession) -> str:
+        """증상을 못 알아들은 횟수에 따라 묻는 말을 바꾼다. 세 번째는 상담 권고로 끝내고 처음부터 다시 받는다 (#87)."""
+        st = session.service_state
+        miss = int(st.get("symptom_miss", 0))
+        last = len(SYMPTOM_QUESTIONS) - 1
+        st["symptom_miss"] = 0 if miss >= last else miss + 1
+        session.pending_slot = "symptoms"
+        session.phase = ConversationPhase.CLARIFYING
+        return SYMPTOM_QUESTIONS[min(miss, last)]
+
     def _ask_next_slot(self, session: ConversationSession) -> str:
         slot = get_next_slot(session)
+        if slot == "symptoms":
+            return self._ask_symptoms(session)
         session.pending_slot = slot
         session.phase = ConversationPhase.CLARIFYING
         if slot:
@@ -766,6 +789,11 @@ class ConversationalAgent:
             session.turns.append(ConversationTurn(role="assistant", content=message))
             return ConversationResponse(message=message, session=session, phase=session.phase)
 
+        if intent == UserIntent.CLOSING:
+            message = CLOSING_MESSAGE
+            self._stream_turn_trace(intent, session, ["인사·맞장구: 추천을 다시 실행하지 않음"])
+            return self._respond(session, message)
+
         if intent == UserIntent.RESET:
             new_session = self.create_session()
             new_session.phase = ConversationPhase.COLLECTING
@@ -811,6 +839,13 @@ class ConversationalAgent:
                         user_text=text,
                     )
 
+            if intent in {UserIntent.PROVIDE_INFO, UserIntent.UNKNOWN, UserIntent.GREETING} \
+                    and has_prior_result and not self._has_new_facts(text):
+                self._stream_turn_trace(intent, session, ["새 증상·약·조건 없음: 추천을 다시 실행하지 않음"])
+                idle = FOLLOW_UP_IDLE_MESSAGE if recommended_names(self._last_pipeline_result) \
+                    else FOLLOW_UP_NO_CANDIDATE_MESSAGE
+                return self._respond(session, idle)
+
         if session.phase == ConversationPhase.GREETING:
             session.phase = ConversationPhase.COLLECTING
 
@@ -821,9 +856,7 @@ class ConversationalAgent:
 
         if intent == UserIntent.REQUEST_RECOMMENDATION or is_ready_for_recommendation(session):
             if not session.user_input.symptoms:
-                message = SLOT_QUESTIONS["symptoms"]
-                session.pending_slot = "symptoms"
-                session.phase = ConversationPhase.CLARIFYING
+                message = self._ask_symptoms(session)
             else:
                 for slot in ("symptoms", "current_meds", "allergies", "conditions"):
                     if slot in session.confirmed_slots:
@@ -867,7 +900,8 @@ class ConversationalAgent:
                 if addon:
                     ack_parts.append(addon)
             ack = "\n\n".join(ack_parts)
-            message = (ack + "\n\n" if ack else "") + SLOT_QUESTIONS[next_slot]
+            question = self._ask_symptoms(session) if next_slot == "symptoms" else SLOT_QUESTIONS[next_slot]
+            message = (ack + "\n\n" if ack else "") + question
             session.pending_slot = next_slot
             session.phase = ConversationPhase.CLARIFYING
         else:

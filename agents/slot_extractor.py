@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
-from typing import Iterable, List
+from functools import lru_cache
+from pathlib import Path
+from typing import Iterable, List, Optional
 
 from agents.models import Drug, Symptom, UserInput
 from agents.safety_rules import stated_allergy_drugs
@@ -85,6 +88,25 @@ SYMPTOM_ALIASES: dict[str, str] = {
 # 대상을 뗀 핵심어로도 찾고, 아이 이야기면 소아 항목을, 아니면 성인 항목을 고른다.
 _AGE_PREFIX = re.compile(r"^(성인의|성인에서의|영아\s*및\s*소아의|소아의|소아)\s*")
 _CHILD_CUES = ("아이", "아기", "애기", "우리애", "소아", "유아", "어린이", "딸", "아들", "개월")
+
+
+PHRASES_PATH = Path(__file__).resolve().parents[1] / "data" / "symptom_phrases.json"
+
+
+@lru_cache(maxsize=1)
+def load_symptom_phrases() -> tuple:
+    """일상 표현 → 증상 표 (#87). (정규식, 성인 이름, 아이 이름) 목록."""
+    rows = json.loads(PHRASES_PATH.read_text(encoding="utf-8"))["phrases"]
+    return tuple((re.compile(r["match"]), r["symptom"], r.get("child")) for r in rows)
+
+
+def phrase_symptom(text: str) -> Optional[str]:
+    """별칭·DB 이름으로 못 찾은 일상 표현을 표의 첫 줄부터 맞춰 본다."""
+    child = any(c in _normalize(text) for c in _CHILD_CUES)
+    for pattern, adult, kid in load_symptom_phrases():
+        if pattern.search(text or ""):
+            return (kid if child and kid else adult)
+    return None
 
 
 def _core_symptom_map(names: Iterable[str]) -> dict[str, dict[str, str]]:
@@ -243,7 +265,12 @@ def _extract_symptoms(text: str, symptoms: List[Symptom]) -> List[str]:
                 found.append(variants.get("child" if child else "adult") or next(iter(variants.values())))
                 break
 
-    if "목" in norm and any(k in norm for k in ("아파", "아프", "아픈", "통증", "따끔")):
+    if not found:
+        phrase = phrase_symptom(text)
+        if phrase:
+            found.append(phrase)
+
+    if re.search(r"(?<![손발])목", norm) and any(k in norm for k in ("아파", "아프", "아픈", "통증", "따끔")):
         if "목 통증" not in found:
             found.append("목 통증")
 
