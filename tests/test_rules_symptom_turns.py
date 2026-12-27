@@ -8,7 +8,7 @@ import pytest
 from agents.config import load_config
 from agents.conversation_agent import ConversationalAgent
 from agents.conversation_formatter import (
-    CLOSING_MESSAGE, SLOT_QUESTIONS, SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL,
+    CLOSING_MESSAGE, FOLLOW_UP_IDLE_MESSAGE, FOLLOW_UP_NO_CANDIDATE_MESSAGE, SLOT_QUESTIONS, SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL,
 )
 from agents.efficacy_filter import group_of
 from agents.intent_detector import UserIntent, detect_intent
@@ -130,3 +130,34 @@ def test_thanks_after_recommendation_does_not_rerun(agent):
     reply = chat.process_message(session, "고마워요").message
     assert reply == CLOSING_MESSAGE and calls == [["두통"]]
     assert session.phase in {ConversationPhase.FOLLOW_UP, ConversationPhase.RECOMMENDING}
+
+
+@pytest.mark.parametrize("text", ["그렇군요", "음", "아하 네", "오늘 날씨가 좋네요 ㅎㅎ"])
+def test_no_new_facts_after_recommendation_does_not_rerun(agent, text):
+    chat, calls = agent
+    session = chat.create_session()
+    for t in ("머리가 아파요", "없어요", "없어요"):
+        chat.process_message(session, t)
+    reply = chat.process_message(session, text).message
+    assert calls == [["두통"]]
+    assert reply in (FOLLOW_UP_IDLE_MESSAGE, CLOSING_MESSAGE) or "복약 상담" in reply
+
+
+def test_no_candidate_keeps_referral_on_idle_turn(agent):
+    chat, calls = agent
+    session = chat.create_session()
+    with patch("agents.conversation_agent.run_enhanced_pipeline_core",
+               side_effect=lambda ui, *a, **k: calls.append(list(ui.symptoms)) or _result([])):
+        for t in ("머리가 아파요", "없어요", "없어요"):
+            chat.process_message(session, t)
+        reply = chat.process_message(session, "없어요").message
+    assert len(calls) == 1 and reply == FOLLOW_UP_NO_CANDIDATE_MESSAGE
+    assert "약사·의료진 상담" in reply
+
+
+def test_new_symptom_after_recommendation_still_reruns(agent):
+    chat, calls = agent
+    session = chat.create_session()
+    for t in ("머리가 아파요", "없어요", "없어요", "그리고 멀미도 나요"):
+        chat.process_message(session, t)
+    assert len(calls) == 2 and "멀미" in calls[1]   # "그리고 …도"는 기존처럼 증상을 더함

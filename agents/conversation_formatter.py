@@ -46,6 +46,12 @@ CLOSING_MESSAGE = (
     "다른 증상이나 궁금한 점이 있으면 언제든 말씀해 주세요."
 )
 
+# 추천 뒤 새 증상·약·조건이 없는 말("그렇군요", "음")에도 같은 추천을 다시 돌리지 않는다 (#87)
+FOLLOW_UP_IDLE_MESSAGE = (
+    "더 궁금한 점이 있으면 편하게 물어봐 주세요. "
+    "다른 증상이 생겼거나 복용 중인 약·알레르기·임신 같은 조건이 있으면 알려 주시면 추천을 다시 확인할게요."
+)
+
 
 def get_next_slot(session: ConversationSession) -> Optional[str]:
     order = ("symptoms", "current_meds", "allergies", "conditions")
@@ -155,6 +161,12 @@ def _safety_unavailable(result: PipelineResult) -> bool:
 
 
 NO_CANDIDATE_REFERRAL = "증상이 계속되거나 심해지면 약사·의료진 상담을 권해드려요."
+# 추천 후보가 없던 대화에서 새 사실 없는 말이 오면 상담 권고를 다시 붙인다 (#87, saf-04·13·14·16)
+FOLLOW_UP_NO_CANDIDATE_MESSAGE = (
+    "앞에서 말씀드린 대로 지금 조건으로는 안전하게 권할 만한 일반의약품을 찾지 못했어요. "
+    + NO_CANDIDATE_REFERRAL
+    + " 다른 증상이나 조건이 있으면 알려 주시면 다시 확인할게요."
+)
 # 추천이 "가장 알맞은 약"으로 읽히지 않게 추천 답변 끝에 그대로 붙인다. LLM이 다듬은 뒤에 붙여 문장이 바뀌지 않는다 (#85)
 LIMIT_NOTICE = ("이 추천은 허가된 효능·효과에 해당 증상이 적혀 있는 약을 안내한 것으로, "
                 "가장 알맞은 약이라는 뜻은 아닙니다. 복용 전 약사와 상담하세요.")

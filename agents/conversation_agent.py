@@ -11,6 +11,8 @@ from agents.conversation_formatter import (
     WELCOME_MESSAGE,
     SLOT_QUESTIONS,
     CLOSING_MESSAGE,
+    FOLLOW_UP_IDLE_MESSAGE,
+    FOLLOW_UP_NO_CANDIDATE_MESSAGE,
     SYMPTOM_QUESTIONS,
     format_early_advisory,
     format_first_symptom_ack,
@@ -240,6 +242,12 @@ class ConversationalAgent:
             session.confirmed_slots.add("conditions")
 
         return extraction
+
+    def _has_new_facts(self, text: str) -> bool:
+        """추천을 다시 돌릴 거리(증상·약·알레르기·조건)가 이번 말에 있는지 (#87)."""
+        ex = extract_slots_from_message(text, self.drugs, self.symptoms)
+        return bool(ex.extracted_symptoms or ex.extracted_drugs or ex.extracted_allergies
+                    or ex.extracted_conditions)
 
     def _ask_symptoms(self, session: ConversationSession) -> str:
         """증상을 못 알아들은 횟수에 따라 묻는 말을 바꾼다. 세 번째는 상담 권고로 끝내고 처음부터 다시 받는다 (#87)."""
@@ -830,6 +838,13 @@ class ConversationalAgent:
                         topic_ack=topic_ack,
                         user_text=text,
                     )
+
+            if intent in {UserIntent.PROVIDE_INFO, UserIntent.UNKNOWN, UserIntent.GREETING} \
+                    and has_prior_result and not self._has_new_facts(text):
+                self._stream_turn_trace(intent, session, ["새 증상·약·조건 없음: 추천을 다시 실행하지 않음"])
+                idle = FOLLOW_UP_IDLE_MESSAGE if recommended_names(self._last_pipeline_result) \
+                    else FOLLOW_UP_NO_CANDIDATE_MESSAGE
+                return self._respond(session, idle)
 
         if session.phase == ConversationPhase.GREETING:
             session.phase = ConversationPhase.COLLECTING
