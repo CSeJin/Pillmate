@@ -5,6 +5,7 @@ import re
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
+from agents.slot_extractor import is_filler_answer
 from agents.efficacy_filter import allowed_atc, group_cover, herbal_last, outside_group, symptom_groups
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
@@ -246,7 +247,10 @@ def _retrieve_from_postgresql(
     multiplier: int,
     pool_size: int = 0,
 ) -> Tuple[List[RetrievalResult], VectorSearchOutcome]:
-    queries = build_symptom_queries(user_input, user_text)
+    # 마지막 말이 "없어요" 같은 슬롯 답이면 검색어로 쓰지 않고 앞서 한 말로 찾는다 (#132: 짧은 "없어요"가
+    # 아무 문서와도 점수가 높아 앞 순위를 채움 → rules sym-41 "염좌"에 후보 0개)
+    query_text = (user_input.request_text if is_filler_answer(user_text) else user_text) or ""
+    queries = build_symptom_queries(user_input, query_text)
     wanted = max(top_k * multiplier, top_k)
     limit = max(pool_size, top_k)
     request = user_input.request_text or user_text   # "바르는 소염진통제"처럼 효능군을 좁히는 말 (#132)

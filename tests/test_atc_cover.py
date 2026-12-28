@@ -90,3 +90,29 @@ def test_cold_looks_past_pool_for_full_cover(monkeypatch):
     assert _search(monkeypatch, rows, atc, UserInput(symptoms=COLD))[0] == "종합감기약"
     # 묶음 하나면 앞 순위에서 멈춘다
     assert "종합감기약" not in _search(monkeypatch, rows, atc, UserInput(symptoms=["코 충혈 분비물"]))
+
+
+def test_filler_answer_not_used_as_query(monkeypatch):
+    """마지막 말 "없어요"는 검색어로 쓰지 않고 앞서 한 말로 찾는다 (rules sym-41)."""
+    seen = []
+    monkeypatch.setattr(retriever, "enrich_from_de", lambda drug, row, **kw: (
+        replace(drug, ingredient=["성분"], dosage="성인 1회 1정", atc_code="M02AA10"), "de"))
+
+    def search(q, top_k):
+        seen.append(list(q))
+        return VectorSearchOutcome(ok=True, rows=[{"item_seq": "1", "name": "파스", "score": 0.5}],
+                                   backend=DataBackend.POSTGRESQL, attempted_postgresql=True)
+    ctx = SimpleNamespace(vector=SimpleNamespace(search_drugs=search), graph=None)
+    ui = UserInput(symptoms=["염좌"], request_text="발목을 삐었는데 바르는 소염진통제 있어요?")
+    retriever._retrieve_from_postgresql(ui, [], 3, de_ctx=ctx, user_text="없어요", de_vector_weight=1.0, multiplier=3)
+    retriever._retrieve_from_postgresql(UserInput(symptoms=["염좌"]), [], 3, de_ctx=ctx, user_text="없어요",
+                                        de_vector_weight=1.0, multiplier=3)
+    retriever._retrieve_from_postgresql(UserInput(symptoms=["염좌"]), [], 3, de_ctx=ctx, user_text="발목이 아파요",
+                                        de_vector_weight=1.0, multiplier=3)
+    assert seen == [["염좌", "발목을 삐었는데 바르는 소염진통제 있어요?"], ["염좌"], ["염좌", "발목이 아파요"]]
+
+
+def test_filler_answer():
+    from agents.slot_extractor import is_filler_answer
+    assert is_filler_answer("없어요") and is_filler_answer("djqtdma") and is_filler_answer("넘어가기")
+    assert not is_filler_answer("발목을 삐었어요") and not is_filler_answer("")
