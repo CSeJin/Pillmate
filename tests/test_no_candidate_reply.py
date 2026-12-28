@@ -69,7 +69,7 @@ def _config():
 def test_retrieval_returns_pool_beyond_top_k():
     rows = [{"item_seq": f"9000000{i:02d}", "name": f"약{i}", "score": 0.9 - i / 100, "doc_type": "drug_efficacy",
              "text": "두통"} for i in range(10)]
-    ctx = DeIntegrationContext(vector=MockVectorClient(rows=rows), graph=MockGraphClient(),
+    ctx = DeIntegrationContext(vector=MockVectorClient(rows=rows), graph=MockGraphClient(atc_map={"*": "N02BE01"}),
                                fallback_legacy=False, prefer_de=True)
     ui = UserInput(symptoms=["두통"])
     pool, _, _ = retrieve_candidates(ui, [], top_k=3, config=_config(), de_ctx=ctx, pool_size=9)
@@ -84,7 +84,7 @@ def test_eval_ranking_capture_keeps_pool():
 
     rows = [{"item_seq": f"9000000{i:02d}", "name": f"약{i}", "score": 0.9 - i / 100, "doc_type": "drug_efficacy",
              "text": "두통"} for i in range(10)]
-    ctx = DeIntegrationContext(vector=MockVectorClient(rows=rows), graph=MockGraphClient(),
+    ctx = DeIntegrationContext(vector=MockVectorClient(rows=rows), graph=MockGraphClient(atc_map={"*": "N02BE01"}),
                                fallback_legacy=False, prefer_de=True)
     ranked: list = []
     with capture_ranking(ranked):

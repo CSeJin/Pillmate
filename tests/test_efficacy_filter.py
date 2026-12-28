@@ -34,7 +34,8 @@ def test_unmapped_symptom_disables_filter():
     ("R05CB10", ["마른기침"], True),   # 거담제 ↔ 마른기침 (sym-06)
     ("R05DA09", ["마른기침"], False),
     ("M02AA10", ["요통"], False),
-    ("", ["요통"], False),             # ATC 모름은 남긴다
+    ("", ["요통"], True),              # ATC 모름은 맞다는 근거가 아니다 (#121, sym-36 손발톱 무좀약)
+    ("", ["탈모"], False),
     ("A13A", ["탈모"], False),         # 묶음 없는 증상은 거르지 않는다
 ])
 def test_outside_group(atc, symptoms, out):
@@ -61,8 +62,38 @@ def _search(monkeypatch, rows, atc, symptoms):
 def test_search_drops_outside_group_and_refills(monkeypatch):
     rows = [{"item_seq": str(i), "name": f"강장환{i}", "score": 0.9} for i in range(9)]
     rows += [{"item_seq": str(i), "name": f"해열정{i}", "score": 0.5} for i in range(9, 11)]
-    atc = {str(i): "A13A" for i in range(9)} | {"9": "N02BE01", "10": ""}
+    atc = {str(i): "A13A" for i in range(9)} | {"9": "N02BE01", "10": "N02BE51"}
     assert _search(monkeypatch, rows, atc, ["발열"]) == ["해열정9", "해열정10"]
+
+
+def test_search_drops_unknown_atc(monkeypatch):
+    """ATC를 모르는 제품은 효능군 필터가 켜지면 뺀다 (#121: 발목 삠에 손발톱 무좀약 2순위)."""
+    rows = [{"item_seq": "1", "name": "네일라카", "score": 0.9}, {"item_seq": "2", "name": "파스", "score": 0.5}]
+    assert _search(monkeypatch, rows, {"1": "", "2": "M02AA15"}, ["염좌"]) == ["파스"]
+
+
+def test_fill_atc_uses_inferred(monkeypatch):
+    from agents import efficacy_filter as ef
+    monkeypatch.setattr(ef, "inferred_atc", lambda: {"200000001": "M02AA15"})
+    assert ef.fill_atc("200000001", "") == ("M02AA15", True)
+    assert ef.fill_atc("200000001", "N02BE01") == ("N02BE01", False)    # 허가정보 ATC가 먼저
+    assert ef.fill_atc("200000002", "") == ("", False)
+
+
+def test_infer_same_ingredient_set():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "de" / "scripts" / "checks"))
+    from build_atc_inferred import infer
+    rows = [{"seq": "1", "atc": "M02AA15", "codes": ["A"]}, {"seq": "2", "atc": "M02AA15", "codes": ["A"]},
+            {"seq": "3", "atc": "D01AE14", "codes": ["A"]}, {"seq": "4", "atc": "", "codes": ["A"]},
+            {"seq": "5", "atc": "", "codes": ["A", "B"]}, {"seq": "6", "atc": "", "codes": []},
+            {"seq": "7", "atc": "N02", "codes": ["C"]}, {"seq": "8", "atc": "R05", "codes": ["C"]},
+            {"seq": "9", "atc": "", "codes": ["C"]}]
+    out = infer(rows)
+    assert out["4"] == {"atc": "M02AA15", "share": 0.67, "n": 3}
+    assert "5" not in out and "6" not in out    # 같은 성분 구성 없음 / 성분 없음
+    assert "9" not in out                       # 동률 50%는 효능군이 갈려 추정하지 않음
 
 
 def test_search_returns_nothing_when_nothing_fits(monkeypatch):

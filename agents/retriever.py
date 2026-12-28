@@ -277,10 +277,12 @@ def _retrieve_from_postgresql(
             reasons.append("catalog 미매칭 stub — 성분 정보 없음(Neo4j)")
         elif match_kind == "de":
             reasons.append("DE 데이터로 보강 (성분: Neo4j, 문서: PostgreSQL)")
-        out = outside_group(drug.atc_code, allowed)
+        # ATC 모름으로 빼는 것은 DE로 보강한 후보만 (#121). legacy catalog에는 ATC 칸이 없고(운영은 비어 있음, #24-4),
+        # stub은 성분을 몰라 뒤에서 따로 뺀다
+        out = outside_group(drug.atc_code, allowed) if drug.atc_code or match_kind == "de" else False
         if allowed:
-            reasons.append(f"ATC={drug.atc_code or '없음'} 효능군 확인")
-        if out:      # 효능군 밖 (#88). 다 빠지면 추천 없음 → 상담 권고 (#75)
+            reasons.append(f"ATC={drug.atc_code or '없음'}{' (같은 성분 제품에서 추정)' if drug.atc_inferred else ''} 효능군 확인")
+        if out:      # 효능군 밖이거나 ATC 모름 (#88·#121). 다 빠지면 추천 없음 → 상담 권고 (#75)
             continue
         results.append(
             RetrievalResult(

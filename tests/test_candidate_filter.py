@@ -1,5 +1,6 @@
 """수출용·어린이용·중복 후보 제외 (#82)"""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -83,7 +84,7 @@ def test_search_drops_export_and_duplicate_items():
 def test_refills_pool_when_top_rows_are_pediatric(monkeypatch):
     rows = [{"item_seq": str(i), "name": f"어린이시럽{i}", "score": 0.9} for i in range(9)]
     rows += [{"item_seq": str(i), "name": f"가나정{i}", "score": 0.5} for i in range(9, 12)]
-    monkeypatch.setattr(retriever, "enrich_from_de", lambda drug, row, **kw: (drug, "de"))
+    monkeypatch.setattr(retriever, "enrich_from_de", lambda drug, row, **kw: (replace(drug, atc_code="N02BE01"), "de"))
     vector = SimpleNamespace(search_drugs=lambda q, top_k: VectorSearchOutcome(
         ok=True, rows=rows[:top_k], backend=DataBackend.POSTGRESQL, attempted_postgresql=True))
     results, _ = retriever._retrieve_from_postgresql(
