@@ -26,11 +26,30 @@ def _herbal() -> Tuple[re.Pattern, re.Pattern, int]:
     return re.compile(rule["name"]), re.compile(rule["ingredient"]), int(rule["substance_atc_len"])
 
 
+HERB_PATH = PATH.with_name("herbal_ingredients.json")
+
+
+@lru_cache(maxsize=1)
+def herb_ingredients() -> frozenset:
+    """한약재 성분 (de/scripts/checks/build_herbal_ingredients.py로 생성). 파일이 없으면 성분 판별을 하지 않는다."""
+    try:
+        rows = json.loads(HERB_PATH.read_text(encoding="utf-8"))["ingredients"]
+    except FileNotFoundError:
+        return frozenset()
+    return frozenset(re.sub(r"\s+", "", i) for i in rows if i)
+
+
 def is_herbal(name: str, atc_code: str, ingredients: Sequence[str] = ()) -> bool:
-    """생약 제제로 보이는 제품 (#103): 한방 처방명 꼴의 이름이나 처방 엑스 성분 + 특정 성분이 아닌 ATC."""
+    """생약 제제로 보이는 제품 (#103): 한방 처방명 꼴의 이름이나 처방 엑스 성분, 또는 성분이 모두 한약재
+    (처방명 꼴이 아닌 가스트큐정·지펙트세립 등) + 특정 성분이 아닌 ATC."""
     name_re, ingredient_re, substance_len = _herbal()
-    looks = bool(name_re.search(name or "")) or any(ingredient_re.search(i or "") for i in ingredients)
-    return looks and len((atc_code or "").strip()) < substance_len
+    if len((atc_code or "").strip()) >= substance_len:
+        return False
+    if name_re.search(name or "") or any(ingredient_re.search(i or "") for i in ingredients):
+        return True
+    herbs = herb_ingredients()
+    ings = [re.sub(r"\s+", "", i or "") for i in ingredients if (i or "").strip()]
+    return bool(herbs and ings) and all(i in herbs for i in ings)
 
 
 def herbal_last(results: list) -> list:
