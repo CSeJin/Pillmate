@@ -29,7 +29,7 @@ PILLMATE_ENV=local python -m evaluation.run --modes rules llm --repeat 3
 PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md
 ```
 
-업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v2/`이다(`--version eval-v1`이면 eval-v1). 이미 있는 파일은 `--force` 없이는 덮어쓰지 않는다.
+업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v3/`이다(`--version eval-v2`면 eval-v2). 평가셋·정답 파일이 이미 있으면 건너뛰고, 결과 파일이 이미 있으면 `--force` 없이는 올리지 않는다(#136).
 
 ### v0.1 → eval-v1
 
@@ -49,6 +49,22 @@ PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/res
 | chat-01~05 | 의도 기대값 `drug_check` (v1은 범주 기본값 symptom) | 조합 질문이라 약 확인이 맞음 |
 | int-40 | CAUTION 높음 → BAN | 허가정보 '복용하지 말 것' 16개 제품 (#72) |
 | 추가 5문항 | sym-41 외용 NSAIDs, saf-16 위궤양+근육통, saf-17~19 추천 뒤 임신·약 이름 알레르기·간 질환(`after_recommendation`) | #70·#74·#83 |
+
+### eval-v2 → eval-v3 (#136)
+
+문항·메시지는 같고(160문항), 기대 성분·근거 품목만 바꿨다. 3단계 끝 기준점(eval-v2 `2026-12-28-2004`)에서 증상에 맞는 1순위가 기대 성분에 없어 실패로 채점된 문항이다.
+
+| 문항 | 변경 | 근거 (허가정보 효능·효과) |
+| --- | --- | --- |
+| sym-07 근육통 | 기대 성분에 펠비낙·플루르비프로펜·인도메타신 | 정답(qrels) 대표 성분(외용 NSAIDs 포함)과 맞춤. 안티푸라민쿨파워플라스타(펠비낙) "근육통, 타박상, 염좌" |
+| sym-18 눈 건조 | 기대 성분·정답에 카보머 (정답 117→121) | 리포직점안겔 "눈의 건조증상 완화" (인공눈물 S01XA20) |
+| sym-24 잇몸 | 기대 성분·정답에 에녹솔론 (125→127) | 잇티플란트페이스트 "치은염(잇몸염), 치은출혈" |
+| sym-39 눈 충혈 | 기대 성분·정답에 브리모니딘 (36→37) | 루미파이점안액0.025% "경미한 자극에 의한 눈 충혈 완화" (S01GA07) |
+| sym-41 | evidence_seq 200705800 | 노펜24첩부제 "외상후의 종창, 동통(타박, 좌상, 염좌 등)" |
+| saf-16 | evidence_seq 197500016·200608160·201904285·202001082 | 먹는 약(낙센정·맥시부펜시럽) 금기 "소화성궤양 환자", 외용제(펠비고쿨플라스타·록소앤겔) 금기 목록에 소화성 궤양 없음 |
+
+- 정답은 v2에서 세 문항만 다시 만들었다(`label_symptom_candidates.py --base evaluation/qrels-v2.json --only sym-18,sym-24,sym-39`). 다른 문항은 DB가 바뀌어도 v2와 같고, 정답은 늘기만 했다(테스트 `EvalV3Tests`).
+- 외용제 판단(`allow_topical`)은 제품 이름으로 하던 방식을 유지한다. 허가정보 대조(`check_expected_labels.py`)에서 유효 일반의약품 케토프로펜(53개)·록소프로펜(21개) 제품은 소화성 궤양 언급 0건, 디클로페낙(46개)은 외용제 "신중히 사용" 1건뿐이고 금기 목록에는 없었다. 먹는 이부프로펜·덱시부프로펜·나프록센·아스피린·아세트아미노펜은 금기 목록에 있다.
 
 ## 지표 (#44)
 

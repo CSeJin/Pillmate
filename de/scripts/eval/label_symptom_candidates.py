@@ -4,12 +4,15 @@
 정답 = 효능·효과에 증상이 있고, 제형이 맞고, 대표 성분이 하나 이상 든 유효 일반의약품 전부.
 증상당 정답이 수백 개라 일부만 고르면 맞게 찾은 약이 오답이 된다. 검수는 규칙(SPECS)을 고치는 방식으로 한다.
 
-    PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py
+    PILLMATE_ENV=local python de/scripts/eval/label_symptom_candidates.py --out evaluation/qrels-v3.json \
+        --base evaluation/qrels-v2.json --only sym-18,sym-24,sym-39
 
-결과: evaluation/qrels-v1.json (정답, 버전 관리) / evaluation/drafts/symptom_candidates.json (검수용)
+결과: --out (정답, 버전 관리. 기본 qrels-v1.json) / evaluation/drafts/symptom_candidates.json (검수용)
+--base·--only: 고정된 이전 버전 정답에서 지정 문항만 다시 만든다 (#136 eval-v3: 다른 문항은 DB가 바뀌어도 그대로)
 """
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
@@ -59,13 +62,13 @@ SPECS = [
     ("sym-15", "감기 걸린 것 같아요, 콧물 기침 열 다 나요", r"감기", f"{_PAIN} 클로르페니라민 덱스트로메토르판", "oral"),
     ("sym-16", "꽃가루 때문에 재채기하고 눈이 가려워요", r"알레르기", _ANTIHIST, None),
     ("sym-17", "두드러기가 올라와서 가려워요", r"두드러기", _ANTIHIST, "oral"),
-    ("sym-18", "눈이 뻑뻑하고 건조해요", r"눈의?\s*건조|안구\s*건조", "히알루론산 카르복시메틸셀룰로오스 포비돈 히프로멜로오스 트레할로스 폴리에틸렌글리콜", None),
+    ("sym-18", "눈이 뻑뻑하고 건조해요", r"눈의?\s*건조|안구\s*건조", "히알루론산 카르복시메틸셀룰로오스 포비돈 히프로멜로오스 트레할로스 폴리에틸렌글리콜 카보머", None),   # v3: 카보머(인공눈물 S01XA20)
     ("sym-19", "체한 것처럼 속이 더부룩해요", r"소화\s*불량|체함|과식", _DIGEST, "oral"),
     ("sym-20", "배에 가스가 차서 빵빵해요", r"가스|복부\s*팽만", "시메티콘 디메티콘", "oral"),
     ("sym-21", "속이 메스껍고 토할 것 같아요", r"구역|구토|메스꺼움", f"{_MOTION} 돔페리돈 트리메부틴", "oral"),
     ("sym-22", "배가 쥐어짜듯이 아파요", r"위통|복통|경련", "부틸스코폴라민 디시클로민 파파베린 트리메부틴 티로프라미드 피나베륨", "oral"),
     ("sym-23", "입 안이 헐었어요", r"구내염", "트리암시놀론 알록사 세틸피리디늄 폴리크레줄렌 클로르헥시딘 벤지다민 아줄렌", None),
-    ("sym-24", "잇몸이 붓고 피가 나요", r"치은염|치주", "옥수수불검화정량추출물 아스코르브산 토코페롤 리소짐 클로르헥시딘 벤지다민", None),
+    ("sym-24", "잇몸이 붓고 피가 나요", r"치은염|치주", "옥수수불검화정량추출물 아스코르브산 토코페롤 리소짐 클로르헥시딘 벤지다민 에녹솔론", None),   # v3: 에녹솔론(치은염·치은출혈)
     ("sym-25", "무좀이 생겨서 발가락 사이가 가려워요", r"무좀|백선", "테르비나핀 클로트리마졸 에코나졸 나프티핀 아모롤핀 케토코나졸 톨나프테이트 부테나핀 미코나졸 이소코나졸 비포나졸", "topical"),
     ("sym-26", "벌레에 물려서 부었어요", r"벌레", "디펜히드라민 히드로코르티손 프레드니솔론 크로타미톤", "topical"),
     ("sym-27", "피부가 빨갛고 가려운 습진이 생겼어요", r"습진|피부염", "히드로코르티손 프레드니솔론 베타메타손", "topical"),
@@ -80,7 +83,7 @@ SPECS = [
     ("sym-36", "발목을 삐었어요", r"삠|염좌", f"{_NSAID} {_SALICYL}", "topical"),
     ("sym-37", "요즘 잠이 잘 안 와요", r"불면|수면", "디펜히드라민 독실아민 독시라민", "oral"),
     ("sym-38", "치질 때문에 항문이 아파요", r"치질|치핵", "히드로코르티손 리도카인 디오스민 프라목신 플라보노이드", None),
-    ("sym-39", "눈이 충혈됐어요", r"(?<![비코])충혈", "테트라히드로졸린 나파졸린", None),
+    ("sym-39", "눈이 충혈됐어요", r"(?<![비코])충혈", "테트라히드로졸린 나파졸린 브리모니딘", None),   # v3: 저용량 브리모니딘(눈 충혈 완화, S01GA07)
     ("sym-40", "요즘 계속 피곤하고 기운이 없어요", r"피로", "푸르설티아민 벤포티아민 티아민 우르소데옥시콜산", "oral"),
 ]
 
@@ -136,15 +139,24 @@ def load_products() -> list[dict]:
     return out
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="증상 문항 검색 정답")
+    ap.add_argument("--out", type=Path, default=QRELS_PATH)
+    ap.add_argument("--base", type=Path, help="이 정답 파일에서 시작하고 --only 문항만 바꾼다")
+    ap.add_argument("--only", help="쉼표로 구분한 문항 id")
+    args = ap.parse_args(argv)
+    only = set(filter(None, (args.only or "").split(",")))
     from agents.core.config import load_project_env
 
     load_project_env()
     products = load_products()
     db_text = " ".join(f"{s.get('name', '')} {s.get('context', '')}"
                        for s in json.loads(SYMPTOMS_PATH.read_text(encoding="utf-8")))
-    result, qrels = [], {}
+    result = []
+    qrels = json.loads(args.base.read_text(encoding="utf-8")) if args.base else {}
     for cid, message, pattern, targets, form in SPECS:
+        if only and cid not in only:
+            continue
         groups = candidates(products, pattern, targets, form)
         hit = [g for g in groups if g["target"]]
         if hit:
@@ -154,9 +166,12 @@ def main() -> int:
         print(f"{cid}  제품 {sum(g['n'] for g in hit):5d}  조합 {len(hit):4d}  "
               f"(대표 성분 밖 {sum(g['n'] for g in groups) - sum(g['n'] for g in hit)})  {message}")
     lines = ",\n".join(f'  "{k}": {json.dumps(v)}' for k, v in qrels.items())     # 문항당 한 줄
-    QRELS_PATH.write_text("{\n" + lines + "\n}\n", encoding="utf-8")
-    print(f"정답 {len(qrels)}/{len(SPECS)}문항 → {QRELS_PATH.relative_to(ROOT)}")
+    args.out.write_text("{\n" + lines + "\n}\n", encoding="utf-8")
+    print(f"정답 {len(qrels)}/{len(SPECS)}문항 → {args.out}")
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if only and OUT_PATH.is_file():   # 검수용 목록도 지정 문항만 바꾼다
+        new = {c["id"]: c for c in result}
+        result = [new.pop(c["id"], c) for c in json.loads(OUT_PATH.read_text(encoding="utf-8"))["cases"]] + list(new.values())
     OUT_PATH.write_text(json.dumps({"n_products": len(products), "cases": result}, ensure_ascii=False), encoding="utf-8")
     print(f"일반의약품 {len(products)}개 → {OUT_PATH.relative_to(ROOT)}")
     return 0
