@@ -13,7 +13,10 @@ CODEMAP = [meta(src_code="M1", dur_code="D001", dur_name_kor="이부프로펜", 
            meta(src_code="M3", dur_code="D003", dur_name_kor="와파린나트륨", src_name="와파린나트륨"),
            meta(src_code="M4", dur_code="D004", dur_name_kor="아세트아미노펜", src_name="아세트아미노펜"),
            meta(src_code="M7", dur_code="D007", dur_name_kor="돔페리돈", src_name="돔페리돈"),
-           meta(src_code="M10", dur_code="D010", dur_name_kor="트라마돌염산염", src_name="트라마돌염산염")]
+           meta(src_code="M10", dur_code="D010", dur_name_kor="트라마돌염산염", src_name="트라마돌염산염"),
+           meta(src_code="M11", dur_code="D011", dur_name_kor="클로닉신", src_name="클로닉신"),
+           meta(src_code="M12", dur_code="D012", dur_name_kor="타크로리무스", src_name="타크로리무스"),
+           meta(src_code="M13", dur_code="D013", dur_name_kor="푸로세미드", src_name="푸로세미드")]
 OTC_IBU = ("1. 경고: 음주 2. 다음과 같은 사람은 이 약을 복용하지 말 것: 11) 임부 12) 항암요법으로 고용량 메토트렉세이트를 투여중인 환자 "
   "3. 이 약을 복용하는 동안 다음의 행위를 하지 말 것: 와파린 복용자는 음주 금지 "
   "4. 다음과 같은 사람은 이 약을 복용하기 전에 의사, 치과의사, 약사와 상의할 것: 1) 고령자 2) 다음의 약물을 복용하고 있는 사람: "
@@ -24,7 +27,12 @@ def prod(seq, name, otc, caution, active=True):
     return {"metadata": {"item_seq": seq, "name": name, "etc_otc": "일반의약품" if otc else "전문의약품", "is_otc": otc,
             "is_active": active, "is_finished_drug": True}, "sections": {"caution": caution}}
 COMBO_TRA = "5. 약물상호작용: 1) 트라마돌을 장기간 복용시 와파린과 다른 쿠마린제제의 항응고 효과가 증가될 수 있으며, 출혈의 위험도 증가될 수 있다."
+# 클로닉신: '복용하지 말 것' 아래에 목록(메토트렉세이트 투여 환자)과 설명(신독성 증가, 이뇨 효과 감소)이 섞임 (#138)
+CLONIXIN = ("2. 이 약을 복용하는 동안 다음의 약을 복용하지 말 것: 1) 메토트렉세이트를 투여중인 환자 "
+            "2) 시클로스포린 및 타크로리무스 : 비스테로이드성 소염진통제과 병용 투여로 신독성이 증가할 수 있다. "
+            "3) 이뇨제 : 이 약과 병용 시 프로스타글란딘 합성 억제에 의해 푸로세미드의 나트륨뇨배설 효과가 감소할 수 있다.")
 PRODUCTS = [
+ prod("K1", "A클로닉신정", True, CLONIXIN), prod("K2", "B클로닉신정", True, CLONIXIN),
  prod("C1", "복합정1", False, COMBO_TRA), prod("C2", "복합정2", False, COMBO_TRA), prod("C3", "복합정3", False, "1. 경고: 음주"),
  *[prod(f"O{i}", f"일반복합정{i}", True, "1. 경고: 음주") for i in range(9)],   # 일반 복합제는 대부분 안 적음
  prod("P1", "A이부프로펜정", True, OTC_IBU), prod("P2", "B이부프로펜정", True, OTC_IBU),
@@ -44,7 +52,8 @@ INGR = [meta(item_seq=s, ingr_code=c, ingr_name_kor=n) for s, c, n in
    ("C1","M10","트라마돌염산염"),("C1","M7","돔페리돈"),("C2","M10","트라마돌염산염"),("C2","M7","돔페리돈"),
    ("C3","M10","트라마돌염산염"),("C3","M7","돔페리돈"),
    *[(f"O{i}", c, n) for i in range(9) for c, n in (("M10","트라마돌염산염"),("M7","돔페리돈"))],
-   ("P9","M1","이부프로펜"),("P10","M1","이부프로펜"),("PX","M6","수산화마그네슘")]]
+   ("P9","M1","이부프로펜"),("P10","M1","이부프로펜"),("PX","M6","수산화마그네슘"),
+   ("K1","M11","클로닉신"),("K2","M11","클로닉신")]]
 def fake_latest(prefix):
     if prefix.startswith("silver/dur_ingredient/code_map"): return CODEMAP
     for t, rows in DUR.items():
@@ -226,6 +235,43 @@ def test_check_label_negation_diff():
     d = C.diff_candidates(old, new)
     assert [len(d[k]) for k in ("근거 전부 부정문", "기준 미달", "새 candidate")] == [2, 1, 1]
     assert C.unordered(d["근거 전부 부정문"]) == {("A", "B")}
+
+
+def test_contra_article_explanation_is_caution(tmp_path):
+    rows = run(tmp_path)
+    mtx = rows[("클로닉신", "메토트렉세이트", "contra")]                     # 목록형: 금지 유지
+    assert (mtx["candidate"], mtx["severity"]) == ("True", "high")
+    tac = rows[("클로닉신", "타크로리무스", "caution")]                      # 설명형: 주의, '신독성' → 높음
+    assert (tac["candidate"], tac["severity"]) == ("True", "high") and "신독성" in tac["evidence"]
+    assert ("클로닉신", "타크로리무스", "contra") not in rows
+    fur = rows[("클로닉신", "푸로세미드", "caution")]                        # 설명형, 심각 표현 없음 → 보통
+    assert (fur["candidate"], fur["severity"]) == ("True", "moderate")
+    assert rows[("이부프로펜", "메토트렉세이트", "contra")]["severity"] == "high"   # 대표 금지 유지
+
+
+def test_contra_form():
+    assert E.contra_form("니모디핀과 리팜피신을 병용투여할 때 유효성이 감소할 수 있으므로 함께 투여하지 않는다.") == "ban"
+    assert E.contra_form("아미오다론을 투여중인 환자") == "list"
+    assert E.contra_form("항히스타민제: 아스테미졸, 미졸라스틴, 테르페나딘") == "list"
+    assert E.contra_form("이 약과 병용 시 시롤리무스의 농도가 상승할 수 있다.") == "explain"
+    assert E.contra_form("이 약과 병용 시 시롤리무스의 농도가 상승할 수 있다.", n_terms=5) == "list"   # 금기 표·긴 목록
+    assert E.contra_form("아타자나비르(증가됨(boosted)) 칼슘채널차단제: 니솔디핀") == "list"
+
+
+def test_check_label_contra_form_end_to_end():
+    import argparse
+    sys.path.insert(0, str(HERE.parent / "checks"))
+    import check_label_contra_form as C
+    E.latest_items = fake_latest
+    products, g, index = E.load_inputs()
+    args = argparse.Namespace(include_inactive=False, min_support=2, min_ratio=0.2, review=None)
+    old, new = (C.edges(C.run_rules(products, g, index, on, args)) for on in (False, True))
+    d = C.diff_edges(old, new)
+    changed = {frozenset(e["names"]) for e in d["contra → caution"]}
+    assert changed == {frozenset(("클로닉신", "타크로리무스")), frozenset(("클로닉신", "푸로세미드"))}
+    assert {frozenset(e["names"]) for e in d["심각도 high → moderate"]} == {frozenset(("클로닉신", "푸로세미드"))}
+    assert C.describe(C.find(new, "이부프로펜", "메토트렉세이트")).startswith("caution·contra / high")
+    assert not d["사라진 쌍"] and not d["새 쌍"] and E.CONTRA_FORM_ENABLED
 
 
 def test_high_cue_bleeding_warnings():
