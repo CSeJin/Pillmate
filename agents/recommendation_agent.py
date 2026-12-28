@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List
 
-from agents.reranker import RerankedResult
+from agents.reranker import RerankedResult, rank_key
 
 
 @dataclass
@@ -44,11 +44,8 @@ def decide_recommendations(
     rejected: List[RerankedResult] = []
     messages: List[str] = []
 
-    # 물어보기만 한 약과 성분이 겹치는 후보는 다른 후보 뒤에 둔다 (#109)
-    ordered = sorted(
-        reranked_results,
-        key=lambda item: (bool(item.discussed_overlap), -item.final_score),
-    )
+    # 재정렬 순서(차단·물어본 약과 성분 겹침 #109·생약 제제 #103·점수)를 그대로 따른다 (#120)
+    ordered = sorted(reranked_results, key=rank_key)
 
     stub_rejected = 0
     unverified_rejected = 0

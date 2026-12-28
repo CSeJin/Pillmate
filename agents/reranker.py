@@ -19,6 +19,7 @@ class RerankedResult:
     rerank_reasons: List[str] = field(default_factory=list)
     needs_extra_verification: bool = False
     discussed_overlap: list = field(default_factory=list)   # 물어보기만 한 약과 겹치는 성분 (#109)
+    caution_causes: list = field(default_factory=list)      # 주의 원인: current_drug / condition / allergy (#120)
 
 
 def _confidence_from_score(score: float, matched_count: int, penalty: float) -> float:
@@ -81,9 +82,14 @@ def rerank_results(
                 rerank_reasons=reasons,
                 needs_extra_verification=needs_extra,
                 discussed_overlap=list(risk.discussed_overlap),
+                caution_causes=list(getattr(risk, "caution_causes", []) or []),
             )
         )
 
-    reranked.sort(key=lambda item: (item.blocked, bool(item.discussed_overlap), item.retrieval.deprioritized,
-                                    -item.final_score))
+    reranked.sort(key=rank_key)
     return reranked
+
+
+def rank_key(item: RerankedResult) -> tuple:
+    """재정렬·추천 결정이 함께 쓰는 순서: 차단 → 물어본 약과 성분 겹침(#109) → 생약 제제(#103) → 점수."""
+    return (item.blocked, bool(item.discussed_overlap), item.retrieval.deprioritized, -item.final_score)
