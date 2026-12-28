@@ -11,6 +11,8 @@ from agents.conversation_formatter import (
     WELCOME_MESSAGE,
     SLOT_QUESTIONS,
     SLOT_RETRY_QUESTIONS,
+    SKIP_ACK,
+    SKIP_HINT,
     CLOSING_MESSAGE,
     FOLLOW_UP_IDLE_MESSAGE,
     FOLLOW_UP_NO_CANDIDATE_MESSAGE,
@@ -26,6 +28,7 @@ from agents.conversation_formatter import (
     format_recheck_notice,
     with_limit_notice,
     discussed_notice,
+    unverified_notice,
     format_recommendation_message,
     new_safety_facts,
     recommended_names,
@@ -40,6 +43,8 @@ from agents.conversation_formatter import (
 from agents.trace_sink import NullTraceSink, TraceSink
 from agents.off_topic import has_off_topic_keyword, is_medical_related
 from agents.slot_extractor import SlotExtractionResult, canonical_symptom
+from agents.hangul_keyboard import is_latin
+from agents.slot_extractor import is_skip_answer
 from agents.llm_client import begin_turn, extract_symptoms_llm, is_llm_enabled, note_guard, polish_response_llm, turn_summary
 from agents.assertion_guard import guard_polished, strip_assertions, strip_pending
 from agents.llm_orchestrator import (
@@ -263,20 +268,50 @@ class ConversationalAgent:
 
     def _slot_retry(self, session: ConversationSession, slot: Optional[str],
                     extraction: SlotExtractionResult, text: str) -> str:
-        """복용약·알레르기 질문에 아무것도 알아듣지 못한 답이면 같은 질문을 한 번 더 한다 (#120)."""
+        """복용약·알레르기 질문에 아무것도 알아듣지 못한 답이면 다시 묻는다 (#120).
+        넘어가겠다고 할 때까지 계속 묻고, 두 번째부터 넘어가는 방법을 알려 준다 (#122)."""
         st = session.service_state
         if slot not in SLOT_RETRY_QUESTIONS or slot in session.confirmed_slots:
             st.pop("slot_miss", None)
             return ""
         if (extraction.extracted_symptoms or extraction.extracted_drugs or extraction.extracted_allergies
                 or extraction.extracted_conditions or extraction.is_negative_answer):
+            st.pop("slot_miss", None)
             return ""
-        if st.get("slot_miss") == slot:          # 두 번째부터는 기존 흐름
-            return ""
-        st["slot_miss"] = slot
+        miss = st.get("slot_miss") or {}
+        count = miss.get("count", 0) + 1 if miss.get("slot") == slot else 1
+        st["slot_miss"] = {"slot": slot, "count": count}
         session.pending_slot = slot
         session.phase = ConversationPhase.CLARIFYING
-        return SLOT_RETRY_QUESTIONS[slot]
+        return SLOT_RETRY_QUESTIONS[slot] if count == 1 else f"{SLOT_RETRY_QUESTIONS[slot]} {SKIP_HINT}"
+
+    def _is_skip_turn(self, session: ConversationSession, text: str) -> bool:
+        """복용약·알레르기를 기다리는 중에 넘어가겠다는 말 (#122)."""
+        return (session.pending_slot in SLOT_RETRY_QUESTIONS and session.pending_slot not in session.confirmed_slots
+                and session.phase in {ConversationPhase.COLLECTING, ConversationPhase.CLARIFYING}
+                and is_skip_answer(text))
+
+    def _skip_slot(self, session: ConversationSession, text: str) -> ConversationResponse:
+        """그 슬롯을 확인하지 못한 것으로 적고 다음으로 간다. 추천에는 확인 못 했다는 안내가 붙는다 (#122)."""
+        slot = session.pending_slot
+        st = session.service_state
+        st.pop("slot_miss", None)
+        unverified = st.setdefault("unverified_slots", [])
+        if slot not in unverified:
+            unverified.append(slot)
+        session.confirmed_slots.add(slot)
+        session.pending_slot = None
+        if is_ready_for_recommendation(session):
+            return self._run_recommendation(session, topic_ack="")
+        return self._respond(session, f"{SKIP_ACK}\n\n{self._ask_next_slot(session)}")
+
+    def _unverified_slots(self, session: ConversationSession) -> List[str]:
+        """두 번 못 알아들었고 그 뒤에도 값을 받지 못한 슬롯 (#122). 나중에 말해 준 것은 뺀다."""
+        ui = session.user_input
+        known = {"current_meds": bool(ui.current_drug_ids or ui.current_drug_names), "allergies": bool(ui.allergies)}
+        slots = [s for s in session.service_state.get("unverified_slots", []) if not known.get(s)]
+        session.service_state["unverified_slots"] = slots
+        return slots
 
     def _ask_next_slot(self, session: ConversationSession) -> str:
         slot = get_next_slot(session)
@@ -357,7 +392,10 @@ class ConversationalAgent:
         return text
 
     def _is_plain_slot_answer(self, session: ConversationSession, text: str) -> bool:
-        """대기 중인 슬롯에 "없어요"처럼 부정으로만 답한 턴. 규칙 슬롯 흐름이 처리해 LLM을 부르지 않는다 (#89)."""
+        """대기 중인 슬롯에 "없어요"처럼 부정으로만 답한 턴. 규칙 슬롯 흐름이 처리해 LLM을 부르지 않는다 (#89).
+        넘어가겠다는 말도 규칙 흐름이 받는다 (#122)."""
+        if self._is_skip_turn(session, text):
+            return True
         if session.pending_slot not in _PLAIN_ANSWER_SLOTS:
             return False
         if session.phase not in {ConversationPhase.COLLECTING, ConversationPhase.CLARIFYING}:
@@ -367,11 +405,32 @@ class ConversationalAgent:
             return False
         return set(ex.extracted_allergies) <= {"없음"} and set(ex.extracted_conditions) <= {"없음"}
 
+    def _is_unparsed_slot_answer(self, session: ConversationSession, text: str) -> bool:
+        """복용약·알레르기 질문에 규칙이 아무것도 찾지 못한 답 (#122). LLM 모드도 규칙 흐름의 재질문·안내를 탄다."""
+        if session.pending_slot not in SLOT_RETRY_QUESTIONS or session.pending_slot in session.confirmed_slots:
+            return False
+        if session.phase not in {ConversationPhase.COLLECTING, ConversationPhase.CLARIFYING}:
+            return False
+        ex = extract_slots_from_message(text, self.drugs, self.symptoms, pending_slot=session.pending_slot)
+        return not (ex.extracted_symptoms or ex.extracted_drugs or ex.extracted_allergies
+                    or ex.extracted_conditions or ex.is_negative_answer)
+
+    @staticmethod
+    def _plan_answers_slot(plan, slot: Optional[str]) -> bool:
+        """LLM 턴 분석이 대기 중인 슬롯에 '없음'이 아닌 값을 찾았거나 증상·조건·응급을 찾았는지 (#122).
+        못 알아들은 답에 LLM이 '없음'을 채워 알레르기를 모르는 채 추천하던 것을 막는다."""
+        values = {"current_meds": plan.current_drug_names, "allergies": plan.allergies}.get(slot or "", [])
+        real = [v for v in values if (v or "").strip() and v.strip() not in {"없음", "없어요", "모름"}]
+        return bool(real or plan.symptoms or plan.conditions or plan.is_emergency)
+
     def _process_message_llm(
         self,
         session: ConversationSession,
         text: str,
     ) -> Optional[ConversationResponse]:
+        unparsed = self._is_unparsed_slot_answer(session, text)
+        if unparsed and is_latin(text):   # 영문 자판 그대로 친 말(qwer)은 LLM에 묻지 않는다 (#122)
+            return None
         plan = orchestrate_turn_llm(
             text,
             session,
@@ -385,6 +444,8 @@ class ConversationalAgent:
         )
         if not plan:
             return None
+        if unparsed and not self._plan_answers_slot(plan, session.pending_slot):
+            return None   # 규칙 흐름: 한 번 다시 묻고, 그래도 모르면 확인 못 했다는 안내와 함께 추천 (#120·#122)
 
         notes = [plan.reasoning] if plan.reasoning else ["LLM 턴 분석"]
         self._stream_turn_trace(UserIntent.PROVIDE_INFO, session, notes)
@@ -506,6 +567,9 @@ class ConversationalAgent:
                 message = f"{discussed_notice(discussed, result.decision.recommended)}\n\n{message}"
             if rule_notice(review_input):
                 message = f"{rule_notice(review_input)}\n\n{message}"
+            unverified = self._unverified_slots(session)
+            if unverified:   # 복용약·알레르기를 두 번 못 알아들은 채 추천 (#122)
+                message = f"{unverified_notice(unverified)}\n\n{message}"
             session.last_pipeline_summary = message
 
         debug_trace = (
@@ -754,6 +818,9 @@ class ConversationalAgent:
             llm_response = self._process_message_llm(session, text)
             if llm_response is not None:
                 return llm_response
+
+        if self._is_skip_turn(session, text):   # 넘어가기 (#122): "모르겠어요"도 "없음"이 아니라 확인 못 함
+            return self._skip_slot(session, text)
 
         has_prior_result = self._last_pipeline_result is not None
         intent = detect_intent(

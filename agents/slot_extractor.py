@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, List, Optional
 
+from agents.hangul_keyboard import is_latin, to_hangul
 from agents.models import Drug, Symptom, UserInput
 from agents.safety_rules import stated_allergy_drugs
 
@@ -253,7 +254,28 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", "", (text or "").lower())
 
 
+SKIP_PATH = Path(__file__).resolve().parents[1] / "data" / "skip_phrases.json"
+
+
+@lru_cache(maxsize=1)
+def _skip_rule() -> dict:
+    """복용약·알레르기 질문을 넘어가겠다는 말 (#122). "모르겠어요"는 "없음"과 뜻이 달라 넘어가기로 본다."""
+    return json.loads(SKIP_PATH.read_text(encoding="utf-8"))
+
+
+def is_skip_answer(text: str) -> bool:
+    rule = _skip_rule()
+    if is_latin(text):
+        if _normalize(text) in rule["latin"]:
+            return True
+        text = to_hangul(text)   # 한/영 전환 없이 친 "넘어가"(sjadjrk) 등
+    norm = _normalize(text)
+    return len(norm) <= rule["max_len"] and any(w in norm for w in rule["contains"])
+
+
 def _is_negative(text: str) -> bool:
+    if is_latin(text):   # 한/영 전환 없이 친 "없음"(djqtdma)·"없어요"(djqtdjdy) (#122)
+        text = to_hangul(text)
     norm = _normalize(text)
     if any(h in norm for h in SYMPTOM_HINTS):
         return False
