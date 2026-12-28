@@ -181,6 +181,53 @@ def test_negation_with_contrast_and_context_stop():
     assert "트롬빈" not in E.CONTEXT_STOP_RE.sub(" ", "aPTT 및 내인적 트롬빈 잠재성에의 영향은 가산적이었다.")
 
 
+APIX_FAMO = "아픽사반 10 mg을 파모티딘 40 mg과 병용투여시 아픽사반의 AUC 또는 Cmax에 영향은 없었습니다."
+
+
+def test_negation_v6_no_effect_sentences():
+    # v5가 놓친 '…없었다'형 부정 (아픽사반–파모티딘이 병용 주의로 적재된 원인)
+    assert E.negation_kind(APIX_FAMO) == "v6" and not E.NEGATION_RE.search(APIX_FAMO)
+    for s in [APIX_FAMO,
+              "시메티딘과 병용 시 이 약의 혈중농도 변화가 없었다.",
+              "디곡신과 병용투여 시 약동학 파라미터에 유의한 차이가 없었다.",
+              "와파린의 프로트롬빈 시간에 미치는 영향이 거의 없었다.",
+              "제산제와 병용 시 흡수에 미치는 영향은 관찰되지 않았다.",
+              "리팜피신 병용군과 단독군 사이에 차이는 나타나지 않았다."]:
+        assert E.is_negated(s), s
+    for s in ["와파린 병용 시 INR 변화가 없는지 정기적으로 확인한다.",          # 확인 지시문
+              "혈중농도에 영향이 없도록 투여 간격을 둔다.",
+              "AUC에 영향은 없었으나 와파린과 병용 시 출혈 위험이 증가할 수 있다.",   # 반전 뒤 경고
+              "케토코나졸과 병용 시 이 약의 혈중농도가 증가할 수 있다.",
+              # 실데이터 오제외 사례: 다른 약의 증가가 같은 문장에 / '없거나' / 표
+              "암로디핀과 병용투여시 시클로스포린의 최저혈중농도는 변화가 없거나 40%까지 증가하는 것으로 보고되었다.",
+              "에티닐에스트라디올의 노출에는 영향이 없었으며, 레보노르게스트렐의 항정상태 노출은 20% 증가한 것으로 관찰됐다.",
+              "멜록시캄과의 병용 투여 시 이 약의 AUC가 1.3배 증가하였고, 아세클로페낙, 나프록센은 차이가 없었다.",
+              "라모트리진 영향 없음 영향 없음 페니토인 ↔ ↓(48%)"]:
+        assert not E.is_negated(s), s
+
+
+def test_link_item_drops_partner_of_no_effect_sentence():
+    item = APIX_FAMO + " 케토코나졸과 병용 시 출혈 위험이 증가할 수 있다."
+    found, negated = E.link_item(item, {"파모티딘": {"D2"}, "케토코나졸": {"D3"}})
+    assert set(found) == {"케토코나졸"} and negated == 1
+    # v6 부정은 다음 목록 항목으로 이어지지 않음 (v5의 '다음 약물과는 … 없었다. : 목록'과 다름)
+    found, _ = E.link_item(APIX_FAMO + " ① 항응고제 : 와파린을 투여하는 환자에게 이 약을 추가하는 경우, INR을 모니터링해야 한다.",
+                           {"파모티딘": {"D2"}, "와파린": {"D3"}})
+    assert set(found) == {"와파린"}
+
+
+def test_check_label_negation_diff():
+    sys.path.insert(0, str(HERE.parent / "checks"))
+    import check_label_negation as C
+    r = lambda s, p, cand, sup=3: {"subject_code": s, "partner_code": p, "relation": "caution",  # noqa: E731
+                                   "candidate": cand, "support": sup, "subject": s, "partner": p, "evidence": ""}
+    old = [r("A", "B", True), r("B", "A", True), r("A", "C", True), r("A", "D", True), r("A", "E", False)]
+    new = [r("A", "C", False, 1), r("A", "D", True), r("A", "E", True)]
+    d = C.diff_candidates(old, new)
+    assert [len(d[k]) for k in ("근거 전부 부정문", "기준 미달", "새 candidate")] == [2, 1, 1]
+    assert C.unordered(d["근거 전부 부정문"]) == {("A", "B")}
+
+
 def test_high_cue_bleeding_warnings():
     for s in ["와르파린의 병용은 출혈의 위험을 증가시킨다.", "출혈을 조장할 수 있으므로 주의한다.",
               "출혈이 발생할 위험이 증가할 수 있다.", "항응고제의 용량을 줄여야 하며"]:

@@ -35,6 +35,9 @@
   python etl_label_interaction.py                         # CSV만 생성 (S3 쓰기 없음)
   python etl_label_interaction.py --subject 이부프로펜     # 특정 주어 성분만 (규칙 점검용)
   python etl_label_interaction.py --min-support 3 --min-ratio 0.2 --upload
+
+규칙 버전
+  v6: '영향은 없었다·변화가 없었다·차이가 없었다'형 부정문 제외 (#137, 전후 차이는 ../checks/check_label_negation.py)
 """
 import argparse
 import csv
@@ -51,7 +54,7 @@ from utils_s3 import silver_key, upload_json  # noqa: E402
 
 SOURCE = "식약처 의약품 제품 허가정보 사용상의 주의사항 (규칙 추출)"
 SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
-RULE_VERSION = "label-rules-v5"
+RULE_VERSION = "label-rules-v6"
 
 # ─────────────────────────────────────
 # 1. 조항 / 항목 분리
@@ -229,6 +232,16 @@ NEGATION_RE = re.compile(
     r"|(?:증가|감소|연장|변화|저하|상승)(?:시키지|하지)\s*않(?!도록|게|아야)"   # '…증가시키지 않았다' ('않도록' 지시문은 제외)
     r"|(?:확률|가능성)이\s*낮"                                       # '중요한 경쟁을 할 확률이 낮다'
 )
+# v6 (#137): '…AUC 또는 Cmax에 영향은 없었습니다'(아픽사반–파모티딘), '변화가 없었다', '차이가 없었다' 처럼 '없다'로 끝나는 부정.
+# 한 문장에 다른 약의 증가·위험이 섞이거나('A는 1.3배 증가, B는 차이가 없었다', '변화가 없거나 40%까지 증가')
+# 표를 펼친 문장(↔ ↑ ↓)이면 부정으로 보지 않는다 (애매하면 주의로 남김). '없는지 확인'·'없도록'·'없으면'은 지시문
+_NOT_DIRECTIVE = r"(?!는지|도록|으면|거나)"
+NEGATION_V6_RE = re.compile(
+    r"영향[은이을도]?\s*(?:[가-힣]{0,4}\s*)?(?:없" + _NOT_DIRECTIVE + r"|(?:관찰|확인)되지\s*않|나타나지\s*않|보이지\s*않)"
+    r"|(?:변화|차이)[가는이은도]?\s*(?:[가-힣]{0,4}\s*)?(?:없" + _NOT_DIRECTIVE + r"|관찰되지\s*않|나타나지\s*않|보이지\s*않)"
+)
+V6_MIXED_RE = re.compile(r"[↔↑↓]|없거나")
+V6_ENABLED = True                                       # check_label_negation.py가 v5 결과를 내려고 끔
 # 부정 뒤에 반전되어 경고가 이어지면 (영향을 주지는 않았지만, … 출혈의 위험을 증가) 부정문으로 보지 않음
 CONTRAST_RE = re.compile(r"(?:지만|으나|었으나|았으나|그러나|하지만|반면)")
 RISK_AFTER_RE = re.compile(r"증가|위험|출혈|주의|모니터링|조절|감소|저하|나타날\s*수|현저|독성")
@@ -236,15 +249,23 @@ RISK_AFTER_RE = re.compile(r"증가|위험|출혈|주의|모니터링|조절|감
 CONTEXT_STOP_RE = re.compile(r"(?:내인적\s*)?트롬빈\s*(?:잠재성|생성|시간|활성|억제|수용체|길항)")
 
 
-def is_negated(sent: str) -> bool:
+def negation_kind(sent: str) -> str | None:
+    """'v5' (v5 규칙의 부정) / 'v6' (v6에서 추가된 '없다'형 부정) / None"""
     last = None
     for last in NEGATION_RE.finditer(sent):
         pass
-    if not last:
-        return False
-    rest = sent[last.end():]
-    c = CONTRAST_RE.search(rest)
-    return not (c and RISK_AFTER_RE.search(rest[c.end():]))
+    if last:
+        rest = sent[last.end():]
+        c = CONTRAST_RE.search(rest)
+        if not (c and RISK_AFTER_RE.search(rest[c.end():])):
+            return "v5"
+    if V6_ENABLED and NEGATION_V6_RE.search(sent) and not RISK_AFTER_RE.search(sent) and not V6_MIXED_RE.search(sent):
+        return "v6"
+    return None
+
+
+def is_negated(sent: str) -> bool:
+    return negation_kind(sent) is not None
 
 
 EXCLUDE_PAREN_RE = re.compile(r"\(([^()]{1,60}?)\s*제외\s*\)")       # '비스테로이드소염제(아세틸살리실산 제외)'
@@ -288,8 +309,9 @@ def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, st
     negated = 0
     prev_negated = False
     for sent in sentences(item):
-        is_neg = is_negated(sent) or (prev_negated and bool(LIST_START_RE.match(sent)))
-        prev_negated = is_neg
+        kind = negation_kind(sent)
+        is_neg = bool(kind) or (prev_negated and bool(LIST_START_RE.match(sent)))
+        prev_negated = is_neg and kind != "v6"      # v6 부정은 다음 목록 항목(① 항응고제 …)으로 넘기지 않음
         # '(… 제외)' 안의 약과 검사 용어로 쓰인 성분명('트롬빈 잠재성')은 상대에서 뺌
         terms = link_terms(CONTEXT_STOP_RE.sub(" ", EXCLUDE_PAREN_RE.sub(" ", sent)), index)
         if not terms:
@@ -554,17 +576,8 @@ def upload(rows: list[dict], batch_size: int = 500):
     logger.info(f"silver/label_interactions 업로드: {len(docs):,}건, batch {len(batches)}개 + _manifest.json")
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--csv", default="label_interactions_review.csv")
-    ap.add_argument("--subject", help="주어 성분명 일부로 제한 (예: 이부프로펜)")
-    ap.add_argument("--min-support", type=int, default=3, help="candidate 최소 지지 단일제 수 (단일제가 더 적으면 그 수)")
-    ap.add_argument("--min-ratio", type=float, default=0.2, help="candidate 최소 비율 (지지/전체 단일제)")
-    ap.add_argument("--include-inactive", action="store_true")
-    ap.add_argument("--review", help="검수 파일 경로 (review_top.csv). X 판정 쌍은 candidate에서 제외")
-    ap.add_argument("--upload", action="store_true", help="silver/label_interactions 에 업로드")
-    args = ap.parse_args()
-
+def load_inputs():
+    """silver 로드 → (제품, GraphData, 연결용 단어 사전). check_label_negation.py도 같은 입력을 씀"""
     logger.info("① Silver 로드 (load_graph.py와 같은 입력)")
     dur_types = ["combination_ban", "pregnancy_ban", "age_specific_ban", "elderly_caution",
                  "dose_caution", "dosing_period_caution", "effect_duplicate"]
@@ -580,6 +593,20 @@ def main():
     g.build_permit(products, ingr_rows)
     index = build_term_index(g)
     logger.info(f"  성분 {len(g.ingredients):,}종, 연결용 단어 {len(index):,}개")
+    return products, g, index
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--csv", default="label_interactions_review.csv")
+    ap.add_argument("--subject", help="주어 성분명 일부로 제한 (예: 이부프로펜)")
+    ap.add_argument("--min-support", type=int, default=3, help="candidate 최소 지지 단일제 수 (단일제가 더 적으면 그 수)")
+    ap.add_argument("--min-ratio", type=float, default=0.2, help="candidate 최소 비율 (지지/전체 단일제)")
+    ap.add_argument("--include-inactive", action="store_true")
+    ap.add_argument("--review", help="검수 파일 경로 (review_top.csv). X 판정 쌍은 candidate에서 제외")
+    ap.add_argument("--upload", action="store_true", help="silver/label_interactions 에 업로드")
+    args = ap.parse_args()
+    products, g, index = load_inputs()
 
     logger.info("③ 주의사항 항목 추출")
     pairs, single_total, unlinked, stats = extract(products, g, index, args.include_inactive, args.subject)
