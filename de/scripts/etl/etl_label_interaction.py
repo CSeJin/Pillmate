@@ -40,6 +40,7 @@
 규칙 버전
   v6: '영향은 없었다·변화가 없었다·차이가 없었다'형 부정문 제외 (#137, 전후 차이는 ../checks/check_label_negation.py)
   v7: '복용하지 말 것' 조항의 설명형 문장(금지 표현 없이 기전·결과만)은 caution, 심각도는 문장 내용으로 (#138, ../checks/check_label_contra_form.py)
+  v8: 근거 문장 선택 — 주장 없는 문장('일관된 증거는 없다') 뒤로, 결과·위험 표현과 주어 성분이 함께 있는 문장 우선 (#139, ../checks/check_label_evidence.py). 판정 변화 없음
 """
 import argparse
 import csv
@@ -56,7 +57,7 @@ from utils_s3 import silver_key, upload_json  # noqa: E402
 
 SOURCE = "식약처 의약품 제품 허가정보 사용상의 주의사항 (규칙 추출)"
 SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
-RULE_VERSION = "label-rules-v7"
+RULE_VERSION = "label-rules-v8"
 
 # ─────────────────────────────────────
 # 1. 조항 / 항목 분리
@@ -468,22 +469,60 @@ def extract(products: list[dict], g: GraphData, index: dict[str, set], include_i
     return pairs, (single_total, combo_total), unlinked, stats
 
 
-def pick_evidence(*counters: Counter) -> str:
-    """가장 많이 나온 근거 문장. 약 이름만 있는 짧은 조각('와파린')보다 문장을 우선"""
+# 근거 문장 선택 (#139). 판정(관계·심각도·candidate)에는 쓰지 않고 표시용으로만 고른다
+# 주장이 없는 문장: '아스피린과의 병용이 … 위험을 감소시킬 수 있다는 일관된 증거는 없다'(소염진통제 공통 문장)
+NO_CLAIM_RE = re.compile(r"(?:증거|근거|자료)[는가]?\s*(?:없|부족|불충분)|알려져\s*있지\s*않|확립되지\s*않|밝혀지지\s*않|연구되지\s*않")
+EVIDENCE_CONTENT_RE = re.compile(
+    r"증가|상승|감소|저하|증강|강화|약화|억제|연장|유발|초래|위험|독성|출혈|주의|감량|조절|모니터|나타날\s*수|일으킬\s*수"
+)
+SUBJECT_SELF_RE = re.compile(r"이\s*약|본\s*제|이\s*제제")
+EVIDENCE_RANKING = True        # check_label_evidence.py가 v7 결과(가장 많이 나온 문장)를 내려고 끔
+
+
+def evidence_score(ev: str, n: int, subject_terms: set[str]) -> tuple:
+    norm = normalize_spelling(ev)
+    return (not NO_CLAIM_RE.search(ev),
+            bool(EVIDENCE_CONTENT_RE.search(ev)),
+            bool(SUBJECT_SELF_RE.search(ev) or any(t in norm for t in subject_terms)),
+            len(ev) >= 20,
+            n)
+
+
+def pick_evidence(*counters: Counter, subject_terms: set[str] = frozenset()) -> str:
+    """근거 문장. 앞 counter부터 보고, 20자 이상 문장이 있는 첫 counter에서 고른다.
+    v8: 주장 없는 문장을 뒤로, 결과·위험 표현 → 주어 성분(또는 '이 약') → 횟수 순. v7: 가장 많이 나온 문장"""
     for c in counters:
-        for ev, _ in c.most_common():
-            if len(ev) >= 20:
-                return ev
+        long = [(ev, n) for ev, n in c.most_common() if len(ev) >= 20]
+        if not long:
+            continue
+        if not EVIDENCE_RANKING:
+            return long[0][0]
+        return max(long, key=lambda x: evidence_score(x[0], x[1], subject_terms))[0]
     for c in counters:
         if c:
             return c.most_common(1)[0][0]
     return ""
 
 
+def subject_terms_of(g: GraphData, code: str) -> set[str]:
+    """주어 성분이 문장에 나올 때의 이름 (build_term_index와 같은 정규화)"""
+    e = g.ingredients.get(code, {})
+    out = set()
+    for n in {e.get("name_kor"), *(e.get("aliases") or [])}:
+        if n and re.search(r"[가-힣]", n):
+            c = normalize_spelling(canon_ingredient(n))
+            out |= {t for t in (c, strip_salt(c)) if len(t) >= MIN_TERM}
+    return out
+
+
 def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -> list[dict]:
     single_total, combo_total = totals if isinstance(totals, tuple) else (totals, Counter())
     rows = []
+    sterms: dict[str, set] = {}
     for (subj, partner, relation), e in pairs.items():
+        if subj not in sterms:
+            sterms[subj] = subject_terms_of(g, subj)
+        st = sterms[subj]
         total = single_total.get((subj, "otc"), 0) + single_total.get((subj, "rx"), 0)
         support = len(e["single"])
         ratio = support / total if total else 0.0
@@ -520,7 +559,8 @@ def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -
             "in_dur_contra": (lo, hi) in g.pairs,
             "terms": ", ".join(k for k, _ in e["terms"].most_common(3)),
             "articles": ", ".join(f"{k}:{v}" for k, v in e["articles"].most_common()),
-            "evidence": (ev := pick_evidence(e["named_evidence"], e["evidence"]) if not support else pick_evidence(e["evidence"])),
+            "evidence": (ev := pick_evidence(e["named_evidence"], e["evidence"], subject_terms=st)
+                         if not support else pick_evidence(e["evidence"], subject_terms=st)),
             "evidence_seq": e["evidence_seq"].get(ev, ""),
             "item_seqs": sorted(e["single"] or e["combo_named"] or e["combo"])[:20],
             "review": "", "reviewed": "",
