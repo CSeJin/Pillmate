@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
 from agents.slot_extractor import is_filler_answer
-from agents.efficacy_filter import allowed_atc, group_cover, herbal_last, outside_group, subgroup_rank, symptom_groups
+from agents.efficacy_filter import allowed_atc, group_cover, has_prefer, herbal_last, outside_group, subgroup_rank, symptom_groups
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -257,6 +257,7 @@ def _retrieve_from_postgresql(
     groups = symptom_groups(user_input.symptoms, request)
     allowed = allowed_atc(user_input.symptoms, request)
     full = len(groups) if groups and len(groups) >= 2 else None
+    prefer = bool(allowed) and has_prefer(user_input.symptoms)
     # 효능군 필터가 켜지면 빠지는 후보가 많아 더 받아 둔다 (#103: saf-05·sym-22는 후보가 2개만 남음)
     outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL * (EFFICACY_REFILL if allowed else 1))
     if not outcome.ok or not outcome.rows:
@@ -264,9 +265,12 @@ def _retrieve_from_postgresql(
 
     results: List[RetrievalResult] = []
     for index, row in enumerate(outcome.rows):
-        # 앞 순위에서 다 채웠으면 더 보강하지 않는다. 증상 묶음이 여럿이면 모두 덮는 후보를 찾을 때까지 더 본다 (#132:
-        # 콧물·기침·열에 앞 순위가 식염수 분무뿐이라 종합감기약이 후보에 들지 못함)
-        if index >= wanted and len(results) >= limit and (full is None or any(r.group_cover >= full for r in results)):
+        # 앞 순위에서 다 채웠으면 더 보강하지 않는다. 다만 받아 둔 행 안에서 더 본다 (#132):
+        # 증상 묶음이 여럿이면 모두 덮는 후보가 나올 때까지(콧물·기침·열에 앞 순위가 식염수 분무뿐),
+        # 하위군 순서가 있는 묶음이면 맨 앞 하위군 후보가 나올 때까지(근육통에 앞 순위가 파스뿐)
+        if (index >= wanted and len(results) >= limit
+                and (full is None or any(r.group_cover >= full for r in results))
+                and (not prefer or any(r.subgroup_rank == 0 for r in results))):
             break
         drug, match_kind = drug_from_de_row(row, drugs)
         if match_kind == "stub":   # drugs.json에 없으면 Neo4j 성분·PostgreSQL 제품 문서로 채운다 (#24)

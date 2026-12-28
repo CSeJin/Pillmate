@@ -99,6 +99,11 @@ def symptom_groups(symptoms: Sequence[str], text: str = "") -> Optional[List[Tup
     return None if groups is None else [_group_atc(g, text) for g in groups]
 
 
+def has_prefer(symptoms: Sequence[str]) -> bool:
+    """증상 묶음 중 하위군 순서(prefer)가 있는 것이 있는지 (#132)."""
+    return any(g.get("prefer") for g in _groups(symptoms) or [])
+
+
 def subgroup_rank(atc_code: str, symptoms: Sequence[str]) -> int:
     """같은 묶음 안의 하위군 순서 (#132, 묶음의 prefer). 작을수록 앞. 제품이 든 묶음들 중 가장 앞 순위,
     prefer 목록에 없거나 prefer가 없는 묶음이면 99."""

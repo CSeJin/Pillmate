@@ -138,3 +138,14 @@ def test_pain_puts_oral_before_counterirritant(monkeypatch):
     rows = [{"item_seq": "1", "name": "카타플라스마", "score": 0.9}, {"item_seq": "2", "name": "아세트아미노펜정", "score": 0.5}]
     atc = {"1": "M02AC", "2": "N02BE01"}
     assert _search(monkeypatch, rows, atc, UserInput(symptoms=["사지 통증"])) == ["아세트아미노펜정", "카타플라스마"]
+
+
+def test_pain_looks_past_pool_for_preferred(monkeypatch):
+    """앞 9개가 모두 파스면 맨 앞 하위군(해열진통제) 후보가 나올 때까지 더 본다 (sym-07·saf-12)."""
+    rows = [{"item_seq": str(i), "name": f"파스{i}", "score": 0.9 - i / 100} for i in range(12)]
+    rows.append({"item_seq": "99", "name": "아세트아미노펜정", "score": 0.3})
+    atc = {str(i): "M02AC" for i in range(12)} | {"99": "N02BE01"}
+    assert _search(monkeypatch, rows, atc, UserInput(symptoms=["사지 통증"]))[0] == "아세트아미노펜정"
+    # 하위군 순서가 없는 묶음은 앞 순위에서 멈춘다
+    atc2 = {str(i): "A07" for i in range(12)} | {"99": "A07"}
+    assert "아세트아미노펜정" not in _search(monkeypatch, rows, atc2, UserInput(symptoms=["성인의 설사"]))
