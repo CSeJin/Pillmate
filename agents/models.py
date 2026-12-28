@@ -51,6 +51,8 @@ class UserInput:
     conditions: List[str] = field(default_factory=list)
     age: Optional[int] = None
     gender: str = "unspecified"
+    # 앞에서 "먹어도 돼?"로 물어보기만 한 약 (current_drug_names에도 들어 있음): 병용금기는 거르고, 성분 중복은 뒤로 보내 안내 (#109)
+    discussed_drug_names: List[str] = field(default_factory=list)
 
 
 @dataclass

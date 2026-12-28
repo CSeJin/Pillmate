@@ -24,6 +24,7 @@ from agents.conversation_formatter import (
     format_mixed_input_note,
     format_recheck_notice,
     with_limit_notice,
+    discussed_notice,
     format_recommendation_message,
     new_safety_facts,
     recommended_names,
@@ -68,7 +69,7 @@ from agents.symptom_utils import dedupe_symptoms_for_chat
 from agents.emergency import EmergencySignal
 from agents.drug_lexicon import korean_names
 from agents.drug_typo import correct_typos
-from agents.followup import apply_stated_facts, followup_pair, rejudge_pair, with_discussed_drugs
+from agents.followup import apply_stated_facts, followup_pair, not_discussed_only, rejudge_pair, with_discussed_drugs
 from agents.service_router import (
     COMMON_RX_DRUGS, RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message,
 )
@@ -289,13 +290,14 @@ class ConversationalAgent:
         if ui.conditions:
             session.confirmed_slots.add("conditions")
 
-    def _apply_turn_plan(self, session: ConversationSession, plan: TurnPlan) -> None:
+    def _apply_turn_plan(self, session: ConversationSession, plan: TurnPlan, text: str = "") -> None:
         names = [x.name for x in self.symptoms if x.name]
         context = " ".join(t.content for t in session.turns if t.role == "user")
         symptoms = list(dict.fromkeys(canonical_symptom(x, names, context) for x in (plan.symptoms or [])))
         patch = UserInput(symptoms=symptoms)
-        if plan.current_drug_names:
-            patch.current_drug_names = plan.current_drug_names
+        drugs = not_discussed_only(plan.current_drug_names, session.service_state.get("last_drug_check"), text)
+        if drugs:
+            patch.current_drug_names = drugs
         if plan.allergies:
             patch.allergies = plan.allergies
         if plan.conditions:
@@ -385,7 +387,7 @@ class ConversationalAgent:
             msg = self._guard_plan_reply(plan.reply) if plan.reply else OFF_TOPIC_MESSAGE
             return self._respond(session, msg)
 
-        self._apply_turn_plan(session, plan)
+        self._apply_turn_plan(session, plan, text)
 
         # 규칙이 놓쳐도 LLM이 응급으로 보면 추천하지 않는다. LLM은 응급을 추가할 수만 있다 (#51)
         if plan.is_emergency:
@@ -482,9 +484,8 @@ class ConversationalAgent:
             )
             if result.decision.recommended:
                 message = with_limit_notice(message)   # 다듬은 뒤에 붙여 문장을 고정 (#85)
-            if discussed:
-                message = (f"※ 앞에서 물어보신 {', '.join(discussed)}을(를) 함께 드실 수 있다고 보고 걸렀습니다. "
-                           f"병용 주의는 약사에게 확인해 주세요. 드시지 않는다면 알려주세요.\n\n{message}")
+            if discussed:   # 병용금기만 거르고 성분 중복은 뒤로 보내 안내 (#109)
+                message = f"{discussed_notice(discussed, result.decision.recommended)}\n\n{message}"
             if rule_notice(review_input):
                 message = f"{rule_notice(review_input)}\n\n{message}"
             session.last_pipeline_summary = message

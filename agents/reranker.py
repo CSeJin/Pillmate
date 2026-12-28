@@ -18,6 +18,7 @@ class RerankedResult:
     risk_level: str = "low"
     rerank_reasons: List[str] = field(default_factory=list)
     needs_extra_verification: bool = False
+    discussed_overlap: list = field(default_factory=list)   # 물어보기만 한 약과 겹치는 성분 (#109)
 
 
 def _confidence_from_score(score: float, matched_count: int, penalty: float) -> float:
@@ -56,6 +57,8 @@ def rerank_results(
             reasons.append(f"neo4j_verdict={risk.neo4j_verdict}")
         if risk.blocked:
             reasons.append("blocked=true (추천 제외)")
+        if risk.discussed_overlap:
+            reasons.append("앞에서 물어본 약과 성분 중복 → 뒤로")
         if not risk.de_safety_verified:
             reasons.append("de_safety_verified=false (Neo4j 미검증)")
         if result.catalog_match == "stub":
@@ -77,8 +80,10 @@ def rerank_results(
                 risk_level=risk.risk_level,
                 rerank_reasons=reasons,
                 needs_extra_verification=needs_extra,
+                discussed_overlap=list(risk.discussed_overlap),
             )
         )
 
-    reranked.sort(key=lambda item: (item.blocked, item.retrieval.deprioritized, -item.final_score))
+    reranked.sort(key=lambda item: (item.blocked, bool(item.discussed_overlap), item.retrieval.deprioritized,
+                                    -item.final_score))
     return reranked
