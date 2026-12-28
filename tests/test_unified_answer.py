@@ -5,11 +5,12 @@ from unittest.mock import patch
 from agents.config import load_config
 from agents.integrations.types import AssessOutcome, DataBackend
 from agents.models import UserInput
-from agents.service_agents import RISK_LABEL, clause_with, handle_drug_check, split_restrictions
+from agents.service_agents import (RISK_LABEL, clause_with, handle_drug_check, merge_restrictions,
+                                   restriction_text, split_restrictions)
 from agents.service_router import route_message
 from tests.test_label_interactions import FakeNeo4j, _Base
 
-ELDERLY = {"type": "restriction", "group": "ELDERLY", "group_name": "노인", "level": "caution",
+ELDERLY = {"type": "restriction", "group": "ELDERLY", "group_name": "노인", "level": "caution", "ingredient": "이부프로펜",
            "message": "노인에게 주의가 필요한 성분입니다 (식약처 노인주의).", "source": "식약처 DUR 성분정보"}
 
 
@@ -49,11 +50,11 @@ class UnifiedAnswerTests(_Base, unittest.TestCase):
         res = self.ask("와파린 먹는데 이부프로펜 먹어도 돼?", graph_cls=AgeUnknownGraph)
         reasons = res.message.split("**판단 근거**")[1].split("**대신")[0]
         self.assertNotIn("노인", reasons)
-        self.assertIn("65세 이상이라면", res.message)
+        self.assertIn("65세 이상이라면: 이부프로펜은 노인에게 주의가 필요한 성분입니다", res.message)   # 어느 성분 때문인지 (#123)
 
         res = self.ask("와파린 먹는데 이부프로펜 먹어도 돼?", user=UserInput(symptoms=[], age=72), graph_cls=AgeUnknownGraph)
         reasons = res.message.split("**판단 근거**")[1].split("**대신")[0]
-        self.assertIn("[노인]", reasons)
+        self.assertIn("[노인] 이부프로펜은 노인에게", reasons)
         self.assertNotIn("65세 이상이라면", res.message)
 
     def test_stated_current_only(self):
@@ -67,6 +68,33 @@ class UnifiedAnswerTests(_Base, unittest.TestCase):
 
 
 class HelperTests(unittest.TestCase):
+    def test_restriction_names_ingredient(self):
+        """환자군 제한 문장에 성분 이름 (#123): 기본 문장은 성분이 주어, DUR 사유 문장은 '성분: 사유', 같은 문장은 한 줄"""
+        rows = [{"code": "PEDIATRIC", "level": "ban", "ingredient": "덱스트로메토르판",
+                 "message": "해당 연령에 사용을 피해야 하는 성분입니다 (식약처 특정연령대금기)."},
+                {"code": "PEDIATRIC", "level": "ban", "ingredient": "클로르페니라민",
+                 "message": "해당 연령에 사용을 피해야 하는 성분입니다 (식약처 특정연령대금기)."},
+                {"code": "ELDERLY", "level": "caution", "ingredient": "디펜히드라민", "message": "항콜린 작용"},
+                {"code": "ELDERLY", "level": "caution", "message": "노인에게 주의가 필요한 성분입니다 (식약처 노인주의)."}]
+        merged = merge_restrictions(rows)
+        self.assertEqual([restriction_text(r) for r in merged], [
+            "덱스트로메토르판·클로르페니라민은 해당 연령에 사용을 피해야 하는 성분입니다 (식약처 특정연령대금기).",
+            "디펜히드라민: 항콜린 작용 / 노인에게 주의가 필요한 성분입니다 (식약처 노인주의)."])   # 환자군마다 한 줄
+
+    def test_pediatric_line_in_answer(self):
+        """복합제의 특정연령대금기: 참고 칸에 성분 이름이 한 줄로 (#123)"""
+        from agents.service_agents import _compose_drug_answer
+        ped = {"group": "소아", "code": "PEDIATRIC", "level": "ban", "source": "식약처 DUR",
+               "message": "해당 연령에 사용을 피해야 하는 성분입니다 (식약처 특정연령대금기)."}
+        rows = [dict(ped, ingredient="덱스트로메토르판"), dict(ped, ingredient="클로르페니라민")]
+        lines = _compose_drug_answer(main="판콜", current=[], risk_key="low", findings=[], restrictions=[],
+                                     conditional=rows, allergy_flag=[], graph_unchecked=False, unmapped=[],
+                                     unrecognized=[], no_meds=True, no_conditions=True, age=None,
+                                     products=[], evid=[])
+        ped_lines = [l for l in lines if "특정연령대금기" in l]
+        self.assertEqual(len(ped_lines), 1)
+        self.assertIn("어린이(나이 확인 필요)라면: 덱스트로메토르판·클로르페니라민은 해당 연령에", ped_lines[0])
+
     def test_risk_labels(self):
         self.assertEqual(list(RISK_LABEL.values()), ["금기", "높음", "보통", "확인 불가", "OK"])
 
