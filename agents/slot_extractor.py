@@ -273,6 +273,11 @@ def is_skip_answer(text: str) -> bool:
     return len(norm) <= rule["max_len"] and any(w in norm for w in rule["contains"])
 
 
+def is_filler_answer(text: str) -> bool:
+    """복용약·알레르기 질문에 "없어요"·"넘어가기"처럼 답만 한 말: 증상·요구가 없어 검색어로 쓰지 않는다 (#132)."""
+    return bool((text or "").strip()) and (_is_negative(text) or is_skip_answer(text))
+
+
 def _is_negative(text: str) -> bool:
     if is_latin(text):   # 한/영 전환 없이 친 "없음"(djqtdma)·"없어요"(djqtdjdy) (#122)
         text = to_hangul(text)

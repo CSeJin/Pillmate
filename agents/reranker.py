@@ -91,5 +91,7 @@ def rerank_results(
 
 
 def rank_key(item: RerankedResult) -> tuple:
-    """재정렬·추천 결정이 함께 쓰는 순서: 차단 → 물어본 약과 성분 겹침(#109) → 생약 제제(#103) → 점수."""
-    return (item.blocked, bool(item.discussed_overlap), item.retrieval.deprioritized, -item.final_score)
+    """재정렬·추천 결정이 함께 쓰는 순서: 차단 → 물어본 약과 성분 겹침(#109) → 생약 제제(#103)
+    → 덮는 증상 묶음 수 → 묶음 안 하위군 순서(#132) → 점수."""
+    return (item.blocked, bool(item.discussed_overlap), item.retrieval.deprioritized,
+            -item.retrieval.group_cover, item.retrieval.subgroup_rank, -item.final_score)

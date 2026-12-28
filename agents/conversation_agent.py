@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import List, Optional
 
 from agents.agent_trace import AgentStep, format_agent_trace, format_turn_reasoning_lines
@@ -44,7 +45,7 @@ from agents.trace_sink import NullTraceSink, TraceSink
 from agents.off_topic import has_off_topic_keyword, is_medical_related
 from agents.slot_extractor import SlotExtractionResult, canonical_symptom
 from agents.hangul_keyboard import is_latin
-from agents.slot_extractor import is_skip_answer
+from agents.slot_extractor import is_filler_answer, is_skip_answer
 from agents.llm_client import begin_turn, extract_symptoms_llm, is_llm_enabled, note_guard, polish_response_llm, turn_summary
 from agents.assertion_guard import guard_polished, strip_assertions, strip_pending
 from agents.llm_orchestrator import (
@@ -571,6 +572,9 @@ class ConversationalAgent:
             self.trace_sink.begin()
         last = session.service_state.get("last_drug_check")
         review_input, discussed = with_discussed_drugs(session.user_input, last)   # 앞서 물어본 약 (#55)
+        said = " ".join(t.content.strip() for t in session.turns
+                        if t.role == "user" and t.content.strip() and not is_filler_answer(t.content))
+        review_input = replace(review_input, request_text=said)   # 슬롯 답 턴에도 앞서 한 요구를 본다 (#132)
         if last:
             session.service_state["last_drug_check"] = {**last, "superseded": True}
         result = run_enhanced_pipeline_core(

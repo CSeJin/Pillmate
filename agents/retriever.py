@@ -5,7 +5,8 @@ import re
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
-from agents.efficacy_filter import allowed_atc, herbal_last, outside_group
+from agents.slot_extractor import is_filler_answer
+from agents.efficacy_filter import allowed_atc, group_cover, has_prefer, herbal_last, outside_group, subgroup_rank, symptom_groups
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -246,10 +247,17 @@ def _retrieve_from_postgresql(
     multiplier: int,
     pool_size: int = 0,
 ) -> Tuple[List[RetrievalResult], VectorSearchOutcome]:
-    queries = build_symptom_queries(user_input, user_text)
+    # 마지막 말이 "없어요" 같은 슬롯 답이면 검색어로 쓰지 않고 앞서 한 말로 찾는다 (#132: 짧은 "없어요"가
+    # 아무 문서와도 점수가 높아 앞 순위를 채움 → rules sym-41 "염좌"에 후보 0개)
+    query_text = (user_input.request_text if is_filler_answer(user_text) else user_text) or ""
+    queries = build_symptom_queries(user_input, query_text)
     wanted = max(top_k * multiplier, top_k)
     limit = max(pool_size, top_k)
-    allowed = allowed_atc(user_input.symptoms)
+    request = user_input.request_text or user_text   # "바르는 소염진통제"처럼 효능군을 좁히는 말 (#132)
+    groups = symptom_groups(user_input.symptoms, request)
+    allowed = allowed_atc(user_input.symptoms, request)
+    full = len(groups) if groups and len(groups) >= 2 else None
+    prefer = bool(allowed) and has_prefer(user_input.symptoms)
     # 효능군 필터가 켜지면 빠지는 후보가 많아 더 받아 둔다 (#103: saf-05·sym-22는 후보가 2개만 남음)
     outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL * (EFFICACY_REFILL if allowed else 1))
     if not outcome.ok or not outcome.rows:
@@ -257,7 +265,12 @@ def _retrieve_from_postgresql(
 
     results: List[RetrievalResult] = []
     for index, row in enumerate(outcome.rows):
-        if index >= wanted and len(results) >= limit:   # 앞 순위에서 다 채웠으면 더 보강하지 않는다
+        # 앞 순위에서 다 채웠으면 더 보강하지 않는다. 다만 받아 둔 행 안에서 더 본다 (#132):
+        # 증상 묶음이 여럿이면 모두 덮는 후보가 나올 때까지(콧물·기침·열에 앞 순위가 식염수 분무뿐),
+        # 하위군 순서가 있는 묶음이면 맨 앞 하위군 후보가 나올 때까지(근육통에 앞 순위가 파스뿐)
+        if (index >= wanted and len(results) >= limit
+                and (full is None or any(r.group_cover >= full for r in results))
+                and (not prefer or any(r.subgroup_rank == 0 for r in results))):
             break
         drug, match_kind = drug_from_de_row(row, drugs)
         if match_kind == "stub":   # drugs.json에 없으면 Neo4j 성분·PostgreSQL 제품 문서로 채운다 (#24)
@@ -294,9 +307,12 @@ def _retrieve_from_postgresql(
                 retrieval_source=outcome.backend.value,
                 de_document_snippet=str(row.get("text") or "")[:200] or None,
                 catalog_match=match_kind,
+                group_cover=group_cover(drug.atc_code, groups),
+                subgroup_rank=subgroup_rank(drug.atc_code, user_input.symptoms) if allowed else 99,
             )
         )
-    results.sort(key=lambda r: r.score, reverse=True)
+    # 여러 증상을 함께 덮는 후보 → 묶음 안에서 앞에 둘 하위군 → 점수 (#132)
+    results.sort(key=lambda r: (-r.group_cover, r.subgroup_rank, -r.score))
     if allowed:   # 같은 효능군 안에서 생약 제제는 뒤로 (#103)
         results = herbal_last(results)
     return results[:limit], outcome

@@ -68,13 +68,72 @@ def group_of(symptom: str) -> Optional[dict]:
     return next((g for g in load_groups() if g["re"].search(symptom or "")), None)
 
 
-def allowed_atc(symptoms: Sequence[str]) -> Optional[Tuple[str, ...]]:
-    """증상들에 맞는 ATC 접두어. 증상이 없거나 묶음 없는 증상이 하나라도 있으면 None (거르지 않음)."""
+@lru_cache(maxsize=1)
+def _text_rules() -> List[dict]:
+    rules = (_data().get("text_rules") or {}).get("rules") or []
+    return [{**r, "res": [re.compile(m) for m in r["all"]], "nots": [re.compile(m) for m in r.get("none", [])]}
+            for r in rules]
+
+
+def _group_atc(group: dict, text: str) -> Tuple[str, ...]:
+    """묶음의 ATC 접두어. 사용자가 한 말이 그 묶음의 문장 규칙에 맞으면(#132: "바르는 소염진통제") 규칙의 ATC로 좁힌다.
+    규칙은 위에서부터 처음 맞는 것 하나만 쓴다."""
+    for rule in _text_rules():
+        if (rule["group"] == group["id"] and text and all(r.search(text) for r in rule["res"])
+                and not any(r.search(text) for r in rule["nots"])):
+            return tuple(rule["atc"])
+    return tuple(group["atc"])
+
+
+def _groups(symptoms: Sequence[str]) -> Optional[List[dict]]:
     names = [s for s in symptoms or [] if (s or "").strip()]
     groups = [group_of(s) for s in names]
     if not names or any(g is None for g in groups):
         return None
-    return tuple(dict.fromkeys(a for g in groups for a in g["atc"]))
+    return list({g["id"]: g for g in groups}.values())
+
+
+def symptom_groups(symptoms: Sequence[str], text: str = "") -> Optional[List[Tuple[str, ...]]]:
+    """증상들이 걸린 묶음마다 ATC 접두어 (같은 묶음은 한 번). 증상이 없거나 묶음 없는 증상이 하나라도 있으면 None."""
+    groups = _groups(symptoms)
+    return None if groups is None else [_group_atc(g, text) for g in groups]
+
+
+def has_prefer(symptoms: Sequence[str]) -> bool:
+    """증상 묶음 중 하위군 순서(prefer)가 있는 것이 있는지 (#132)."""
+    return any(g.get("prefer") for g in _groups(symptoms) or [])
+
+
+def subgroup_rank(atc_code: str, symptoms: Sequence[str]) -> int:
+    """같은 묶음 안의 하위군 순서 (#132, 묶음의 prefer). 작을수록 앞. 제품이 든 묶음들 중 가장 앞 순위,
+    prefer 목록에 없거나 prefer가 없는 묶음이면 99."""
+    code = (atc_code or "").strip().upper()
+    best = 99
+    for g in _groups(symptoms) or []:
+        if not code or not code.startswith(tuple(g["atc"])):
+            continue
+        for i, prefix in enumerate(g.get("prefer") or []):
+            if code.startswith(prefix):
+                best = min(best, i)
+                break
+    return best
+
+
+def allowed_atc(symptoms: Sequence[str], text: str = "") -> Optional[Tuple[str, ...]]:
+    """증상들에 맞는 ATC 접두어. 증상이 없거나 묶음 없는 증상이 하나라도 있으면 None (거르지 않음)."""
+    groups = symptom_groups(symptoms, text)
+    if groups is None:
+        return None
+    return tuple(dict.fromkeys(a for g in groups for a in g))
+
+
+def group_cover(atc_code: str, groups: Optional[List[Tuple[str, ...]]]) -> int:
+    """제품 ATC가 덮는 증상 묶음 수 (#132). 묶음이 2개 이상일 때만 센다(하나면 0): 콧물·기침·열에는
+    세 묶음에 모두 드는 종합감기약(R05X)을 한 묶음뿐인 식염수 분무(R01AX)보다 앞에 둔다."""
+    if not groups or len(groups) < 2:
+        return 0
+    code = (atc_code or "").strip().upper()
+    return sum(1 for g in groups if code and code.startswith(g)) if code else 0
 
 
 ATC_PATH = PATH.with_name("atc_inferred.json")
