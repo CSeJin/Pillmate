@@ -298,3 +298,71 @@ def test_llm_mode_real_allergy_answer_goes_to_llm(llm_chat):
                    allergies=["복숭아"], slots_answered=["allergies"], run_recommendation=True)):
         msg = agent.process_message(s, "복숭아 먹으면 두드러기 나요").message
     assert plans and calls and not msg.startswith("※")
+
+
+# #129 llm 모드: 기다리는 항목은 템플릿 질문, 추천 뒤 새 정보 없는 말은 재추천 없음
+@pytest.fixture
+def llm_plan(chat):
+    from agents.llm_orchestrator import TurnPlan
+    agent, calls = chat
+    box = {"plan": TurnPlan()}
+    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=True), \
+            patch("agents.conversation_agent.orchestrate_turn_llm", side_effect=lambda text, session, **kw: box["plan"]), \
+            patch("agents.conversation_agent.is_llm_enabled", return_value=False):
+        yield agent, calls, box, TurnPlan
+
+
+def test_llm_first_question_is_slot_template(llm_plan):
+    agent, calls, box, TurnPlan = llm_plan
+    box["plan"] = TurnPlan(symptoms=["두통"], slots_answered=["symptoms"],
+                           reply="머리가 아프시군요. 나이와 성별을 알려주실 수 있을까요?")
+    s = agent.create_session()
+    msg = agent.process_message(s, "머리가 아파요").message
+    assert msg.endswith(SLOT_QUESTIONS["current_meds"]) and "나이" not in msg
+    assert s.pending_slot == "current_meds"
+
+
+def _recommended_llm_session(agent, calls):
+    s = agent.create_session()
+    for t in ("머리가 아파요", "없어요", "없음"):
+        agent.process_message(s, t)
+    assert calls == [1]
+    return s
+
+
+def test_llm_no_rerun_without_new_facts(llm_plan):
+    from agents.conversation_formatter import FOLLOW_UP_IDLE_MESSAGE
+    agent, calls, box, TurnPlan = llm_plan
+    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+        s = _recommended_llm_session(agent, calls)
+    box["plan"] = TurnPlan(symptoms=["두통"], run_recommendation=True)   # 앞 증상을 다시 채워 재추천하려 함
+    assert agent.process_message(s, "qwer").message == FOLLOW_UP_IDLE_MESSAGE
+    assert calls == [1]
+
+
+def test_llm_reruns_with_new_symptom(llm_plan):
+    agent, calls, box, TurnPlan = llm_plan
+    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+        s = _recommended_llm_session(agent, calls)
+    box["plan"] = TurnPlan(symptoms=["두통", "기침"], run_recommendation=True)
+    agent.process_message(s, "기침도 나요")
+    assert calls == [1, 1]
+
+
+def test_llm_reruns_when_asked_again(llm_plan):
+    agent, calls, box, TurnPlan = llm_plan
+    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+        s = _recommended_llm_session(agent, calls)
+    box["plan"] = TurnPlan(run_recommendation=True)
+    agent.process_message(s, "다시 추천해 주세요")
+    assert calls == [1, 1]
+
+
+def test_llm_latin_after_recommendation_is_idle_without_llm(llm_plan):
+    from agents.conversation_formatter import FOLLOW_UP_IDLE_MESSAGE
+    agent, calls, box, TurnPlan = llm_plan
+    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+        s = _recommended_llm_session(agent, calls)
+    box["plan"] = TurnPlan(reply="죄송하지만, 'qwer'라는 발화는 이해할 수 없습니다.")
+    assert agent.process_message(s, "qwer").message == FOLLOW_UP_IDLE_MESSAGE
+    assert calls == [1]

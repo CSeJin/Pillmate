@@ -423,6 +423,23 @@ class ConversationalAgent:
         real = [v for v in values if (v or "").strip() and v.strip() not in {"없음", "없어요", "모름"}]
         return bool(real or plan.symptoms or plan.conditions or plan.is_emergency)
 
+    @staticmethod
+    def _plan_has_new_facts(session: ConversationSession, plan) -> bool:
+        """LLM 턴 분석이 지금 세션에 없는 증상·약·알레르기·조건을 찾았는지 (#129). '없음'은 새 정보가 아니다."""
+        ui = session.user_input
+        known = {"symptoms": ui.symptoms, "current_drug_names": ui.current_drug_names,
+                 "allergies": ui.allergies, "conditions": ui.conditions}
+        for name, have in known.items():
+            new = {(v or "").strip() for v in getattr(plan, name) or []} - {"", "없음", "없어요", "모름"}
+            if new - {(v or "").strip() for v in have or []}:
+                return True
+        return False
+
+    def _asks_recommendation(self, session: ConversationSession, text: str) -> bool:
+        """추천을 다시 해 달라거나 증상이 바뀌었다는 말 (규칙 의도). 이때는 새 정보가 없어도 다시 추천한다."""
+        intent = detect_intent(text, has_recommendation=True, pending_slot=session.pending_slot)
+        return intent in {UserIntent.SYMPTOM_CHANGE, UserIntent.REQUEST_RECOMMENDATION}
+
     def _process_message_llm(
         self,
         session: ConversationSession,
@@ -431,6 +448,8 @@ class ConversationalAgent:
         unparsed = self._is_unparsed_slot_answer(session, text)
         if unparsed and is_latin(text):   # 영문 자판 그대로 친 말(qwer)은 LLM에 묻지 않는다 (#122)
             return None
+        if self._last_pipeline_result and is_latin(text) and not self._has_new_facts(text):
+            return None   # 추천 뒤 알아볼 수 없는 영문 입력: 규칙 흐름의 안내 문장 (#129, LLM이 "이해할 수 없습니다"라고 지어내지 않게)
         plan = orchestrate_turn_llm(
             text,
             session,
@@ -466,11 +485,21 @@ class ConversationalAgent:
             msg = self._guard_plan_reply(plan.reply) if plan.reply else OFF_TOPIC_MESSAGE
             return self._respond(session, msg)
 
+        prior_symptoms = list(session.user_input.symptoms)
+        rerun_without_facts = bool(self._last_pipeline_result) and plan.run_recommendation \
+            and not self._plan_has_new_facts(session, plan) and not self._has_new_facts(text) \
+            and not self._asks_recommendation(session, text)
         self._apply_turn_plan(session, plan, text)
 
         # 규칙이 놓쳐도 LLM이 응급으로 보면 추천하지 않는다. LLM은 응급을 추가할 수만 있다 (#51)
         if plan.is_emergency:
             return self._llm_emergency(session, text)
+
+        if rerun_without_facts:   # 추천 뒤 새 정보 없는 말에 같은 추천을 다시 내지 않는다 (#129, rules는 #87)
+            self._stream_turn_trace(UserIntent.UNKNOWN, session, ["새 증상·약·조건 없음: 추천을 다시 실행하지 않음"])
+            session.phase = ConversationPhase.FOLLOW_UP
+            return self._respond(session, FOLLOW_UP_IDLE_MESSAGE if recommended_names(self._last_pipeline_result)
+                                 else FOLLOW_UP_NO_CANDIDATE_MESSAGE)
 
         if self._last_pipeline_result and not plan.run_recommendation:
             if plan.reply:
@@ -489,9 +518,16 @@ class ConversationalAgent:
         if self._clarify_limit_reached(session):
             return self._run_recommendation(session, user_text=text)
 
+        next_slot = get_next_slot(session)
+        if next_slot in SLOT_QUESTIONS and next_slot != "symptoms":
+            # 기다리는 항목은 템플릿 질문으로 묻는다 (#129: LLM이 "나이와 성별"을 묻는데 "없어요"가 복용약 답이 됨)
+            ack = format_first_symptom_ack(session.user_input.symptoms) \
+                if session.user_input.symptoms and not prior_symptoms else ""
+            session.pending_slot = next_slot
+            session.phase = ConversationPhase.CLARIFYING
+            return self._respond(session, (ack + "\n\n" if ack else "") + SLOT_QUESTIONS[next_slot])
         msg = self._guard_plan_reply(plan.reply) if plan.reply else ""
         if not msg:
-            next_slot = get_next_slot(session)
             msg = SLOT_QUESTIONS.get(next_slot or "symptoms", WELCOME_MESSAGE)
         session.phase = ConversationPhase.CLARIFYING
         return self._respond(session, msg)
