@@ -109,13 +109,20 @@ def label_caution_rows() -> list[dict]:
         for x in (m.get("effects") or "").split(", "):
             if x and x not in e["effects"]:
                 e["effects"].append(x)
-        if m.get("evidence") and len(e["evidence"]) < 2:
-            e["evidence"].append(m["evidence"])
-            e["evidence_from"].append(m.get("subject") or a)       # 어느 성분의 허가 문서 문장인지
-            e["evidence_seq"].append(str(m.get("evidence_seq") or ""))   # 그 문장이 나온 제품 (출처 표시용)
+        if m.get("evidence"):
+            # 두 방향(이부프로펜 문서 / 와파린 문서)의 근거 후보. 끝에서 근거 순위(evidence_rank, #139)로 2개 고름
+            e.setdefault("_ev", []).append((-int(m.get("evidence_rank") or 0), len(e.get("_ev", [])), m["evidence"],
+                                            m.get("subject") or a,                 # 어느 성분의 허가 문서 문장인지
+                                            str(m.get("evidence_seq") or "")))     # 그 문장이 나온 제품 (출처 표시용)
         for seq in m.get("item_seqs") or []:
             if seq not in e["item_seqs"] and len(e["item_seqs"]) < 20:
                 e["item_seqs"].append(seq)
+    for e in pairs.values():
+        # 순위가 같으면 읽은 순서(지지 수 많은 행이 앞) 그대로. 순위 없는 옛 silver는 앞의 2개
+        for _, _, ev, src, seq in sorted(e.pop("_ev", []))[:2]:
+            e["evidence"].append(ev)
+            e["evidence_from"].append(src)
+            e["evidence_seq"].append(seq)
     rows = [{**e, "relations": sorted(e["relations"]), "effects": e["effects"][:6]} for e in pairs.values()]
     logger.info(f"  INTERACTS_CAUTION 후보 성분 쌍 {len(rows):,}개 (검수 O {sum(r['reviewed'] for r in rows):,}개)")
     return rows

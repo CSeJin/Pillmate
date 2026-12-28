@@ -479,25 +479,37 @@ SUBJECT_SELF_RE = re.compile(r"이\s*약|본\s*제|이\s*제제")
 EVIDENCE_RANKING = True        # check_label_evidence.py가 v7 결과(가장 많이 나온 문장)를 내려고 끔
 
 
-def evidence_score(ev: str, n: int, subject_terms: set[str]) -> tuple:
+def evidence_score(ev: str, n: int, subject_terms=frozenset(), effects=frozenset()) -> tuple:
+    """근거 후보 순위 (클수록 앞)
+    ① 주장이 있음 ② 그 쌍의 주된 효과(출혈 등)를 말함 ③ 심각 표현 ④ 결과·위험 표현
+    ⑤ 표 머리·잘린 조각이 아님 ⑥ 결과 표현과 함께 주어 성분(또는 '이 약')이 나옴 ⑦ 나온 횟수"""
     norm = normalize_spelling(ev)
+    content = bool(EVIDENCE_CONTENT_RE.search(ev))
     return (not NO_CLAIM_RE.search(ev),
-            bool(EVIDENCE_CONTENT_RE.search(ev)),
-            bool(SUBJECT_SELF_RE.search(ev) or any(t in norm for t in subject_terms)),
+            any(rx.search(ev) for name, rx in EFFECT_RES if name in effects),
+            bool(HIGH_CUE.search(ev)),
+            content,
+            not (ev.startswith("…") or "<표" in ev),
+            content and bool(SUBJECT_SELF_RE.search(ev) or any(t in norm for t in subject_terms)),
             len(ev) >= 20,
             n)
 
 
-def pick_evidence(*counters: Counter, subject_terms: set[str] = frozenset()) -> str:
-    """근거 문장. 앞 counter부터 보고, 20자 이상 문장이 있는 첫 counter에서 고른다.
-    v8: 주장 없는 문장을 뒤로, 결과·위험 표현 → 주어 성분(또는 '이 약') → 횟수 순. v7: 가장 많이 나온 문장"""
+def evidence_rank(ev: str, subject_terms=frozenset(), effects=frozenset()) -> int:
+    """evidence_score의 횟수 앞부분을 정수로 (load_graph가 두 방향 근거 중 앞에 둘 문장을 고를 때 씀)"""
+    return int("".join("1" if x else "0" for x in evidence_score(ev, 0, subject_terms, effects)[:-1]), 2)
+
+
+def pick_evidence(*counters: Counter, subject_terms=frozenset(), effects=frozenset()) -> str:
+    """근거 문장. 앞 counter부터 보고, 20자 이상 문장이 있는 첫 counter에서 evidence_score가 가장 큰 문장.
+    v7(EVIDENCE_RANKING 끔): 가장 많이 나온 문장"""
     for c in counters:
         long = [(ev, n) for ev, n in c.most_common() if len(ev) >= 20]
         if not long:
             continue
         if not EVIDENCE_RANKING:
             return long[0][0]
-        return max(long, key=lambda x: evidence_score(x[0], x[1], subject_terms))[0]
+        return max(long, key=lambda x: evidence_score(x[0], x[1], subject_terms, effects))[0]
     for c in counters:
         if c:
             return c.most_common(1)[0][0]
@@ -523,6 +535,7 @@ def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -
         if subj not in sterms:
             sterms[subj] = subject_terms_of(g, subj)
         st = sterms[subj]
+        top_effects = {k for k, _ in (e["effects"] if e["single"] else e["named_effects"]).most_common(2)}
         total = single_total.get((subj, "otc"), 0) + single_total.get((subj, "rx"), 0)
         support = len(e["single"])
         ratio = support / total if total else 0.0
@@ -559,8 +572,9 @@ def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -
             "in_dur_contra": (lo, hi) in g.pairs,
             "terms": ", ".join(k for k, _ in e["terms"].most_common(3)),
             "articles": ", ".join(f"{k}:{v}" for k, v in e["articles"].most_common()),
-            "evidence": (ev := pick_evidence(e["named_evidence"], e["evidence"], subject_terms=st)
-                         if not support else pick_evidence(e["evidence"], subject_terms=st)),
+            "evidence": (ev := pick_evidence(e["named_evidence"], e["evidence"], subject_terms=st, effects=top_effects)
+                         if not support else pick_evidence(e["evidence"], subject_terms=st, effects=top_effects)),
+            "evidence_rank": evidence_rank(ev, st, top_effects) if EVIDENCE_RANKING else 0,
             "evidence_seq": e["evidence_seq"].get(ev, ""),
             "item_seqs": sorted(e["single"] or e["combo_named"] or e["combo"])[:20],
             "review": "", "reviewed": "",

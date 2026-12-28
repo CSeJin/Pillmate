@@ -61,12 +61,18 @@ def compare(old_rows: list[dict], new_rows: list[dict]) -> dict:
             "no_claim_new": sum(bool(r["candidate"] and E.NO_CLAIM_RE.search(r["evidence"])) for r in new_rows)}
 
 
-def pair_rows(rows: list[dict], a: str, b: str) -> list[dict]:
-    return [r for r in rows if r["candidate"] and ((a in r["subject"] and b in r["partner"]) or (b in r["subject"] and a in r["partner"]))]
+def shown_evidence(rows: list[dict], a: str, b: str) -> tuple[str, str] | None:
+    """그래프에 표시될 첫 근거 (load_graph.label_caution_rows와 같게: 두 방향 candidate 행 중 evidence_rank 큰 것,
+    같으면 읽은 순서 = 지지 수 많은 행). → (어느 성분 문서, 문장)"""
+    cand = [(i, r) for i, r in enumerate(rows) if r["candidate"] and r["evidence"]
+            and ((a in r["subject"] and b in r["partner"]) or (b in r["subject"] and a in r["partner"]))]
+    if not cand:
+        return None
+    _, r = min(cand, key=lambda x: (-int(x[1].get("evidence_rank") or 0), x[0]))
+    return r["subject"], r["evidence"]
 
 
 def write_md(c: dict, old_rows: list[dict], new_rows: list[dict], path: str) -> None:
-    old = {key(r): r for r in old_rows}
     cell = lambda t: (t or "").replace("|", "／")[:180]  # noqa: E731
     lines = ["# 병용 주의 근거 문장 선택 전후 (label-rules-v7 → v8, #139)", "",
              "`de/scripts/checks/check_label_evidence.py` 출력. 같은 silver 입력, 근거 선택 규칙만 다름.", "",
@@ -75,15 +81,14 @@ def write_md(c: dict, old_rows: list[dict], new_rows: list[dict], path: str) -> 
              f"| 판정 열이 다른 행 ({', '.join(JUDGMENT)}) | {len(c['judgment_diff']):,} |",
              f"| 근거가 바뀐 candidate 행 | {len(c['changed']):,} |",
              f"| 주장 없는 문장('증거는 없다' 등)이 근거인 candidate 행 v7 → v8 | {c['no_claim_old']:,} → {c['no_claim_new']:,} |",
-             "", "## 대표 조합", "", "| 조합 (문서 기준 주어 → 상대) | 근거 v7 | 근거 v8 |", "|---|---|---|"]
+             "", "## 대표 조합 (그래프에 표시되는 첫 근거)", "", "| 조합 | 근거 v7 (문서) | 근거 v8 (문서) |", "|---|---|---|"]
     for a, b in PAIRS:
-        rows = pair_rows(new_rows, a, b)
-        if not rows:
+        o, n = shown_evidence(old_rows, a, b), shown_evidence(new_rows, a, b)
+        if n is None:
             lines.append(f"| {a} + {b} | (candidate 없음) | |")
-        for r in rows:
-            o = old.get(key(r), {}).get("evidence", "")
-            same = " (같음)" if o == r["evidence"] else ""
-            lines.append(f"| {r['subject']} → {r['partner']} ({r['relation']}·{r['severity']}) | {cell(o)} | {cell(r['evidence'])}{same} |")
+            continue
+        same = " (같음)" if o == n else ""
+        lines.append(f"| {a} + {b} | {cell(o[1]) if o else ''} ({o[0] if o else ''}) | {cell(n[1])} ({n[0]}){same} |")
     lines += ["", "## 근거가 바뀐 행 (지지 수 상위 40)", "", "| 주어 → 상대 | 근거 v7 | 근거 v8 |", "|---|---|---|"]
     for o, n in sorted(c["changed"], key=lambda x: -int(x[1]["support"] or 0))[:40]:
         lines.append(f"| {n['subject']} → {n['partner']} | {cell(o['evidence'])} | {cell(n['evidence'])} |")

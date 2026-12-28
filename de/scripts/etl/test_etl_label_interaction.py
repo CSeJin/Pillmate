@@ -302,8 +302,13 @@ def test_pick_evidence_order():
     assert E.pick_evidence(Counter({no_claim: 9, content: 1})) == content
     assert E.pick_evidence(Counter({bare: 5, content: 1})) == content          # 결과·위험 표현 우선
     assert E.pick_evidence(Counter({content: 5, named: 1})) == named           # 주어('이 약')가 있는 문장
-    assert E.pick_evidence(Counter({content: 1, "디곡신: 이부프로펜과 병용 시 혈중농도가 증가할 수 있다.": 1}),
-                           subject_terms={"이부프로펜"}).startswith("디곡신")
+    assert E.pick_evidence(Counter({"디곡신과 병용 시 혈중농도가 증가할 수 있다.": 1,
+                                    "디곡신: 이부프로펜과 병용 시 혈중농도가 증가할 수 있다.": 1}),
+                           subject_terms={"이부프로펜"}).startswith("디곡신:")              # 주어 성분 이름
+    pk = "건강한 지원자에서 아스피린 병용 시 이 약의 AUC가 10% 증가하는 경향을 보였다."
+    gi = "아스피린과 병용 시 위장관계 이상반응과 출혈이 나타날 수 있다."
+    assert E.pick_evidence(Counter({pk: 3, gi: 1}), effects={"출혈"}) == gi          # 쌍의 주된 효과를 말하는 문장
+    assert E.evidence_rank(gi, effects={"출혈"}) > E.evidence_rank(pk, effects={"출혈"}) > E.evidence_rank(no_claim)
     assert E.pick_evidence(Counter({"와파린": 3, content: 1})) == content      # 짧은 조각보다 문장
 
 
