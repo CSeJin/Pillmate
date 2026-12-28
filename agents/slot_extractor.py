@@ -143,8 +143,12 @@ def canonical_symptom(term: str, names: Iterable[str], context: str = "") -> str
     for alias, canonical in sorted(SYMPTOM_ALIASES.items(), key=lambda kv: -len(kv[0])):
         if len(alias) >= 2 and alias in norm:
             return canonical
-    # LLM이 "발목 삔 증상"처럼 풀어 쓴 증상어도 규칙 모드의 일상 표현 표로 맞춘다 (#120)
-    return phrase_symptom(term, context) or term
+    # LLM이 "발목 삔 증상"처럼 풀어 쓴 증상어가 효능군 묶음에도 안 걸리면 일상 표현 표로 맞춘다 (#120).
+    # 묶음에 걸리는 말("코가 막힘")은 그대로 둔다: 풀어 쓴 말이 검색어로 더 잘 맞는다 (1319 llm sym-02·13·18·27·37)
+    from agents.efficacy_filter import group_of
+    if group_of(term) is None:
+        return phrase_symptom(term, context) or term
+    return term
 
 SYMPTOM_SPECIFICITY: dict[str, int] = {
     "통증": 1,

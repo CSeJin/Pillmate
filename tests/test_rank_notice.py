@@ -128,6 +128,7 @@ def test_unclear_meds_answer_is_asked_again_once(chat):
 # ④ LLM이 풀어 쓴 증상어를 증상 DB 이름으로
 @pytest.mark.parametrize("term,expected", [
     ("발목 삔 증상", "염좌"), ("삔 발목", "염좌"), ("손목 시큰거림", "관절통: 단일 관절"), ("두통", "두통"),
+    ("코가 막힘", "코가 막힘"), ("잠이 잘 안 와요", "잠이 잘 안 와요"),   # 묶음에 걸리는 말은 검색어로 그대로 둔다
 ])
 def test_llm_symptom_terms_map_to_db_names(term, expected):
     assert canonical_symptom(term, NAMES) == expected
