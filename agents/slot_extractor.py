@@ -109,6 +109,21 @@ def phrase_symptom(text: str, context: str = "") -> Optional[str]:
     return None
 
 
+def specific_over_pain(found: str, text: str, context: str = "") -> str:
+    """일반 증상어 "통증"이 잡혔어도 문장에 구체 증상 이름(치질 등)이 직접 나오면 그쪽을 쓴다 (#103 sym-38).
+    "배가 아파요"처럼 구체 증상 이름이 없으면 그대로 "통증". 앞 대화(context)는 LLM이 부위 없이 "통증"만 줬을 때만 본다."""
+    if found != "통증":
+        return found
+    phrase = phrase_symptom(text or "", context)
+    if phrase and phrase != "통증":
+        return phrase
+    if context and _normalize(text) == "통증":     # 앞 대화는 증상 이름이 직접 나온 경우만 ("치질 때문에…")
+        phrase = phrase_symptom(context, context)
+        if phrase and phrase != "통증" and _normalize(phrase) in _normalize(context):
+            return phrase
+    return found
+
+
 def _core_symptom_map(names: Iterable[str]) -> dict[str, dict[str, str]]:
     """핵심어 → {"adult": DB 이름, "child": DB 이름}."""
     out: dict[str, dict[str, str]] = {}
@@ -131,18 +146,19 @@ def canonical_symptom(term: str, names: Iterable[str], context: str = "") -> str
     """LLM·사용자가 쓴 증상어를 증상 DB 이름으로 맞춘다. 못 맞추면 그대로."""
     names = list(names)
     if term in names:
-        return term
+        return specific_over_pain(term, term, context)
     norm = _normalize(term)
     for alias, canonical in sorted(SYMPTOM_ALIASES.items(), key=lambda kv: -len(kv[0])):
         if alias == norm:
-            return canonical
+            return specific_over_pain(canonical, term, context)
     child = any(c in _normalize(context + term) for c in _CHILD_CUES)
     for core, variants in sorted(_core_symptom_map(names).items(), key=lambda kv: -len(kv[0])):
         if _normalize(core) in norm:
-            return variants.get("child" if child else "adult") or next(iter(variants.values()))
+            return specific_over_pain(variants.get("child" if child else "adult") or next(iter(variants.values())),
+                                      term, context)
     for alias, canonical in sorted(SYMPTOM_ALIASES.items(), key=lambda kv: -len(kv[0])):
         if len(alias) >= 2 and alias in norm:
-            return canonical
+            return specific_over_pain(canonical, term, context)
     # LLM이 "발목 삔 증상"처럼 풀어 쓴 증상어가 효능군 묶음에도 안 걸리면 일상 표현 표로 맞춘다 (#120).
     # 묶음에 걸리는 말("코가 막힘")은 그대로 둔다: 풀어 쓴 말이 검색어로 더 잘 맞는다 (1319 llm sym-02·13·18·27·37)
     from agents.efficacy_filter import group_of
@@ -274,6 +290,8 @@ def _extract_symptoms(text: str, symptoms: List[Symptom]) -> List[str]:
         phrase = phrase_symptom(text)
         if phrase:
             found.append(phrase)
+    elif found == ["통증"]:
+        found = [specific_over_pain("통증", text)]
 
     if re.search(r"(?<![손발])목", norm) and any(k in norm for k in ("아파", "아프", "아픈", "통증", "따끔")):
         if "목 통증" not in found:
