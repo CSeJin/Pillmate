@@ -5,18 +5,18 @@ from unittest.mock import patch
 
 import pytest
 
-import agents.contraindication as C
-from agents.config import load_config
-from agents.contraindication import check_drug_contraindication
-from agents.conversation_agent import ConversationalAgent
-from agents.conversation_formatter import SLOT_QUESTIONS, SLOT_RETRY_QUESTIONS, caution_notice
-from agents.efficacy_filter import allowed_atc
+import agents.safety.contraindication as C
+from agents.core.config import load_config
+from agents.safety.contraindication import check_drug_contraindication
+from agents.conversation.conversation_agent import ConversationalAgent
+from agents.conversation.conversation_formatter import SLOT_QUESTIONS, SLOT_RETRY_QUESTIONS, caution_notice
+from agents.pipeline.efficacy_filter import allowed_atc
 from agents.integrations.types import AssessOutcome, DataBackend
-from agents.loader import load_symptoms
-from agents.models import Drug, RetrievalResult, UserInput
-from agents.recommendation_agent import decide_recommendations
-from agents.reranker import RerankedResult
-from agents.slot_extractor import canonical_symptom
+from agents.core.loader import load_symptoms
+from agents.core.models import Drug, RetrievalResult, UserInput
+from agents.pipeline.recommendation_agent import decide_recommendations
+from agents.pipeline.reranker import RerankedResult
+from agents.conversation.slot_extractor import canonical_symptom
 
 SYMPTOMS = load_symptoms(load_config().data_dir / "symptoms.json")
 NAMES = [s.name for s in SYMPTOMS]
@@ -98,11 +98,11 @@ def _result(names):
 def chat():
     calls: list = []
     with patch.dict(os.environ, OFF), \
-            patch("agents.conversation_agent.run_enhanced_pipeline_core",
+            patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core",
                   side_effect=lambda ui, *a, **k: calls.append(1) or _result(["타이레놀정"])), \
-            patch("agents.conversation_agent.format_recommendation_message",
+            patch("agents.conversation.conversation_agent.format_recommendation_message",
                   side_effect=lambda r, topic_ack="": "추천: 타이레놀정"), \
-            patch("agents.conversation_agent.provenance_to_dict", return_value={}):
+            patch("agents.conversation.conversation_agent.provenance_to_dict", return_value={}):
         yield ConversationalAgent([], SYMPTOMS, config=load_config()), calls
 
 
@@ -141,7 +141,7 @@ def test_sprain_term_keeps_efficacy_filter_on():
 
 # #122 넘어가겠다고 할 때까지 다시 묻고, 넘어가면 확인 못 했다는 안내
 def test_unclear_allergy_is_asked_until_skipped(chat):
-    from agents.conversation_formatter import SKIP_HINT
+    from agents.conversation.conversation_formatter import SKIP_HINT
     agent, calls = chat
     s = agent.create_session()
     agent.process_message(s, "머리가 아파요")
@@ -161,14 +161,14 @@ def test_unclear_allergy_is_asked_until_skipped(chat):
     "안알려줘", "안알려줌", "기억안남", "기억 안나는데", "기억이 안나요",
 ])
 def test_skip_words(skip):
-    from agents.slot_extractor import is_skip_answer
+    from agents.conversation.slot_extractor import is_skip_answer
     assert is_skip_answer(skip)
 
 
 @pytest.mark.parametrize("text", ["없음", "타이레놀", "아스피린 알레르기", "qwer", "djqtdma", "모르핀",
                                   "타이레놀 먹었는지 기억이 잘 모르겠어요"])
 def test_not_skip_words(text):
-    from agents.slot_extractor import is_skip_answer
+    from agents.conversation.slot_extractor import is_skip_answer
     assert not is_skip_answer(text)
 
 
@@ -182,7 +182,7 @@ def test_dont_know_is_skip_not_none(chat):
 
 
 def test_skipped_meds_then_allergy_question(chat):
-    from agents.conversation_formatter import SKIP_ACK
+    from agents.conversation.conversation_formatter import SKIP_ACK
     agent, calls = chat
     s = agent.create_session()
     agent.process_message(s, "머리가 아파요")
@@ -218,7 +218,7 @@ def test_answered_slots_have_no_unverified_notice(chat):
 
 
 def test_unverified_notice_text():
-    from agents.conversation_formatter import unverified_notice
+    from agents.conversation.conversation_formatter import unverified_notice
     assert unverified_notice([]) == ""
     assert unverified_notice(["allergies", "current_meds"]).startswith("※ 드시는 약과 알레르기를 확인하지 못한")
     assert "드시는 약이 있으면" in unverified_notice(["current_meds"])
@@ -230,7 +230,7 @@ def test_unverified_notice_text():
     ("dlqnvmfhvps", "이부프로펜"), ("rhkswjf", "관절"), ("qwer", "ㅂㅈㄷㄱ"),
 ])
 def test_to_hangul(typed, hangul):
-    from agents.hangul_keyboard import to_hangul
+    from agents.conversation.hangul_keyboard import to_hangul
     assert to_hangul(typed) == hangul
 
 
@@ -238,7 +238,7 @@ def test_to_hangul(typed, hangul):
     ("djqtdma", True), ("djqtdjdy", True), ("djqtdj", True), ("qwer", False), ("asdf", False),
 ])
 def test_latin_typed_negative(text, negative):
-    from agents.slot_extractor import _is_negative
+    from agents.conversation.slot_extractor import _is_negative
     assert _is_negative(text) is negative
 
 
@@ -262,7 +262,7 @@ def _at_allergy_question(agent):
 
 @pytest.fixture
 def llm_chat(chat):
-    from agents.llm_orchestrator import TurnPlan
+    from agents.llm.llm_orchestrator import TurnPlan
     agent, calls = chat
     s = _at_allergy_question(agent)
     plans: list = []
@@ -270,9 +270,9 @@ def llm_chat(chat):
     def orchestrate(text, session, **kw):
         plans.append(text)
         return TurnPlan(allergies=["없음"], slots_answered=["allergies"], run_recommendation=True)   # 엉뚱한 답에 '없음'을 채움
-    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=True), \
-            patch("agents.conversation_agent.orchestrate_turn_llm", side_effect=orchestrate), \
-            patch("agents.conversation_agent.is_llm_enabled", return_value=False):
+    with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=True), \
+            patch("agents.conversation.conversation_agent.orchestrate_turn_llm", side_effect=orchestrate), \
+            patch("agents.conversation.conversation_agent.is_llm_enabled", return_value=False):
         yield agent, calls, plans, s
 
 
@@ -291,9 +291,9 @@ def test_llm_mode_hangul_garbage_with_filled_none_is_asked_again(llm_chat):
 
 
 def test_llm_mode_real_allergy_answer_goes_to_llm(llm_chat):
-    from agents.llm_orchestrator import TurnPlan
+    from agents.llm.llm_orchestrator import TurnPlan
     agent, calls, plans, s = llm_chat
-    with patch("agents.conversation_agent.orchestrate_turn_llm",
+    with patch("agents.conversation.conversation_agent.orchestrate_turn_llm",
                side_effect=lambda text, session, **kw: plans.append(text) or TurnPlan(
                    allergies=["복숭아"], slots_answered=["allergies"], run_recommendation=True)):
         msg = agent.process_message(s, "복숭아 먹으면 두드러기 나요").message
@@ -303,12 +303,12 @@ def test_llm_mode_real_allergy_answer_goes_to_llm(llm_chat):
 # #129 llm 모드: 기다리는 항목은 템플릿 질문, 추천 뒤 새 정보 없는 말은 재추천 없음
 @pytest.fixture
 def llm_plan(chat):
-    from agents.llm_orchestrator import TurnPlan
+    from agents.llm.llm_orchestrator import TurnPlan
     agent, calls = chat
     box = {"plan": TurnPlan()}
-    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=True), \
-            patch("agents.conversation_agent.orchestrate_turn_llm", side_effect=lambda text, session, **kw: box["plan"]), \
-            patch("agents.conversation_agent.is_llm_enabled", return_value=False):
+    with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=True), \
+            patch("agents.conversation.conversation_agent.orchestrate_turn_llm", side_effect=lambda text, session, **kw: box["plan"]), \
+            patch("agents.conversation.conversation_agent.is_llm_enabled", return_value=False):
         yield agent, calls, box, TurnPlan
 
 
@@ -331,9 +331,9 @@ def _recommended_llm_session(agent, calls):
 
 
 def test_llm_no_rerun_without_new_facts(llm_plan):
-    from agents.conversation_formatter import FOLLOW_UP_IDLE_MESSAGE
+    from agents.conversation.conversation_formatter import FOLLOW_UP_IDLE_MESSAGE
     agent, calls, box, TurnPlan = llm_plan
-    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+    with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=False):
         s = _recommended_llm_session(agent, calls)
     box["plan"] = TurnPlan(symptoms=["두통"], run_recommendation=True)   # 앞 증상을 다시 채워 재추천하려 함
     assert agent.process_message(s, "qwer").message == FOLLOW_UP_IDLE_MESSAGE
@@ -342,7 +342,7 @@ def test_llm_no_rerun_without_new_facts(llm_plan):
 
 def test_llm_reruns_with_new_symptom(llm_plan):
     agent, calls, box, TurnPlan = llm_plan
-    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+    with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=False):
         s = _recommended_llm_session(agent, calls)
     box["plan"] = TurnPlan(symptoms=["두통", "기침"], run_recommendation=True)
     agent.process_message(s, "기침도 나요")
@@ -351,7 +351,7 @@ def test_llm_reruns_with_new_symptom(llm_plan):
 
 def test_llm_reruns_when_asked_again(llm_plan):
     agent, calls, box, TurnPlan = llm_plan
-    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+    with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=False):
         s = _recommended_llm_session(agent, calls)
     box["plan"] = TurnPlan(run_recommendation=True)
     agent.process_message(s, "다시 추천해 주세요")
@@ -359,9 +359,9 @@ def test_llm_reruns_when_asked_again(llm_plan):
 
 
 def test_llm_latin_after_recommendation_is_idle_without_llm(llm_plan):
-    from agents.conversation_formatter import FOLLOW_UP_IDLE_MESSAGE
+    from agents.conversation.conversation_formatter import FOLLOW_UP_IDLE_MESSAGE
     agent, calls, box, TurnPlan = llm_plan
-    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=False):
+    with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=False):
         s = _recommended_llm_session(agent, calls)
     box["plan"] = TurnPlan(reply="죄송하지만, 'qwer'라는 발화는 이해할 수 없습니다.")
     assert agent.process_message(s, "qwer").message == FOLLOW_UP_IDLE_MESSAGE

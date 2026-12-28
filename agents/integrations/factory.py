@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agents.config import AppConfig
+from agents.core.config import AppConfig
 from agents.integrations.graph_client import (
     DisabledGraphClient,
     DrugGraphClient,

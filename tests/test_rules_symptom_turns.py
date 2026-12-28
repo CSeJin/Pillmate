@@ -5,16 +5,16 @@ from unittest.mock import patch
 
 import pytest
 
-from agents.config import load_config
-from agents.conversation_agent import ConversationalAgent
-from agents.conversation_formatter import (
+from agents.core.config import load_config
+from agents.conversation.conversation_agent import ConversationalAgent
+from agents.conversation.conversation_formatter import (
     CLOSING_MESSAGE, FOLLOW_UP_IDLE_MESSAGE, FOLLOW_UP_NO_CANDIDATE_MESSAGE, SLOT_QUESTIONS, SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL,
 )
-from agents.efficacy_filter import group_of
-from agents.intent_detector import UserIntent, detect_intent
-from agents.loader import load_symptoms
-from agents.models import ConversationPhase, UserInput
-from agents.slot_extractor import extract_slots_from_message, load_symptom_phrases
+from agents.pipeline.efficacy_filter import group_of
+from agents.conversation.intent_detector import UserIntent, detect_intent
+from agents.core.loader import load_symptoms
+from agents.core.models import ConversationPhase, UserInput
+from agents.conversation.slot_extractor import extract_slots_from_message, load_symptom_phrases
 
 SYMPTOMS = load_symptoms(load_config().data_dir / "symptoms.json")
 NAMES = {s.name for s in SYMPTOMS}
@@ -93,10 +93,10 @@ def agent():
         return _result(["타이레놀정"])
 
     with patch.dict(os.environ, OFF), \
-            patch("agents.conversation_agent.run_enhanced_pipeline_core", side_effect=run), \
-            patch("agents.conversation_agent.format_recommendation_message",
+            patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core", side_effect=run), \
+            patch("agents.conversation.conversation_agent.format_recommendation_message",
                   side_effect=lambda r, topic_ack="": "추천: 타이레놀정"), \
-            patch("agents.conversation_agent.provenance_to_dict", return_value={}):
+            patch("agents.conversation.conversation_agent.provenance_to_dict", return_value={}):
         yield ConversationalAgent([], SYMPTOMS, config=load_config()), calls
 
 
@@ -146,7 +146,7 @@ def test_no_new_facts_after_recommendation_does_not_rerun(agent, text):
 def test_no_candidate_keeps_referral_on_idle_turn(agent):
     chat, calls = agent
     session = chat.create_session()
-    with patch("agents.conversation_agent.run_enhanced_pipeline_core",
+    with patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core",
                side_effect=lambda ui, *a, **k: calls.append(list(ui.symptoms)) or _result([])):
         for t in ("머리가 아파요", "없어요", "없어요"):
             chat.process_message(session, t)

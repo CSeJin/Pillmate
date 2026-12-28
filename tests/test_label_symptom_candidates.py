@@ -32,7 +32,7 @@ def test_specs_cover_40_cases():
 
 
 def test_ranking_capture_keeps_service_result(monkeypatch):
-    from agents import retriever
+    from agents.pipeline import retriever
     from evaluation.run import capture_ranking
 
     calls = []

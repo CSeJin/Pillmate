@@ -1,8 +1,8 @@
 """답 없이 "기다려 주세요"로 끝나는 답 차단 (#57)."""
 import pytest
 
-from agents.assertion_guard import ASK_DRUG_NOTICE, strip_pending
-from agents.service_router import COMMON_RX_DRUGS, ServiceIntent, route_message
+from agents.safety.assertion_guard import ASK_DRUG_NOTICE, strip_pending
+from agents.conversation.service_router import COMMON_RX_DRUGS, ServiceIntent, route_message
 
 LEXICON = sorted(COMMON_RX_DRUGS, key=len, reverse=True)
 

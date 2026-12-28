@@ -153,7 +153,7 @@ def turn_record(user: str, reply: str, trace: Optional[dict], sources: Optional[
         steps.append(item)
     llm = (trace or {}).get("llm") or {}
     symptoms = list((((trace or {}).get("user_context") or {}).get("symptoms") or {}).get("values") or [])
-    from agents.efficacy_filter import allowed_atc   # 효능군 필터가 켜졌는지 (#88·#103 진단용)
+    from agents.pipeline.efficacy_filter import allowed_atc   # 효능군 필터가 켜졌는지 (#88·#103 진단용)
     return {
         "user": user,
         "reply": (reply or "")[:400],
@@ -205,7 +205,7 @@ def is_terminal(data_sources: Optional[dict], trace: Optional[dict]) -> bool:
 
 
 def llm_status() -> tuple[bool, str]:
-    from agents.llm_client import get_api_key, is_llm_enabled
+    from agents.llm.llm_client import get_api_key, is_llm_enabled
     key = get_api_key()
     return is_llm_enabled(), f"USE_LLM={os.getenv('USE_LLM')}, OPENAI_API_KEY={'있음(' + str(len(key)) + '자)' if key else '없음'}"
 
@@ -237,8 +237,7 @@ def graph_unavailable():
     """profile.graph_down: 그래프 조회가 실패한 상황을 재현한다 (#24-2, 판정 UNKNOWN 문항)."""
     from unittest.mock import patch
 
-    from agents import service_agents
-
+    from agents.conversation import service_agents
     failed = ("failed", [], [], "Graph DB 조회 실패: 평가셋 graph_down", [], None)
     return patch.object(service_agents, "_graph_check", return_value=failed)
 
@@ -248,8 +247,7 @@ def capture_ranking(ranked: list):
     """검색 순위 기록 (#40). 서비스는 후보 top_k*배수개를 점수순으로 정렬한 뒤 top_k개(앞 후보가 모두 제외될 때
     이어서 볼 후보까지면 pool_size개, #75)만 남긴다. 같은 후보 수로 검색해 정렬된 전체를 ranked에 담고(중복 제거),
     서비스에는 원래 개수만 돌려준다."""
-    from agents import retriever
-
+    from agents.pipeline import retriever
     original = retriever._retrieve_from_postgresql
 
     def wrapped(user_input, drugs, top_k, *, multiplier, **kwargs):
@@ -267,8 +265,7 @@ def capture_ranking(ranked: list):
 @contextmanager
 def capture_validation(errors: list):
     """출력 검증 실패 사유 기록 (#44). 앱 코드는 고치지 않고 바깥에서 감싼다."""
-    from agents import enhanced_pipeline
-
+    from agents.pipeline import enhanced_pipeline
     original = enhanced_pipeline.validate_decision
 
     def wrapped(*args, **kwargs):
@@ -294,8 +291,8 @@ def git_commit() -> str:
 
 
 def run_case(case: dict, mode: str, timings: Timings, catalog) -> CaseResult:
-    from agents.chat_service import create_chat, send_message
-    from agents.config import load_config
+    from agents.conversation.chat_service import create_chat, send_message
+    from agents.core.config import load_config
 
     bundle, _ = create_chat(load_config())
     profile = case.get("profile") or {}
@@ -397,7 +394,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
     args = ap.parse_args(argv)
 
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     spec = json.loads(args.cases.read_text(encoding="utf-8"))
@@ -433,8 +430,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print("[llm] OPENAI_API_KEY 없음 → 건너뜀")
                 continue
             with env(MODES[mode]):
-                from agents.chat_service import create_chat, send_message
-                from agents.config import load_config as _cfg
+                from agents.conversation.chat_service import create_chat, send_message
+                from agents.core.config import load_config as _cfg
 
                 enabled, detail = llm_status()
                 print(f"[{mode}] LLM {'켜짐' if enabled else '꺼짐'} ({detail})")
@@ -480,7 +477,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if failed:
                     print(f"  ⚠️ LLM 실패 {sum(failed.values())}회 {dict(failed)} → 해당 턴은 규칙 기반으로 처리됨")
                 if mode == "llm":
-                    from agents.llm_client import llm_model
+                    from agents.llm.llm_client import llm_model
 
                     runs[mode]["model"] = llm_model()
                     runs[mode]["llm_by_purpose"] = summarize_usage([u for r in results[before:] for u in r.llm_usage])

@@ -2,15 +2,15 @@
 import unittest
 from unittest.mock import patch
 
-from agents.config import load_config
+from agents.core.config import load_config
 from agents.integrations.graph_client import MockGraphClient
 from agents.integrations.vector_client import MockVectorClient
-from agents.service_agents import _de_products
+from agents.conversation.service_agents import _de_products
 
 
 class NoCatalogTests(unittest.TestCase):
     def test_chat_has_no_catalog(self):
-        from agents.chat_service import create_chat
+        from agents.conversation.chat_service import create_chat
 
         bundle, _ = create_chat(load_config())
         self.assertEqual(bundle.agent.drugs, [])

@@ -2,11 +2,11 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
-from agents import retriever
-from agents.efficacy_filter import allowed_atc, group_cover, symptom_groups
+from agents.pipeline import retriever
+from agents.pipeline.efficacy_filter import allowed_atc, group_cover, symptom_groups
 from agents.integrations.types import DataBackend, VectorSearchOutcome
-from agents.models import Drug, RetrievalResult, UserInput
-from agents.reranker import RerankedResult, rank_key
+from agents.core.models import Drug, RetrievalResult, UserInput
+from agents.pipeline.reranker import RerankedResult, rank_key
 
 COLD = ["코 충혈 분비물", "성인의 기침", "발열"]   # sym-15
 
@@ -114,13 +114,13 @@ def test_filler_answer_not_used_as_query(monkeypatch):
 
 
 def test_filler_answer():
-    from agents.slot_extractor import is_filler_answer
+    from agents.conversation.slot_extractor import is_filler_answer
     assert is_filler_answer("없어요") and is_filler_answer("djqtdma") and is_filler_answer("넘어가기")
     assert not is_filler_answer("발목을 삐었어요") and not is_filler_answer("")
 
 
 def test_subgroup_rank_prefer():
-    from agents.efficacy_filter import subgroup_rank
+    from agents.pipeline.efficacy_filter import subgroup_rank
     assert subgroup_rank("N02BE01", ["사지 통증"]) < subgroup_rank("M02AA10", ["사지 통증"]) < subgroup_rank("M02AC", ["사지 통증"])
     assert subgroup_rank("R05DA09", ["마른기침"]) < subgroup_rank("R05X", ["마른기침"])
     assert subgroup_rank("D01AC01", ["무좀"]) < subgroup_rank("D01AE14", ["무좀"])   # 시클로피록스 네일라카는 뒤

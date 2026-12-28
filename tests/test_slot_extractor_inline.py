@@ -1,7 +1,7 @@
 import unittest
 
-from agents.models import UserInput
-from agents.slot_extractor import extract_slots_from_message
+from agents.core.models import UserInput
+from agents.conversation.slot_extractor import extract_slots_from_message
 
 
 class InlineDeclarationTests(unittest.TestCase):

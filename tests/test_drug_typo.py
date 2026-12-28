@@ -1,10 +1,10 @@
 """오타 약 이름 보정과 미인식 상대 약 (#54)."""
 import pytest
 
-from agents.drug_typo import correct_typos, unrecognized_operands
-from agents.service_agents import handle_drug_check
-from agents.service_router import COMMON_RX_DRUGS, ServiceIntent, route_message
-from agents.models import UserInput
+from agents.pipeline.drug_typo import correct_typos, unrecognized_operands
+from agents.conversation.service_agents import handle_drug_check
+from agents.conversation.service_router import COMMON_RX_DRUGS, ServiceIntent, route_message
+from agents.core.models import UserInput
 
 LEXICON = sorted(COMMON_RX_DRUGS, key=len, reverse=True)
 

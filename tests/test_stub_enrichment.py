@@ -2,15 +2,15 @@
 import unittest
 from dataclasses import replace
 
-from agents.config import load_config
+from agents.core.config import load_config
 from agents.integrations.context import DeIntegrationContext
 from agents.integrations.graph_client import MockGraphClient
 from agents.integrations.mapping import drug_from_de_row, enrich_from_de
 from agents.integrations.vector_client import MockVectorClient
-from agents.models import UserInput
-from agents.recommendation_agent import decide_recommendations
-from agents.reranker import rerank_results
-from agents.retriever import retrieve_candidates
+from agents.core.models import UserInput
+from agents.pipeline.recommendation_agent import decide_recommendations
+from agents.pipeline.reranker import rerank_results
+from agents.pipeline.retriever import retrieve_candidates
 
 ROW = {"item_seq": "900000001", "name": "설멈츄정", "score": 0.9, "doc_type": "drug_efficacy", "text": "설사"}
 INFO = {"name": "설멈츄정", "item_seq": "900000001",
@@ -66,18 +66,18 @@ class EnrichTests(unittest.TestCase):
         """허가정보에 ATC가 없으면 같은 성분 구성 제품에서 추정한 ATC를 쓴다 (#121)."""
         from unittest.mock import patch
         stub, _ = drug_from_de_row(ROW, [])
-        with patch("agents.efficacy_filter.inferred_atc", return_value={"900000001": "A07BB"}):
+        with patch("agents.pipeline.efficacy_filter.inferred_atc", return_value={"900000001": "A07BB"}):
             drug, _ = enrich_from_de(stub, ROW, vector=vector(), graph=MockGraphClient())
         self.assertEqual((drug.atc_code, drug.atc_inferred), ("A07BB", True))
 
 
 class PipelineTests(unittest.TestCase):
     def test_enriched_candidate_is_recommendable(self):
-        cfg = replace(load_config(), use_de_vector=True, use_de_graph=True, use_chroma=False, de_mock=True)
+        cfg = replace(load_config(), use_de_vector=True, use_de_graph=True, de_mock=True)
         ctx = DeIntegrationContext(vector=vector(), graph=MockGraphClient(atc_map={"900000001": "A07BB"}),
                                    fallback_legacy=False, prefer_de=True)
         ui = UserInput(symptoms=["성인의 설사"], current_drug_names=["없음"], allergies=["없음"])
-        retrieved, _, _ = retrieve_candidates(ui, [], top_k=3, config=cfg, de_ctx=ctx, user_text="설사", use_chroma=False)
+        retrieved, _, _ = retrieve_candidates(ui, [], top_k=3, config=cfg, de_ctx=ctx, user_text="설사")
         self.assertEqual([r.catalog_match for r in retrieved], ["de"])
         reranked = rerank_results(ui, retrieved, [], graph_client=ctx.graph, de_fallback_legacy=False)
         self.assertFalse(reranked[0].needs_extra_verification, reranked[0].rerank_reasons)
@@ -115,11 +115,10 @@ class PermitUsageTests(unittest.TestCase):
     def test_missing_dosage_uses_template(self):
         from types import SimpleNamespace
 
-        from agents.conversation_formatter import NO_DOSAGE, format_recommendation_message
+        from agents.conversation.conversation_formatter import NO_DOSAGE, format_recommendation_message
 
         stub, _ = drug_from_de_row(ROW, [])
         stub.dosage = ""
         rec = SimpleNamespace(retrieval=SimpleNamespace(drug=stub, matched_symptoms=["설사"]), risk_level="low")
-        result = SimpleNamespace(is_emergency=False, user_input=UserInput(symptoms=["설사"]), symptom_context=[],
-                                 decision=SimpleNamespace(recommended=[rec], rejected=[], messages=[]))
+        result = SimpleNamespace(is_emergency=False, user_input=UserInput(symptoms=["설사"]), decision=SimpleNamespace(recommended=[rec], rejected=[], messages=[]))
         self.assertIn(f"**복용법** {NO_DOSAGE}", format_recommendation_message(result))

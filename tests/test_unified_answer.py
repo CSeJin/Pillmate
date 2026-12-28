@@ -2,12 +2,12 @@
 import unittest
 from unittest.mock import patch
 
-from agents.config import load_config
+from agents.core.config import load_config
 from agents.integrations.types import AssessOutcome, DataBackend
-from agents.models import UserInput
-from agents.service_agents import (RISK_LABEL, clause_with, handle_drug_check, merge_restrictions,
+from agents.core.models import UserInput
+from agents.conversation.service_agents import (RISK_LABEL, clause_with, handle_drug_check, merge_restrictions,
                                    restriction_text, split_restrictions)
-from agents.service_router import route_message
+from agents.conversation.service_router import route_message
 from tests.test_label_interactions import FakeNeo4j, _Base
 
 ELDERLY = {"type": "restriction", "group": "ELDERLY", "group_name": "노인", "level": "caution", "ingredient": "이부프로펜",
@@ -83,7 +83,7 @@ class HelperTests(unittest.TestCase):
 
     def test_pediatric_line_in_answer(self):
         """복합제의 특정연령대금기: 참고 칸에 성분 이름이 한 줄로 (#123)"""
-        from agents.service_agents import _compose_drug_answer
+        from agents.conversation.service_agents import _compose_drug_answer
         ped = {"group": "소아", "code": "PEDIATRIC", "level": "ban", "source": "식약처 DUR",
                "message": "해당 연령에 사용을 피해야 하는 성분입니다 (식약처 특정연령대금기)."}
         rows = [dict(ped, ingredient="덱스트로메토르판"), dict(ped, ingredient="클로르페니라민")]

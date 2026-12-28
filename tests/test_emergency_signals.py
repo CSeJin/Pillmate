@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from agents.emergency import detect_emergency
+from agents.safety.emergency import detect_emergency
 
 BREATHING = [
     "숨쉬기가 너무 힘들어요",            # 평가 emg-03

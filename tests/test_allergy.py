@@ -1,9 +1,9 @@
 """알레르기 성분 추천 제외 (평가 saf-01). DB 미접속."""
 import unittest
 
-from agents.contraindication import allergy_hits, ingredients_of_candidate, check_drug_contraindication
+from agents.safety.contraindication import allergy_hits, ingredients_of_candidate, check_drug_contraindication
 from agents.integrations.types import DataBackend
-from agents.models import Drug, UserInput
+from agents.core.models import Drug, UserInput
 
 
 def drug(drug_id, name, ingredients, warnings="이 약에 과민증 환자는 복용하지 마십시오."):
@@ -54,7 +54,7 @@ class BlockTests(unittest.TestCase):
 
     def test_no_allergy_skips_ingredient_lookup(self):
         """알레르기가 없으면 후보 성분을 조회하지 않는다 (후보마다 그래프 질의가 늘어 느려졌던 문제)."""
-        import agents.contraindication as C
+        import agents.safety.contraindication as C
 
         stub = drug("199502575", "삼익이부프로펜정", [], warnings="")
         original, called = C.ingredients_of_candidate, []

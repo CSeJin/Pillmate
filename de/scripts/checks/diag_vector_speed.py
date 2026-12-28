@@ -33,7 +33,7 @@ def explain(db, sql: str, params: list) -> tuple[float, list[str]]:
 
 
 def main() -> None:
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     import vector_tools as V

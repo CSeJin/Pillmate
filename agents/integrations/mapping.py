@@ -3,10 +3,10 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional, Tuple
 
-from agents.drug_lexicon import ingredients_in_text, names_in_text
+from agents.pipeline.drug_lexicon import ingredients_in_text, names_in_text
 
 from agents.integrations.types import DataBackend
-from agents.models import Drug, UserInput
+from agents.core.models import Drug, UserInput
 
 
 def normalize_key(text: str) -> str:
@@ -130,7 +130,7 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
             ingredients = []
     if not ingredients:
         return drug, "stub"
-    from agents.efficacy_filter import fill_atc   # ATC가 없으면 같은 성분 제품에서 추정 (#121)
+    from agents.pipeline.efficacy_filter import fill_atc   # ATC가 없으면 같은 성분 제품에서 추정 (#121)
     atc_code, atc_inferred = fill_atc(item_seq, atc_code)
 
     sections: dict = {}
@@ -142,7 +142,7 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
     snippet = str(row.get("text") or "")
     indications = sections.get("efficacy") or sections.get("permit_summary") or snippet
     warnings = " ".join(x for x in (sections.get("caution"), sections.get("permit_caution"), sections.get("side_effect")) if x)
-    from agents.safety_rules import contraindication_items   # 순환 import 방지
+    from agents.safety.safety_rules import contraindication_items   # 순환 import 방지
     contraindications = contraindication_items(sections.get("permit_caution") or "") or None   # 못 읽으면 확인 못 함
     enriched = Drug(
         drug_id=drug.drug_id,

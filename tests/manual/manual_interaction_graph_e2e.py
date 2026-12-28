@@ -37,12 +37,12 @@ def main() -> int:
     os.environ.setdefault("DE_MOCK", "false")
     os.environ.setdefault("USE_DE_GRAPH", "true")
 
-    from agents.config import load_config
+    from agents.core.config import load_config
     from agents.integrations.factory import create_graph_client
     from agents.integrations.graph_client import LiveGraphClient
     from agents.integrations.types import DataBackend
-    from agents.interaction_graph import build_interaction_graph
-    from agents.loader import load_drugs
+    from agents.safety.interaction_graph import build_interaction_graph
+    from agents.core.loader import load_drugs
 
     cfg = load_config()
     graph = create_graph_client(cfg)

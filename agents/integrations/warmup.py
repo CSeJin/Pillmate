@@ -17,7 +17,7 @@ WARMUP_QUERY = "머리가 아프고 열이 나요"
 
 def warm_up(config=None) -> Dict[str, float]:
     """단계별 소요 시간(초). 실패한 단계는 건너뛰고 로그만 남긴다 (예열 실패로 기동이 멈추지 않게)."""
-    from agents.config import load_config
+    from agents.core.config import load_config
 
     cfg = config or load_config()
     took: Dict[str, float] = {}
@@ -30,7 +30,7 @@ def warm_up(config=None) -> Dict[str, float]:
         except Exception as exc:   # noqa: BLE001 — 예열은 실패해도 서비스는 뜬다
             logger.warning("예열 %s 실패: %s: %s", name, type(exc).__name__, exc)
 
-    from agents.drug_lexicon import ingredients_in_text
+    from agents.pipeline.drug_lexicon import ingredients_in_text
     step("lexicon", lambda: ingredients_in_text(WARMUP_QUERY))
     if cfg.use_de_vector and not cfg.de_mock:
         from agents.integrations.vector_client import LiveVectorClient, get_shared_e5_model

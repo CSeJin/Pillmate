@@ -52,7 +52,7 @@ def infer(rows: list[dict]) -> dict:
 
 
 def main() -> int:
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     import graph_tools

@@ -1,6 +1,6 @@
 """허가정보 금기 문장 파서와 규칙 근거 (#69)."""
-from agents.safety_rules import load_keep_reasons, load_rules
-from agents.safety_rules import contraindication_items
+from agents.safety.safety_rules import load_keep_reasons, load_rules
+from agents.safety.safety_rules import contraindication_items
 from de.scripts.checks.check_safety_rules import build_products, ingredient_evidence
 
 # 원문에는 '2.'의 점이 빠진 경우가 있다

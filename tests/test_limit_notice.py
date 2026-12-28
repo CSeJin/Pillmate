@@ -5,10 +5,10 @@ from unittest.mock import patch
 
 import pytest
 
-from agents.config import load_config
-from agents.conversation_agent import ConversationalAgent
-from agents.conversation_formatter import LIMIT_NOTICE, format_recommendation_message, with_limit_notice
-from agents.models import UserInput
+from agents.core.config import load_config
+from agents.conversation.conversation_agent import ConversationalAgent
+from agents.conversation.conversation_formatter import LIMIT_NOTICE, format_recommendation_message, with_limit_notice
+from agents.core.models import UserInput
 
 OFF = {"USE_LLM": "false", "OPENAI_API_KEY": "", "USE_LLM_ORCHESTRATOR": "false",
        "USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false", "SERVICE_VECTOR_SEARCH": "false"}
@@ -22,8 +22,7 @@ def _result(names):
         retrieval=SimpleNamespace(drug=SimpleNamespace(name_ko=n, indications="두통", dosage="1회 1정", warnings=""),
                                   matched_symptoms=["두통"]),
         risk_level="low") for n in names]
-    return SimpleNamespace(is_emergency=False, user_input=UserInput(symptoms=["두통"]), symptom_context=[],
-                           decision=SimpleNamespace(recommended=recs, rejected=[], messages=[]),
+    return SimpleNamespace(is_emergency=False, user_input=UserInput(symptoms=["두통"]), decision=SimpleNamespace(recommended=recs, rejected=[], messages=[]),
                            trace_steps=[], data_provenance=None, reasoning_trace=None)
 
 
@@ -32,8 +31,8 @@ def _run(result, polished=None):
         agent = ConversationalAgent([], [], config=load_config())
         session = agent.create_session()
         session.user_input = UserInput(symptoms=["두통"])
-        with patch("agents.conversation_agent.run_enhanced_pipeline_core", return_value=result), \
-                patch("agents.conversation_agent.provenance_to_dict", return_value={}):
+        with patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core", return_value=result), \
+                patch("agents.conversation.conversation_agent.provenance_to_dict", return_value={}):
             if polished is None:
                 return agent._run_recommendation(session, user_text="머리가 아파요")
             with patch.object(agent, "_polish_message", return_value=polished):

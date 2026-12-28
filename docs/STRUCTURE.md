@@ -9,6 +9,12 @@ Pillmate/
 │   ├── api/  services/  repositories/
 │   └── db.py                #   회원 DB 연결 풀 (구 database/app_connection.py)
 ├── agents/                  # AI (상담 에이전트)
+│   ├── chat_main.py         #   터미널 대화: python -m agents.chat_main
+│   ├── core/                #   공용 모델·설정·세션 저장(persistence)·추적
+│   ├── conversation/        #   대화 흐름: conversation_agent·의도·슬롯·후속 질문·응답 문장·추천 상태 저장(state_codec)
+│   ├── pipeline/            #   추천 파이프라인: enhanced_pipeline·검색·효능군·재정렬·추천 결정·검증·약 이름 사전
+│   ├── safety/              #   안전 판단: 응급·금기·알레르기·병용(interaction_graph)·단정 문장
+│   ├── llm/                 #   LLM 호출·오케스트레이터·프롬프트
 │   └── integrations/        #   DE 경계: de_import.py 가 de/scripts 의 graph_tools·vector_tools 를 불러옴
 ├── de/                      # DE
 │   ├── scripts/             #   Airflow가 /opt/airflow/scripts 로 마운트하는 실행 루트
@@ -35,7 +41,8 @@ Pillmate/
 
 ## 규칙
 
-- **환경변수는 `config/.env` 하나.** 백엔드·에이전트는 `agents.config.load_project_env()`로, DE 스크립트는 저장소 루트 기준 `config/.env`를 직접 읽습니다. Airflow는 `docker compose --env-file ../../config/.env`와 `env_file`로 같은 파일을 받습니다. 루트 `.env`는 이전 위치 호환용으로만 읽습니다(config/.env가 우선).
+- **환경변수는 `config/.env` 하나.** 백엔드·에이전트는 `agents.core.config.load_project_env()`로, DE 스크립트는 저장소 루트 기준 `config/.env`를 직접 읽습니다. Airflow는 `docker compose --env-file ../../config/.env`와 `env_file`로 같은 파일을 받습니다. 루트 `.env`는 이전 위치 호환용으로만 읽습니다(config/.env가 우선).
+- **`agents/` 하위 패키지 방향**: `conversation` → `pipeline`·`safety`·`llm` → `core`. `core`는 다른 하위 패키지를 import하지 않는다(#94에서 분리, Chroma 경로는 제거).
 - **AI → DE 접근은 `agents/integrations/`만.** `de/scripts/` 안의 파일을 직접 import하지 않습니다.
 - **로컬 재현 환경은 운영 주소에 붙지 않습니다.** compose가 DB 접속 정보를 로컬 값으로 덮어쓰고, 복원 스크립트는 로컬 주소가 아니면 실행을 거부합니다.
 - **비밀 파일**(`config/.env`, `config/ec2.pem`)과 **산출물**(`de/eval_results/`), **보고서·발표 원본**(`de/docs/`)은 커밋하지 않습니다.
@@ -43,6 +50,5 @@ Pillmate/
 
 ## 남은 정리 (해당 단계에서)
 
-- 1단계: `drugs.json` 제거와 함께 `agents/`의 Chroma 관련 필드(`use_chroma`, `chroma_evidence` 등)와 규칙 기반 경로 정리, `agents/` 내부 하위 패키지 분리
 - 3단계: `de/scripts`를 패키지로 만들어 `de_import.py`의 경로 로딩과 `sys.path` 조작 제거
 - git 기록에 남은 대용량 파일(보고서·PDF 약 79MB)은 기록 재작성(force push)이 필요하므로 별도로 결정

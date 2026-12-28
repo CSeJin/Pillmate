@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agents.config import AppConfig
+from agents.core.config import AppConfig
 from agents.integrations.factory import create_graph_client, create_vector_client
 from agents.integrations.graph_client import DrugGraphClient
 from agents.integrations.vector_client import DrugVectorClient

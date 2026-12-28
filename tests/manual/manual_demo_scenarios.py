@@ -22,9 +22,9 @@ except ImportError:
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from agents.chat_service import create_chat, send_message  # noqa: E402
-from agents.config import load_config  # noqa: E402
-from agents.persistence import dict_to_session, session_to_dict  # noqa: E402
+from agents.conversation.chat_service import create_chat, send_message  # noqa: E402
+from agents.core.config import load_config  # noqa: E402
+from agents.core.persistence import dict_to_session, session_to_dict  # noqa: E402
 
 SCENARIOS = {
     "A": [

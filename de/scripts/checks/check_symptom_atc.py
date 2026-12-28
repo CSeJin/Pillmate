@@ -45,9 +45,8 @@ def has_ing(row: dict, targets: list[str]) -> bool:
 
 
 def main() -> int:
-    from agents.config import load_project_env
-    from agents import efficacy_filter as ef
-
+    from agents.core.config import load_project_env
+    from agents.pipeline import efficacy_filter as ef
     load_project_env()
     import graph_tools
 

@@ -8,16 +8,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from agents.config import load_project_env
+from agents.core.config import load_project_env
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_project_env()
-# 로컬 기본 실행에는 Docker/Chroma 서버가 필요하지 않습니다.
-os.environ.setdefault('USE_CHROMA', 'false')
 
 from backend.api import diagnosis, user, medicines, pharmacies, interaction_graph, auth, chats
-from agents.loader import load_symptoms
+from agents.core.loader import load_symptoms
 from backend.db import close_pool
 
 def configure_app_logging() -> None:
@@ -35,7 +33,7 @@ def configure_app_logging() -> None:
 @asynccontextmanager
 async def lifespan(app):
     # LLM 설정 점검: 쓸 수 없으면 모든 상담이 조용히 규칙 기반으로 동작하므로 기동 로그에 남긴다 (#18)
-    from agents.llm_client import log_llm_startup_check
+    from agents.llm.llm_client import log_llm_startup_check
     configure_app_logging()
     app.state.LLM_STATUS = log_llm_startup_check()
     # E5 모델·약 이름 사전·DB 캐시를 백그라운드로 올린다. 첫 질문이 콜드 스타트를 기다리지 않게 (#90)

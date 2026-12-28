@@ -3,8 +3,8 @@ import unittest
 from unittest.mock import patch
 from fastapi import HTTPException
 from backend.api.user import ProfileUpdate
-from agents.models import ConversationSession, ConversationPhase, UserInput, ConversationTurn
-from agents.persistence import dict_to_session, session_to_dict
+from agents.core.models import ConversationSession, ConversationPhase, UserInput, ConversationTurn
+from agents.core.persistence import dict_to_session, session_to_dict
 from backend.repositories.chats import validate_output
 from backend.services.auth import csrf_for, digest, hasher, verify_password
 from backend.services.users import validate_medications
@@ -13,10 +13,10 @@ from backend.api.user import Medication
 
 class MemberUnitTests(unittest.TestCase):
     def test_pipeline_state_codec_preserves_types_and_rejects_unknown(self):
-        from agents.state_codec import encode, decode
-        from agents.models import PipelineResult
-        from agents.recommendation_agent import RecommendationDecision
-        from agents.validator import ValidationResult
+        from agents.conversation.state_codec import encode, decode
+        from agents.core.models import PipelineResult
+        from agents.pipeline.recommendation_agent import RecommendationDecision
+        from agents.pipeline.validator import ValidationResult
         from agents.integrations.types import DataProvenance, DataBackend
         result = PipelineResult(UserInput(symptoms=['두통']), [], RecommendationDecision(), ValidationResult(True),
             data_provenance=DataProvenance(retrieval=DataBackend.POSTGRESQL))

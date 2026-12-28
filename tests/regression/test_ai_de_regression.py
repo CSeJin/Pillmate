@@ -9,21 +9,21 @@ from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
 
-from agents.config import AppConfig
-from agents.conversation_agent import ConversationalAgent
-from agents.contraindication import check_drug_contraindication
-from agents.enhanced_pipeline import run_enhanced_pipeline_core
+from agents.core.config import AppConfig
+from agents.conversation.conversation_agent import ConversationalAgent
+from agents.safety.contraindication import check_drug_contraindication
+from agents.pipeline.enhanced_pipeline import run_enhanced_pipeline_core
 from agents.integrations.context import DeIntegrationContext
 from agents.integrations.graph_client import MockGraphClient
 from agents.integrations.mapping import drug_from_de_row
 from agents.integrations.safety_de import merge_assess_into_contraindication
 from agents.integrations.types import AssessOutcome, DataBackend
 from agents.integrations.vector_client import MockVectorClient, UnavailableVectorClient
-from agents.loader import load_drugs, load_symptoms
-from agents.models import Drug, UserInput
-from agents.recommendation_agent import decide_recommendations
-from agents.reranker import rerank_results
-from agents.retriever import retrieve_candidates
+from agents.core.loader import load_drugs, load_symptoms
+from agents.core.models import Drug, UserInput
+from agents.pipeline.recommendation_agent import decide_recommendations
+from agents.pipeline.reranker import rerank_results
+from agents.pipeline.retriever import retrieve_candidates
 
 
 def _cfg(**overrides) -> AppConfig:
@@ -110,7 +110,7 @@ class StubDrugTests(unittest.TestCase):
         self.assertEqual(drug.combination_contraindication, [])
 
     def test_stub_not_in_recommended(self):
-        cfg = _cfg(use_de_vector=True, use_de_graph=True, use_chroma=False, de_mock=True)
+        cfg = _cfg(use_de_vector=True, use_de_graph=True, de_mock=True)
         stub_rows = [
             {
                 "item_seq": "999999999",
@@ -128,7 +128,7 @@ class StubDrugTests(unittest.TestCase):
         )
         ui = UserInput(symptoms=["두통"])
         retrieved, backend, _ = retrieve_candidates(
-            ui, self.catalog, top_k=1, config=cfg, de_ctx=ctx, use_chroma=False
+            ui, self.catalog, top_k=1, config=cfg, de_ctx=ctx
         )
         self.assertEqual(len(retrieved), 1)
         self.assertEqual(retrieved[0].catalog_match, "stub")
@@ -147,7 +147,7 @@ class FallbackTests(unittest.TestCase):
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def test_pg_fail_fallback_legacy_true(self):
-        cfg = _cfg(use_de_vector=True, de_fallback_legacy=True, use_chroma=False)
+        cfg = _cfg(use_de_vector=True, de_fallback_legacy=True)
         ctx = DeIntegrationContext(
             vector=UnavailableVectorClient(),
             graph=MockGraphClient(),
@@ -156,14 +156,14 @@ class FallbackTests(unittest.TestCase):
         )
         ui = UserInput(symptoms=["두통"])
         results, backend, notes = retrieve_candidates(
-            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx, use_chroma=False
+            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx
         )
         self.assertEqual(backend, DataBackend.LEGACY_JSON)
         self.assertGreater(len(results), 0)
         self.assertTrue(any("fallback" in n.lower() or "legacy" in n.lower() for n in notes))
 
     def test_pg_fail_fallback_legacy_false(self):
-        cfg = _cfg(use_de_vector=True, de_fallback_legacy=False, use_chroma=False)
+        cfg = _cfg(use_de_vector=True, de_fallback_legacy=False)
         ctx = DeIntegrationContext(
             vector=UnavailableVectorClient(),
             graph=MockGraphClient(),
@@ -172,13 +172,13 @@ class FallbackTests(unittest.TestCase):
         )
         ui = UserInput(symptoms=["두통"])
         results, backend, notes = retrieve_candidates(
-            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx, use_chroma=False
+            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx
         )
         self.assertEqual(len(results), 0)
         self.assertEqual(backend, DataBackend.UNAVAILABLE)
 
     def test_neo4j_fail_unverified_not_recommended(self):
-        cfg = _cfg(use_de_vector=False, use_de_graph=True, use_chroma=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=True)
         ctx = DeIntegrationContext(
             vector=UnavailableVectorClient(),
             graph=MockGraphClient(fail=True),
@@ -188,7 +188,7 @@ class FallbackTests(unittest.TestCase):
         ui = UserInput(symptoms=["두통"])
         # legacy retrieval only
         retrieved, _, _ = retrieve_candidates(
-            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx, use_chroma=False
+            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx
         )
         reranked = rerank_results(
             ui, retrieved, self.drugs, graph_client=ctx.graph, de_fallback_legacy=True
@@ -208,7 +208,7 @@ class ConversationRegressionTests(unittest.TestCase):
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def _agent(self) -> ConversationalAgent:
-        cfg = _cfg(use_de_vector=False, use_de_graph=False, use_chroma=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=False)
         return ConversationalAgent(self.drugs, self.symptoms, config=cfg)
 
     @patch.dict(os.environ, {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false"}, clear=False)
@@ -250,7 +250,7 @@ class PipelineRegressionTests(unittest.TestCase):
         cls.symptoms = load_symptoms(ROOT / "data" / "symptoms.json")
 
     def test_general_recommendation_legacy(self):
-        cfg = _cfg(use_de_vector=False, use_de_graph=False, use_chroma=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=False)
         ui = UserInput(symptoms=["두통", "열"])
         result = run_enhanced_pipeline_core(
             ui, self.drugs, self.symptoms, top_k=2, config=cfg
@@ -259,7 +259,7 @@ class PipelineRegressionTests(unittest.TestCase):
         self.assertEqual(result.data_provenance.retrieval, DataBackend.LEGACY_JSON)
 
     def test_emergency_pipeline(self):
-        cfg = _cfg(use_de_vector=False, use_de_graph=False, use_chroma=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=False)
         ui = UserInput(symptoms=["가슴 통증"])
         result = run_enhanced_pipeline_core(
             ui,

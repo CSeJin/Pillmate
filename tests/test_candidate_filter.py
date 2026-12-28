@@ -5,13 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from agents.candidate_filter import fits_age, is_pediatric_only
+from agents.pipeline.candidate_filter import fits_age, is_pediatric_only
 from agents.integrations.de_import import load_de_module
 from agents.integrations.types import DataBackend, VectorSearchOutcome
-from agents.models import Drug, UserInput
-from agents import retriever
-
-
+from agents.core.models import Drug, UserInput
+from agents.pipeline import retriever
 def _drug(name: str, usage: str) -> Drug:
     return Drug(drug_id="1", name_ko=name, name_en=None, ingredient=[], indications="", dosage=usage,
                 warnings="", category=None, updated_date=None, combination_contraindication=[],

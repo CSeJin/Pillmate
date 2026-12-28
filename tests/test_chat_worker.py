@@ -1,13 +1,13 @@
 import multiprocessing
 from fastapi import HTTPException
 import pytest
-from agents.models import ConversationSession
-from agents.persistence import session_to_dict
+from agents.core.models import ConversationSession
+from agents.core.persistence import session_to_dict
 from backend.services.chat_worker import run_turn
 
 
 def test_real_spawned_worker_and_hard_deadline(monkeypatch):
-    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'USE_CHROMA', 'SHOW_REASONING']:
+    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'SHOW_REASONING']:
         monkeypatch.setenv(key, 'false')
     before = {p.pid for p in multiprocessing.active_children()}
     state = session_to_dict(ConversationSession())
@@ -22,8 +22,8 @@ def test_real_spawned_worker_and_hard_deadline(monkeypatch):
 
 def test_recommendation_survives_a_new_worker(monkeypatch):
     import json
-    from agents.models import ConversationPhase, UserInput
-    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'USE_CHROMA', 'SHOW_REASONING']:
+    from agents.core.models import ConversationPhase, UserInput
+    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'SHOW_REASONING']:
         monkeypatch.setenv(key, 'false')
     session = ConversationSession(phase=ConversationPhase.COLLECTING,
         user_input=UserInput(symptoms=['두통'], age=35),

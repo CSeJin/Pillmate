@@ -1,9 +1,9 @@
 """일상 증상 표현 인식 (#21 진단: sym-04~07이 증상으로 인식되지 않음)."""
 import unittest
 
-from agents.config import load_config
-from agents.loader import load_symptoms
-from agents.slot_extractor import canonical_symptom, extract_slots_from_message
+from agents.core.config import load_config
+from agents.core.loader import load_symptoms
+from agents.conversation.slot_extractor import canonical_symptom, extract_slots_from_message
 
 SYMPTOMS = load_symptoms(load_config().data_dir / "symptoms.json")
 NAMES = [s.name for s in SYMPTOMS]

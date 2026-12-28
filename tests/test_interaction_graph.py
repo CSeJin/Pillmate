@@ -5,12 +5,12 @@ from unittest.mock import patch
 
 from agents.integrations.graph_client import LiveGraphClient, MockGraphClient
 from agents.integrations.types import DataBackend
-from agents.interaction_graph import (
+from agents.safety.interaction_graph import (
     MAX_DRUGS,
     build_interaction_graph,
     normalize_drug_inputs,
 )
-from agents.loader import load_drugs
+from agents.core.loader import load_drugs
 from tests.isolation import reset_vector_e5_cache
 from pathlib import Path
 

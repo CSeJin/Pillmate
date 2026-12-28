@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 OUT_PATH = ROOT / "docs" / "safety_rules_evidence.md"
 
-from agents.safety_rules import contraindication_items, is_topical  # noqa: E402
+from agents.safety.safety_rules import contraindication_items, is_topical  # noqa: E402
 
 
 def ingredient_evidence(products: list[dict], name: str, keywords: str) -> dict:
@@ -98,7 +98,7 @@ def build_products(rows) -> list[dict]:
 
 def report(products: list[dict]) -> tuple[str, list[str]]:
     """(마크다운, 근거도 유지 사유도 없는 '규칙: 성분')"""
-    from agents.safety_rules import load_keep_reasons, load_rules
+    from agents.safety.safety_rules import load_keep_reasons, load_rules
 
     reasons = load_keep_reasons()
     lines = ["# 추천 제외 규칙의 허가정보 근거 (#69)", "",
@@ -125,7 +125,7 @@ def report(products: list[dict]) -> tuple[str, list[str]]:
 
 
 def main() -> None:
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()   # config/.env* → 환경 변수 (PILLMATE_ENV=local이면 .env.local 먼저)
     text, missing = report(load_products())
