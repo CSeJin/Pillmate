@@ -235,6 +235,7 @@ class MockGraphClient(DrugGraphClient):
         find_drug_fn: Optional[Callable[[str, int], List[dict]]] = None,
         fixed_verdict: Optional[dict[str, str]] = None,
         status_map: Optional[dict[str, str]] = None,
+        atc_map: Optional[dict[str, str]] = None,
         fail: bool = False,
         interaction_fn: Optional[
             Callable[[List[str], str], List[dict]]
@@ -244,6 +245,8 @@ class MockGraphClient(DrugGraphClient):
         self._find_drug_fn = find_drug_fn
         self._fixed_verdict = {k: v.upper() for k, v in (fixed_verdict or {}).items()}
         self._status_map = status_map or {}
+        # 효능군 필터는 ATC 모름을 빼므로(#121) 기본 Mock 행(활명수·코푸시럽)에 ATC를 준다. "*"는 나머지 품목의 기본값
+        self._atc_map = {"195700020": "A09AA", "196900058": "R05X", **(atc_map or {})}
         self._fail = fail
         self._interaction_fn = interaction_fn
 
@@ -345,7 +348,8 @@ class MockGraphClient(DrugGraphClient):
         return {
             "item_seq": item_seq,
             "status": "CHECKABLE",
-            "drug": {"item_seq": item_seq, "name": f"Drug-{item_seq}"},
+            "drug": {"item_seq": item_seq, "name": f"Drug-{item_seq}",
+                     "atc_code": self._atc_map.get(item_seq, self._atc_map.get("*", ""))},
             "ingredients": [{"code": "D000001", "name_kor": "mock-ing", "in_dur": True}],
         }
 

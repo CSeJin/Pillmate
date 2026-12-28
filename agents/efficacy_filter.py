@@ -77,7 +77,33 @@ def allowed_atc(symptoms: Sequence[str]) -> Optional[Tuple[str, ...]]:
     return tuple(dict.fromkeys(a for g in groups for a in g["atc"]))
 
 
+ATC_PATH = PATH.with_name("atc_inferred.json")
+
+
+@lru_cache(maxsize=1)
+def inferred_atc() -> dict:
+    """ATC가 없는 제품의 추정 ATC {품목기준코드: ATC} (#121). 성분 구성이 같은 제품의 ATC로
+    de/scripts/checks/build_atc_inferred.py가 만든다. 파일이 없으면 추정하지 않는다."""
+    try:
+        items = json.loads(ATC_PATH.read_text(encoding="utf-8"))["items"]
+    except FileNotFoundError:
+        return {}
+    return {str(seq): str(v["atc"]) for seq, v in items.items() if v.get("atc")}
+
+
+def fill_atc(item_seq: str, atc_code: str) -> Tuple[str, bool]:
+    """(ATC, 추정 여부). 허가정보 ATC가 있으면 그대로, 없으면 같은 성분 제품에서 추정한 ATC, 그것도 없으면 빈 값."""
+    code = (atc_code or "").strip()
+    if code:
+        return code, False
+    guess = inferred_atc().get(str(item_seq or "").strip(), "")
+    return guess, bool(guess)
+
+
 def outside_group(atc_code: str, allowed: Optional[Tuple[str, ...]]) -> bool:
-    """효능군 밖이라고 확인된 제품만 True. ATC가 없거나 거르지 않는 경우는 False."""
+    """필터가 켜졌을 때 효능군에 든다고 확인되지 않은 제품은 True (#121: ATC 모름도 뺀다 — 모름은 맞다는 근거가 아니다).
+    필터가 꺼져 있으면(묶음 없는 증상) False."""
+    if not allowed:
+        return False
     code = (atc_code or "").strip().upper()
-    return bool(allowed and code) and not code.startswith(allowed)
+    return not code or not code.startswith(allowed)

@@ -130,6 +130,8 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
             ingredients = []
     if not ingredients:
         return drug, "stub"
+    from agents.efficacy_filter import fill_atc   # ATC가 없으면 같은 성분 제품에서 추정 (#121)
+    atc_code, atc_inferred = fill_atc(item_seq, atc_code)
 
     sections: dict = {}
     if vector is not None and hasattr(vector, "get_drug_info"):
@@ -159,6 +161,7 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
         child_chunks=[],
         label_contraindications=contraindications,
         atc_code=atc_code,
+        atc_inferred=atc_inferred,
     )
     return enriched, "de"
 

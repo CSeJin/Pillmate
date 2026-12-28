@@ -62,10 +62,20 @@ class EnrichTests(unittest.TestCase):
         self.assertEqual((kind, drug.indications), ("de", "설사"))
 
 
+    def test_missing_atc_filled_from_same_ingredient_products(self):
+        """허가정보에 ATC가 없으면 같은 성분 구성 제품에서 추정한 ATC를 쓴다 (#121)."""
+        from unittest.mock import patch
+        stub, _ = drug_from_de_row(ROW, [])
+        with patch("agents.efficacy_filter.inferred_atc", return_value={"900000001": "A07BB"}):
+            drug, _ = enrich_from_de(stub, ROW, vector=vector(), graph=MockGraphClient())
+        self.assertEqual((drug.atc_code, drug.atc_inferred), ("A07BB", True))
+
+
 class PipelineTests(unittest.TestCase):
     def test_enriched_candidate_is_recommendable(self):
         cfg = replace(load_config(), use_de_vector=True, use_de_graph=True, use_chroma=False, de_mock=True)
-        ctx = DeIntegrationContext(vector=vector(), graph=MockGraphClient(), fallback_legacy=False, prefer_de=True)
+        ctx = DeIntegrationContext(vector=vector(), graph=MockGraphClient(atc_map={"900000001": "A07BB"}),
+                                   fallback_legacy=False, prefer_de=True)
         ui = UserInput(symptoms=["성인의 설사"], current_drug_names=["없음"], allergies=["없음"])
         retrieved, _, _ = retrieve_candidates(ui, [], top_k=3, config=cfg, de_ctx=ctx, user_text="설사", use_chroma=False)
         self.assertEqual([r.catalog_match for r in retrieved], ["de"])
