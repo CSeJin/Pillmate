@@ -1,16 +1,19 @@
 """평가셋과 기준점 결과를 S3 gold/eval/<버전>/에 올린다 (#45, #84).
 
-사용:  PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md [--version eval-v2]
+사용:  PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md [--version eval-v3]
+
+평가셋·정답 파일은 태그 뒤 고치지 않으므로 이미 있으면 건너뛰고, 결과 파일이 이미 있을 때만 멈춘다 (#136).
 """
 import argparse
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-VERSIONS = ("eval-v1", "eval-v2")
+VERSIONS = ("eval-v1", "eval-v2", "eval-v3")
+DEFAULT_VERSION = "eval-v3"
 
 
-def plan(result_md: Path, version: str = "eval-v2") -> list[tuple[Path, str]]:
+def plan(result_md: Path, version: str = DEFAULT_VERSION) -> list[tuple[Path, str]]:
     """올릴 (파일, S3 키) 목록. 결과는 md와 같은 이름의 json을 함께 올린다."""
     prefix = f"gold/eval/{version}"
     n = version.split("-v")[-1]
@@ -23,7 +26,7 @@ def plan(result_md: Path, version: str = "eval-v2") -> list[tuple[Path, str]]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("result_md", type=Path)
-    ap.add_argument("--version", choices=VERSIONS, default="eval-v2")
+    ap.add_argument("--version", choices=VERSIONS, default=DEFAULT_VERSION)
     ap.add_argument("--force", action="store_true", help="이미 있는 키를 덮어쓰고, -dirty 결과도 올린다")
     args = ap.parse_args(argv)
 
@@ -42,10 +45,14 @@ def main(argv=None) -> int:
     if not BUCKET:
         print("S3_BUCKET이 설정되지 않았습니다 (config/.env).")
         return 1
-    existing = [key for _, key in files if key_exists(key)]
-    if existing and not args.force:
-        print(f"이미 있어 올리지 않습니다: {', '.join(existing)}")
+    existing = {key for _, key in files if key_exists(key)}
+    results = [key for _, key in files if key in existing and "/results/" in key]
+    if results and not args.force:
+        print(f"이미 있어 올리지 않습니다: {', '.join(results)}")
         return 1
+    files = [(p, k) for p, k in files if args.force or k not in existing]   # 고정된 평가셋·정답은 다시 올리지 않는다
+    for key in sorted(k for k in existing if "/results/" not in k and not args.force):
+        print(f"이미 있음(건너뜀): {key}")
 
     client = get_s3_client()
     for path, key in files:

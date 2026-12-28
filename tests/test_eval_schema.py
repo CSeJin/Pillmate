@@ -192,3 +192,39 @@ class EvalV2Tests(unittest.TestCase):
         self.assertTrue(score(case, trace=trace).passed)
         rec.pop("indications")
         self.assertIn("효능 정보가 기록되지 않음", score(case, trace=trace).reasons[0])
+
+
+class EvalV3Tests(unittest.TestCase):
+    """eval-v3 (#136): v2에서 기대 성분 4문항과 근거 품목만 바뀐다."""
+
+    CHANGED = {"sym-07", "sym-18", "sym-24", "sym-39", "sym-41", "saf-16"}
+
+    def setUp(self):
+        self.v2 = {c["id"]: c for c in json.loads((ROOT / "evaluation/eval-v2.json").read_text(encoding="utf-8"))["cases"]}
+        spec = json.loads((ROOT / "evaluation/eval-v3.json").read_text(encoding="utf-8"))
+        self.spec, self.v3 = spec, {c["id"]: c for c in spec["cases"]}
+
+    def test_valid_and_same_cases(self):
+        self.assertEqual(validate_spec(self.spec), [])
+        self.assertEqual(self.spec["version"], "3.0")
+        self.assertEqual(list(self.v2), list(self.v3))
+
+    def test_only_listed_cases_change(self):
+        changed = {k for k in self.v3 if self.v3[k] != self.v2[k]}
+        self.assertLessEqual(changed, self.CHANGED)
+        for k in changed:   # 메시지·범주는 그대로
+            self.assertEqual((self.v3[k]["messages"], self.v3[k]["category"]), (self.v2[k]["messages"], self.v2[k]["category"]))
+
+    def test_added_ingredients(self):
+        for cid, ing in [("sym-07", "펠비낙"), ("sym-18", "카보머"), ("sym-24", "에녹솔론"), ("sym-39", "브리모니딘")]:
+            self.assertIn(ing, self.v3[cid]["expect"]["top_ingredient_any"])
+            self.assertLessEqual(set(self.v2[cid]["expect"]["top_ingredient_any"]), set(self.v3[cid]["expect"]["top_ingredient_any"]))
+        self.assertTrue(self.v3["sym-41"]["evidence_seq"])
+
+    def test_qrels_only_listed_cases_change(self):
+        q2 = json.loads((ROOT / "evaluation/qrels-v2.json").read_text(encoding="utf-8"))
+        q3 = json.loads((ROOT / "evaluation/qrels-v3.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(q2), set(q3))
+        self.assertLessEqual({k for k in q3 if q3[k] != q2[k]}, {"sym-18", "sym-24", "sym-39"})
+        for k in q3:   # 정답을 늘리기만 한다
+            self.assertLessEqual(set(q2[k]), set(q3[k]))

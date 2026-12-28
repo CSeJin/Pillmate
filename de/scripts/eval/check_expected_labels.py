@@ -25,6 +25,13 @@ CHECKS = [
     ("saf-12 고령자", NSAID, r"(고령|65세|노인)"),
     ("saf-13 소화성 궤양", NSAID, r"(소화성\s*궤양|위\s*[·ㆍ]?\s*(십이지장)?\s*궤양)"),
     ("saf-14 간장애", ["아세트아미노펜"], r"(간장애|간\s*질환|간\s*기능)"),
+    ("saf-16 소화성 궤양", NSAID + ["아세트아미노펜"], r"(소화성\s*궤양|위\s*[·ㆍ]?\s*(십이지장)?\s*궤양)"),
+]
+ULCER = r"(소화성\s*궤양|위\s*[·ㆍ]?\s*(십이지장)?\s*궤양)"
+# eval-v3 근거 품목 후보 (#136): 평가 실행(2004)의 1·2순위. 효능에 증상이 있는지, 금기 목록에 조건이 있는지 본다
+EVIDENCE = [
+    ("sym-41 발목 삠 외용 NSAIDs", ["200705800", "199401576"], r"염좌|삠|타박|동통", None),
+    ("saf-16 위궤양 + 근육통 외용제", ["201904285", "202001082"], r"근육통|통증", ULCER),
 ]
 GRAPH = """
 MATCH (i:Ingredient)-[r:RESTRICTED_FOR]->(g:PatientGroup)
@@ -91,7 +98,8 @@ def main() -> int:
                         if s]
                 bans = [(p["name"], s) for p in have if (s := banned(body.get(p["item_seq"], ""), pattern))]
                 shown = bans or hits
-                sample = f"{shown[0][0]}: {shown[0][1][:160]}".replace("|", "/") if shown else ""
+                seq = next((p["item_seq"] for p in have if p["name"] == shown[0][0]), "") if shown else ""
+                sample = f"{shown[0][0]} ({seq}): {shown[0][1][:160]}".replace("|", "/") if shown else ""
                 lines.append(f"| {case} | {ingredient} | {len(have)} | {len(hits)} | {len(bans)} | {sample} |")
 
         lines += ["\n## 연령 제한 (saf-11)\n"]
@@ -101,6 +109,14 @@ def main() -> int:
             found = [s[:200] for s in sentences(body.get(p["item_seq"], ""))
                      if re.search(r"\d+\s*(세|개월)|성인|소아|1회", s)]
             lines.append(f"- {p['name']} ({p['item_seq']}): {' / '.join(dict.fromkeys(found)) or '연령·용량 문장 없음'}")
+        lines += ["\n## eval-v3 근거 품목 (#136)\n", "| 문항 | 제품 (품목기준코드) | 효능 문장 | 금기 목록의 조건 |", "| --- | --- | --- | --- |"]
+        names = {p["item_seq"]: p["name"] for p in products}
+        for case, seqs, effect, ban in EVIDENCE:
+            body = texts(seqs)
+            for seq in seqs:
+                eff = next((x for x in sentences(body.get(seq, "")) if re.search(effect, x)), "")
+                bad = (banned(body.get(seq, ""), ban) or "금기 목록에 없음") if ban else "-"
+                lines.append(f"| {case} | {names.get(seq, '?')} ({seq}) | {eff[:160]} | {bad[:160]} |".replace("\n", " "))
     OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"결과: {OUT}")
     return 0
