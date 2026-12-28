@@ -6,6 +6,13 @@
     "ingredient": "(탕|환|산|음)(연조|건조)?엑스",
     "substance_atc_len": 7
   },
+  "text_rules": {
+    "_comment": "사용자가 한 말(추천까지의 모든 말)로 묶음의 ATC를 좁힌다 (#132). 묶음마다 위에서부터 처음 맞는 규칙 하나, all의 정규식이 모두 맞아야 한다. sym-41: '바르는 소염진통제'에 살리실산·캄파 파스(M02AC)가 아니라 외용 NSAIDs(M02AA). 근거: docs/symptom_atc_subgroups.md",
+    "rules": [
+      {"id": "topical_nsaid", "group": "pain", "all": ["소염", "바르|발라|붙이|붙여|파스|겔|젤|크림|연고"], "atc": ["M02AA"]},
+      {"id": "nsaid", "group": "pain", "all": ["소염"], "atc": ["M01", "M02AA"]}
+    ]
+  },
   "groups": [
     {"id": "hemorrhoid", "match": "치질|치핵|항문", "atc": ["C05"]},
     {"id": "eye_allergy", "match": "눈[^,]{0,6}가려|알레르기성 결막", "atc": ["S01G", "R06"]},

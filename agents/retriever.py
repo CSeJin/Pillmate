@@ -5,7 +5,7 @@ import re
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
-from agents.efficacy_filter import allowed_atc, herbal_last, outside_group
+from agents.efficacy_filter import allowed_atc, group_cover, herbal_last, outside_group, symptom_groups
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -249,7 +249,9 @@ def _retrieve_from_postgresql(
     queries = build_symptom_queries(user_input, user_text)
     wanted = max(top_k * multiplier, top_k)
     limit = max(pool_size, top_k)
-    allowed = allowed_atc(user_input.symptoms)
+    request = user_input.request_text or user_text   # "바르는 소염진통제"처럼 효능군을 좁히는 말 (#132)
+    groups = symptom_groups(user_input.symptoms, request)
+    allowed = allowed_atc(user_input.symptoms, request)
     # 효능군 필터가 켜지면 빠지는 후보가 많아 더 받아 둔다 (#103: saf-05·sym-22는 후보가 2개만 남음)
     outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL * (EFFICACY_REFILL if allowed else 1))
     if not outcome.ok or not outcome.rows:
@@ -294,9 +296,10 @@ def _retrieve_from_postgresql(
                 retrieval_source=outcome.backend.value,
                 de_document_snippet=str(row.get("text") or "")[:200] or None,
                 catalog_match=match_kind,
+                group_cover=group_cover(drug.atc_code, groups),
             )
         )
-    results.sort(key=lambda r: r.score, reverse=True)
+    results.sort(key=lambda r: (r.group_cover, r.score), reverse=True)   # 여러 증상을 함께 덮는 후보 먼저 (#132)
     if allowed:   # 같은 효능군 안에서 생약 제제는 뒤로 (#103)
         results = herbal_last(results)
     return results[:limit], outcome

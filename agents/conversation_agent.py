@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import List, Optional
 
 from agents.agent_trace import AgentStep, format_agent_trace, format_turn_reasoning_lines
@@ -571,6 +572,8 @@ class ConversationalAgent:
             self.trace_sink.begin()
         last = session.service_state.get("last_drug_check")
         review_input, discussed = with_discussed_drugs(session.user_input, last)   # 앞서 물어본 약 (#55)
+        said = " ".join(t.content.strip() for t in session.turns if t.role == "user" and t.content.strip())
+        review_input = replace(review_input, request_text=said)   # 슬롯 답 턴에도 앞서 한 요구를 본다 (#132)
         if last:
             session.service_state["last_drug_check"] = {**last, "superseded": True}
         result = run_enhanced_pipeline_core(

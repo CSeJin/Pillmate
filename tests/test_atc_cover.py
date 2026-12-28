@@ -1,0 +1,82 @@
+"""여러 증상을 함께 덮는 효능군 먼저, 말로 효능군 좁히기 (#132)."""
+from dataclasses import replace
+from types import SimpleNamespace
+
+from agents import retriever
+from agents.efficacy_filter import allowed_atc, group_cover, symptom_groups
+from agents.integrations.types import DataBackend, VectorSearchOutcome
+from agents.models import Drug, RetrievalResult, UserInput
+from agents.reranker import RerankedResult, rank_key
+
+COLD = ["코 충혈 분비물", "성인의 기침", "발열"]   # sym-15
+
+
+def test_cover_counts_groups_only_when_several():
+    groups = symptom_groups(COLD)
+    assert len(groups) == 3
+    assert group_cover("R05X", groups) == 3        # 종합감기약: 콧물·기침·열
+    assert group_cover("N02BE01", groups) == 1     # 해열진통제: 열
+    assert group_cover("R01AX10", groups) == 1     # 식염수 분무: 콧물
+    assert group_cover("", groups) == 0
+    assert group_cover("R05X", symptom_groups(["성인의 기침"])) == 0   # 묶음 하나면 세지 않음
+    assert len(symptom_groups(["두통", "요통"])) == 1                 # 같은 묶음은 한 번
+
+
+def test_text_rule_narrows_pain_group():
+    assert allowed_atc(["발목을 삐었음"], "발목을 삐었는데 바르는 소염진통제 있어요? 없어요") == ("M02AA",)
+    assert allowed_atc(["발목을 삐었음"], "소염진통제 있어요?") == ("M01", "M02AA")
+    assert allowed_atc(["발목을 삐었음"], "발목을 삐었어요") == ("N02", "M01", "M02", "M03")
+    assert allowed_atc(["발목을 삐었음"]) == ("N02", "M01", "M02", "M03")
+    # 규칙은 그 묶음에만: 기침 묶음은 '소염'과 상관없다
+    assert allowed_atc(["성인의 기침"], "소염 바르는") == ("R05",)
+
+
+def _drug(seq, name, atc):
+    return Drug(drug_id=seq, name_ko=name, name_en=None, ingredient=["성분"], indications="", dosage="성인 1회 1정",
+                warnings="", category=None, updated_date=None, combination_contraindication=[],
+                parent_text="", child_chunks=[], atc_code=atc)
+
+
+def _search(monkeypatch, rows, atc, user_input, user_text=""):
+    monkeypatch.setattr(retriever, "enrich_from_de", lambda drug, row, **kw: (
+        replace(drug, ingredient=["성분"], dosage="성인 1회 1정", atc_code=atc[row["item_seq"]]), "de"))
+    vector = SimpleNamespace(search_drugs=lambda q, top_k: VectorSearchOutcome(
+        ok=True, rows=rows[:top_k], backend=DataBackend.POSTGRESQL, attempted_postgresql=True))
+    results, _ = retriever._retrieve_from_postgresql(
+        user_input, [], 3, de_ctx=SimpleNamespace(vector=vector, graph=None),
+        user_text=user_text, de_vector_weight=1.0, multiplier=3, pool_size=9)
+    return [r.drug.name_ko for r in results]
+
+
+def test_cold_puts_combination_first(monkeypatch):
+    """sym-15: 콧물·기침·열에 식염수 분무(점수 1위)보다 세 증상을 덮는 종합감기약."""
+    rows = [{"item_seq": "1", "name": "식염수분무", "score": 0.9}, {"item_seq": "2", "name": "해열정", "score": 0.8},
+            {"item_seq": "3", "name": "종합감기약", "score": 0.6}]
+    atc = {"1": "R01AX10", "2": "N02BE01", "3": "R05X"}
+    assert _search(monkeypatch, rows, atc, UserInput(symptoms=COLD)) == ["종합감기약", "식염수분무", "해열정"]
+
+
+def test_single_group_keeps_score_order(monkeypatch):
+    rows = [{"item_seq": "1", "name": "식염수분무", "score": 0.9}, {"item_seq": "3", "name": "종합감기약", "score": 0.6}]
+    atc = {"1": "R01AX10", "3": "R05X"}
+    assert _search(monkeypatch, rows, atc, UserInput(symptoms=["코 충혈 분비물"])) == ["식염수분무", "종합감기약"]
+
+
+def test_request_text_from_earlier_turn(monkeypatch):
+    """sym-41: 마지막 말이 "없어요"여도 앞서 말한 "바르는 소염진통제"로 외용 NSAIDs만."""
+    rows = [{"item_seq": "1", "name": "카타플라스마", "score": 0.9}, {"item_seq": "2", "name": "케토프로펜파스", "score": 0.5}]
+    atc = {"1": "M02AC", "2": "M02AA10"}
+    ui = UserInput(symptoms=["발목을 삐었음"], request_text="발목을 삐었는데 바르는 소염진통제 있어요? 없어요 없어요")
+    assert _search(monkeypatch, rows, atc, ui, user_text="없어요") == ["케토프로펜파스"]
+    assert _search(monkeypatch, rows, atc, UserInput(symptoms=["발목을 삐었음"]), user_text="없어요") == [
+        "카타플라스마", "케토프로펜파스"]
+
+
+def _item(name, cover, score, herbal=False):
+    r = RetrievalResult(drug=_drug(name, name, ""), score=score, group_cover=cover, deprioritized=herbal)
+    return RerankedResult(retrieval=r, final_score=score)
+
+
+def test_rank_key_cover_after_herbal():
+    items = [_item("식염수", 1, 0.9), _item("감기약", 3, 0.5), _item("생약감기", 3, 0.95, herbal=True)]
+    assert [i.retrieval.drug.name_ko for i in sorted(items, key=rank_key)] == ["감기약", "식염수", "생약감기"]
