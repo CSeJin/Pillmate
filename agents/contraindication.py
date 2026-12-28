@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Tuple
 
 from agents.drug_lexicon import ingredients_in_text, ingredients_of_name
 from agents.safety_rules import active_rules, rule_hits
@@ -85,6 +85,8 @@ class ContraindicationCheck:
     safety_backend: str = DataBackend.LEGACY_JSON.value
     neo4j_verdict: str | None = None
     de_safety_verified: bool = True
+    # 앞에서 물어보기만 한 약과 겹치는 성분: (물어본 약, 후보의 성분 이름들). 제외하지 않고 뒤로 보낸다 (#109)
+    discussed_overlap: List[Tuple[str, List[str]]] = field(default_factory=list)
 
 
 def _current_drug_lookup(drugs: List[Drug]) -> Dict[str, Drug]:
@@ -98,9 +100,16 @@ def _current_drug_lookup(drugs: List[Drug]) -> Dict[str, Drug]:
 
 
 def _extract_current_ingredients(user_input: UserInput, drugs: List[Drug]) -> Set[str]:
+    """실제로 먹고 있는 약의 성분. 앞에서 물어보기만 한 약(discussed_drug_names)은 뺀다 (#109)."""
+    discussed = {_norm(n) for n in user_input.discussed_drug_names}
+    names = [n for n in user_input.current_drug_names if _norm(n) not in discussed]
+    return _ingredients_of(user_input.current_drug_ids + names, drugs)
+
+
+def _ingredients_of(keys: List[str], drugs: List[Drug]) -> Set[str]:
     lookup = _current_drug_lookup(drugs)
     ingredients: Set[str] = set()
-    for key in user_input.current_drug_ids + user_input.current_drug_names:
+    for key in keys:
         # "타이레놀"처럼 카탈로그 제품명과 다른 표기도 성분으로 푼다 (#55)
         ingredients.update(_norm(i) for i in ingredients_of_name(key))
         drug = lookup.get(_norm(key))
@@ -138,6 +147,17 @@ def check_drug_contraindication(
         warnings.append(f"현재 복용약과 중복 성분 감지: {', '.join(duplicated)}")
         penalty += 3.0
         blocked = True   # 이미 먹는 성분은 추천하지 않는다 (#55)
+
+    # 물어보기만 한 약과 겹치는 성분은 제외하지 않고 표시만 한다: 재정렬·추천에서 뒤로, 답변에 안내 (#109)
+    # 벡터 검색으로 온 후보는 성분이 비어 있을 수 있어 그래프에서 찾는다 (물어본 약이 있을 때만)
+    discussed_overlap: List[Tuple[str, List[str]]] = []
+    cand_names = ingredients_of_candidate(candidate, graph_client) if user_input.discussed_drug_names else []
+    for name in user_input.discussed_drug_names:
+        theirs = _ingredients_of([name], all_drugs) - current_ingredients
+        hit = [i for i in cand_names if _norm(i) in theirs]
+        if hit:
+            discussed_overlap.append((name, hit))
+            warnings.append(f"앞에서 물어보신 {name}와(과) 중복 성분: {', '.join(hit)}")
 
     forbidden: set[str] = set()
     for chunk in candidate.child_chunks:
@@ -233,6 +253,7 @@ def check_drug_contraindication(
         safety_backend=safety_backend.value,
         neo4j_verdict=neo4j_verdict,
         de_safety_verified=de_safety_verified,
+        discussed_overlap=discussed_overlap,
     )
 
 

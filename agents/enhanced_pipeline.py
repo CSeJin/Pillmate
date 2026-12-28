@@ -102,6 +102,7 @@ def _format_enhanced_response(
 
 def rerank_until_recommendable(retrieved: list, top_k: int, rerank, relevant=None) -> list:
     """앞 top_k개를 검토하고, 추천할 수 있는 약이 하나도 없을 때만 다음 top_k개를 이어서 검토한다 (#75).
+    물어보기만 한 약과 성분이 겹치는 후보는 추천할 수 있는 약으로 세지 않는다 (#109).
     앞에서 하나라도 남으면 이전과 같은 결과가 나오고, 안전 검사(그래프 호출)도 늘지 않는다.
     이어서 보는 후보는 검색 점수가 낮으므로 relevant(효능에 증상이 있음)를 통과한 것만 본다."""
     reranked: list = []
@@ -112,7 +113,8 @@ def rerank_until_recommendable(retrieved: list, top_k: int, rerank, relevant=Non
             batch = [r for r in batch if relevant(r)]
         if batch:
             reranked += rerank(batch)
-        if any(not r.blocked and not r.needs_extra_verification for r in reranked):
+        # 물어보기만 한 약과 성분이 겹치는 후보뿐이면 다음 후보를 이어서 본다 (#109). 끝까지 없으면 그 후보를 쓴다
+        if any(not r.blocked and not r.needs_extra_verification and not getattr(r, "discussed_overlap", None) for r in reranked):
             break
     return reranked
 

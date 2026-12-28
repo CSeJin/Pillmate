@@ -67,12 +67,25 @@ def rejudge_pair(last: Optional[Dict[str, Any]]) -> Optional[Tuple[List[str], st
     return list(last.get("current") or []), last["target"]
 
 
+def not_discussed_only(names: Sequence[str], last: Optional[Dict[str, Any]], text: str) -> List[str]:
+    """LLM 턴 분석이 넣은 복용약에서, 앞에서 물어보기만 한 약을 이번 말에 다시 나오지 않으면 뺀다 (#109).
+    LLM은 앞 턴의 "먹어도 돼?" 약을 대화 맥락에서 복용약으로 다시 넣는다. 이번 말에 나오면 그대로 둔다 ("게보린 먹고 있어요")."""
+    asked = {_squash(n) for n in [*((last or {}).get("current") or []), (last or {}).get("target") or ""] if n}
+    said = _squash(text)
+    return [n for n in names or [] if _squash(n) not in asked or _squash(n) in said]
+
+
+def _squash(text: str) -> str:
+    return "".join((text or "").split()).lower()
+
+
 def with_discussed_drugs(user_input, last: Optional[Dict[str, Any]]):
-    """추천 안전성 검토용 입력. 앞에서 물어본 약도 먹을 수 있다고 보고 더한다. 대화 상태는 바꾸지 않는다."""
+    """추천 안전성 검토용 입력. 앞에서 물어본 약도 먹을 수 있다고 보고 더한다. 대화 상태는 바꾸지 않는다.
+    더한 약은 discussed_drug_names에도 적어, 병용금기만 거르고 성분 중복은 거르지 않게 한다 (#109)."""
     if not last or not last.get("target"):
         return user_input, []
     mine = [n for n in user_input.current_drug_names if n != "없음"]
     added = [n for n in [*(last.get("current") or []), last["target"]] if n not in mine]
     if not added:
         return user_input, []
-    return replace(user_input, current_drug_names=mine + added), added
+    return replace(user_input, current_drug_names=mine + added, discussed_drug_names=added), added

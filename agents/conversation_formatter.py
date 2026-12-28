@@ -280,6 +280,21 @@ def format_recommendation_message(
     return "\n".join(lines)
 
 
+def discussed_notice(discussed: List[str], recommended: list) -> str:
+    """앞에서 물어보기만 한 약 안내 (#109): 병용금기만 뺐다는 문장 + 추천 약마다 그 약과 겹치는 성분."""
+    if not discussed:
+        return ""
+    lines = [f"※ 앞에서 물어보신 {', '.join(discussed)}은(는) 드시는 약으로 보지 않고, 함께 드시면 안 되는 약(병용금기)만 뺐습니다. "
+             "병용 주의는 약사에게 확인하시고, 지금 드시고 있다면 알려주세요."]
+    for item in recommended:   # 추천 약마다 한 줄: 물어본 약이 여럿이면 이름과 성분을 합친다
+        overlap = getattr(item, "discussed_overlap", None) or []
+        if overlap:
+            names = "·".join(dict.fromkeys(name for name, _ in overlap))
+            hits = "·".join(dict.fromkeys(i for _, hit in overlap for i in hit))
+            lines.append(f"※ {item.retrieval.drug.name_ko}: 물어보신 {names}에 든 성분({hits})이 들어 있습니다. 함께 드시지 마세요.")
+    return "\n".join(lines)
+
+
 def with_limit_notice(message: str) -> str:
     """추천 답변 끝에 한계 안내를 한 번만 붙인다 (#85)."""
     body = message.replace(LIMIT_NOTICE, "").rstrip()

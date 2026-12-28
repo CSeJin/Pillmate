@@ -44,9 +44,10 @@ def decide_recommendations(
     rejected: List[RerankedResult] = []
     messages: List[str] = []
 
+    # 물어보기만 한 약과 성분이 겹치는 후보는 다른 후보 뒤에 둔다 (#109)
     ordered = sorted(
         reranked_results,
-        key=lambda item: -item.final_score,
+        key=lambda item: (bool(item.discussed_overlap), -item.final_score),
     )
 
     stub_rejected = 0
