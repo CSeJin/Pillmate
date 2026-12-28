@@ -68,8 +68,9 @@ def test_request_text_from_earlier_turn(monkeypatch):
     atc = {"1": "M02AC", "2": "M02AA10"}
     ui = UserInput(symptoms=["발목을 삐었음"], request_text="발목을 삐었는데 바르는 소염진통제 있어요? 없어요 없어요")
     assert _search(monkeypatch, rows, atc, ui, user_text="없어요") == ["케토프로펜파스"]
+    # 말이 없으면 통증 묶음 전체, 외용 NSAIDs(M02AA)가 살리실산·캄파 파스(M02AC)보다 앞 (prefer)
     assert _search(monkeypatch, rows, atc, UserInput(symptoms=["발목을 삐었음"]), user_text="없어요") == [
-        "카타플라스마", "케토프로펜파스"]
+        "케토프로펜파스", "카타플라스마"]
 
 
 def _item(name, cover, score, herbal=False):
@@ -116,3 +117,24 @@ def test_filler_answer():
     from agents.slot_extractor import is_filler_answer
     assert is_filler_answer("없어요") and is_filler_answer("djqtdma") and is_filler_answer("넘어가기")
     assert not is_filler_answer("발목을 삐었어요") and not is_filler_answer("")
+
+
+def test_subgroup_rank_prefer():
+    from agents.efficacy_filter import subgroup_rank
+    assert subgroup_rank("N02BE01", ["사지 통증"]) < subgroup_rank("M02AA10", ["사지 통증"]) < subgroup_rank("M02AC", ["사지 통증"])
+    assert subgroup_rank("R05DA09", ["마른기침"]) < subgroup_rank("R05X", ["마른기침"])
+    assert subgroup_rank("D01AC01", ["무좀"]) < subgroup_rank("D01AE14", ["무좀"])   # 시클로피록스 네일라카는 뒤
+    assert subgroup_rank("M02AC", ["두드러기"]) == 99                                 # 묶음 밖·prefer 없음
+    assert subgroup_rank("N02BE01", ["통증"]) == 0                                    # LLM의 단독 "통증"도 통증 묶음
+
+
+def test_allergy_mention_does_not_narrow():
+    """'소염진통제 알레르기'는 요구가 아니다 (saf-06): 통증 묶음을 NSAIDs로 좁히지 않는다."""
+    assert allowed_atc(["요통"], "소염진통제 알레르기가 있는데 허리가 아파요") == ("N02", "M01", "M02", "M03")
+
+
+def test_pain_puts_oral_before_counterirritant(monkeypatch):
+    """sym-07: 근육통에 살리실산·캄파 파스(점수 1위)보다 해열진통제."""
+    rows = [{"item_seq": "1", "name": "카타플라스마", "score": 0.9}, {"item_seq": "2", "name": "아세트아미노펜정", "score": 0.5}]
+    atc = {"1": "M02AC", "2": "N02BE01"}
+    assert _search(monkeypatch, rows, atc, UserInput(symptoms=["사지 통증"])) == ["아세트아미노펜정", "카타플라스마"]

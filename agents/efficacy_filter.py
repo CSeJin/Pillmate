@@ -71,27 +71,47 @@ def group_of(symptom: str) -> Optional[dict]:
 @lru_cache(maxsize=1)
 def _text_rules() -> List[dict]:
     rules = (_data().get("text_rules") or {}).get("rules") or []
-    return [{**r, "res": [re.compile(m) for m in r["all"]]} for r in rules]
+    return [{**r, "res": [re.compile(m) for m in r["all"]], "nots": [re.compile(m) for m in r.get("none", [])]}
+            for r in rules]
 
 
 def _group_atc(group: dict, text: str) -> Tuple[str, ...]:
     """묶음의 ATC 접두어. 사용자가 한 말이 그 묶음의 문장 규칙에 맞으면(#132: "바르는 소염진통제") 규칙의 ATC로 좁힌다.
     규칙은 위에서부터 처음 맞는 것 하나만 쓴다."""
     for rule in _text_rules():
-        if rule["group"] == group["id"] and text and all(r.search(text) for r in rule["res"]):
+        if (rule["group"] == group["id"] and text and all(r.search(text) for r in rule["res"])
+                and not any(r.search(text) for r in rule["nots"])):
             return tuple(rule["atc"])
     return tuple(group["atc"])
 
 
-def symptom_groups(symptoms: Sequence[str], text: str = "") -> Optional[List[Tuple[str, ...]]]:
-    """증상들이 걸린 묶음마다 ATC 접두어 (같은 묶음은 한 번). 증상이 없거나 묶음 없는 증상이 하나라도 있으면 None."""
+def _groups(symptoms: Sequence[str]) -> Optional[List[dict]]:
     names = [s for s in symptoms or [] if (s or "").strip()]
     groups = [group_of(s) for s in names]
     if not names or any(g is None for g in groups):
         return None
-    seen = dict.fromkeys(g["id"] for g in groups)
-    by_id = {g["id"]: g for g in groups}
-    return [_group_atc(by_id[i], text) for i in seen]
+    return list({g["id"]: g for g in groups}.values())
+
+
+def symptom_groups(symptoms: Sequence[str], text: str = "") -> Optional[List[Tuple[str, ...]]]:
+    """증상들이 걸린 묶음마다 ATC 접두어 (같은 묶음은 한 번). 증상이 없거나 묶음 없는 증상이 하나라도 있으면 None."""
+    groups = _groups(symptoms)
+    return None if groups is None else [_group_atc(g, text) for g in groups]
+
+
+def subgroup_rank(atc_code: str, symptoms: Sequence[str]) -> int:
+    """같은 묶음 안의 하위군 순서 (#132, 묶음의 prefer). 작을수록 앞. 제품이 든 묶음들 중 가장 앞 순위,
+    prefer 목록에 없거나 prefer가 없는 묶음이면 99."""
+    code = (atc_code or "").strip().upper()
+    best = 99
+    for g in _groups(symptoms) or []:
+        if not code or not code.startswith(tuple(g["atc"])):
+            continue
+        for i, prefix in enumerate(g.get("prefer") or []):
+            if code.startswith(prefix):
+                best = min(best, i)
+                break
+    return best
 
 
 def allowed_atc(symptoms: Sequence[str], text: str = "") -> Optional[Tuple[str, ...]]:

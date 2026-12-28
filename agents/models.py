@@ -89,6 +89,7 @@ class RetrievalResult:
     catalog_match: str = "catalog"
     deprioritized: bool = False   # 같은 효능군의 생약 제제: 재정렬 뒤에도 뒤에 둔다 (#103)
     group_cover: int = 0          # 덮는 증상 묶음 수 (묶음 2개 이상일 때만): 많이 덮는 후보를 앞에 (#132)
+    subgroup_rank: int = 99       # 같은 묶음 안의 하위군 순서 (symptom_atc.json prefer, 작을수록 앞) (#132)
 
 
 class ConversationPhase(str, Enum):

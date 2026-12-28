@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from agents.contraindication import allergy_excluded
 from agents.slot_extractor import is_filler_answer
-from agents.efficacy_filter import allowed_atc, group_cover, herbal_last, outside_group, symptom_groups
+from agents.efficacy_filter import allowed_atc, group_cover, herbal_last, outside_group, subgroup_rank, symptom_groups
 from agents.models import ChromaEvidence, Drug, RetrievalResult, UserInput
 
 if TYPE_CHECKING:
@@ -304,9 +304,11 @@ def _retrieve_from_postgresql(
                 de_document_snippet=str(row.get("text") or "")[:200] or None,
                 catalog_match=match_kind,
                 group_cover=group_cover(drug.atc_code, groups),
+                subgroup_rank=subgroup_rank(drug.atc_code, user_input.symptoms) if allowed else 99,
             )
         )
-    results.sort(key=lambda r: (r.group_cover, r.score), reverse=True)   # 여러 증상을 함께 덮는 후보 먼저 (#132)
+    # 여러 증상을 함께 덮는 후보 → 묶음 안에서 앞에 둘 하위군 → 점수 (#132)
+    results.sort(key=lambda r: (-r.group_cover, r.subgroup_rank, -r.score))
     if allowed:   # 같은 효능군 안에서 생약 제제는 뒤로 (#103)
         results = herbal_last(results)
     return results[:limit], outcome
