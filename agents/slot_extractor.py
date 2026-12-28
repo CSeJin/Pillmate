@@ -100,9 +100,9 @@ def load_symptom_phrases() -> tuple:
     return tuple((re.compile(r["match"]), r["symptom"], r.get("child")) for r in rows)
 
 
-def phrase_symptom(text: str) -> Optional[str]:
-    """별칭·DB 이름으로 못 찾은 일상 표현을 표의 첫 줄부터 맞춰 본다."""
-    child = any(c in _normalize(text) for c in _CHILD_CUES)
+def phrase_symptom(text: str, context: str = "") -> Optional[str]:
+    """별칭·DB 이름으로 못 찾은 일상 표현을 표의 첫 줄부터 맞춰 본다. context는 아이 여부 판단에만 쓴다."""
+    child = any(c in _normalize(context + (text or "")) for c in _CHILD_CUES)
     for pattern, adult, kid in load_symptom_phrases():
         if pattern.search(text or ""):
             return (kid if child and kid else adult)
@@ -143,7 +143,8 @@ def canonical_symptom(term: str, names: Iterable[str], context: str = "") -> str
     for alias, canonical in sorted(SYMPTOM_ALIASES.items(), key=lambda kv: -len(kv[0])):
         if len(alias) >= 2 and alias in norm:
             return canonical
-    return term
+    # LLM이 "발목 삔 증상"처럼 풀어 쓴 증상어도 규칙 모드의 일상 표현 표로 맞춘다 (#120)
+    return phrase_symptom(term, context) or term
 
 SYMPTOM_SPECIFICITY: dict[str, int] = {
     "통증": 1,

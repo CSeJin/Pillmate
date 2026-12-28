@@ -10,6 +10,7 @@ from agents.conversation_formatter import (
     OFF_TOPIC_MESSAGE,
     WELCOME_MESSAGE,
     SLOT_QUESTIONS,
+    SLOT_RETRY_QUESTIONS,
     CLOSING_MESSAGE,
     FOLLOW_UP_IDLE_MESSAGE,
     FOLLOW_UP_NO_CANDIDATE_MESSAGE,
@@ -259,6 +260,23 @@ class ConversationalAgent:
         session.pending_slot = "symptoms"
         session.phase = ConversationPhase.CLARIFYING
         return SYMPTOM_QUESTIONS[min(miss, last)]
+
+    def _slot_retry(self, session: ConversationSession, slot: Optional[str],
+                    extraction: SlotExtractionResult, text: str) -> str:
+        """복용약·알레르기 질문에 아무것도 알아듣지 못한 답이면 같은 질문을 한 번 더 한다 (#120)."""
+        st = session.service_state
+        if slot not in SLOT_RETRY_QUESTIONS or slot in session.confirmed_slots:
+            st.pop("slot_miss", None)
+            return ""
+        if (extraction.extracted_symptoms or extraction.extracted_drugs or extraction.extracted_allergies
+                or extraction.extracted_conditions or extraction.is_negative_answer):
+            return ""
+        if st.get("slot_miss") == slot:          # 두 번째부터는 기존 흐름
+            return ""
+        st["slot_miss"] = slot
+        session.pending_slot = slot
+        session.phase = ConversationPhase.CLARIFYING
+        return SLOT_RETRY_QUESTIONS[slot]
 
     def _ask_next_slot(self, session: ConversationSession) -> str:
         slot = get_next_slot(session)
@@ -852,8 +870,12 @@ class ConversationalAgent:
 
         prior_symptoms = list(session.user_input.symptoms)
         confirmed_before = set(session.confirmed_slots)
+        pending_before = session.pending_slot
         extraction = self._apply_extraction(session, text)
         newly_confirmed = session.confirmed_slots - confirmed_before
+        retry = self._slot_retry(session, pending_before, extraction, text)
+        if retry:
+            return self._respond(session, retry)
 
         if intent == UserIntent.REQUEST_RECOMMENDATION or is_ready_for_recommendation(session):
             if not session.user_input.symptoms:

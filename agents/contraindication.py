@@ -87,6 +87,8 @@ class ContraindicationCheck:
     de_safety_verified: bool = True
     # 앞에서 물어보기만 한 약과 겹치는 성분: (물어본 약, 후보의 성분 이름들). 제외하지 않고 뒤로 보낸다 (#109)
     discussed_overlap: List[Tuple[str, List[str]]] = field(default_factory=list)
+    # 주의(감점) 원인: current_drug(복용약·물어본 약과 병용 주의) / condition(기저질환·음주·나이·임신) / allergy (#120)
+    caution_causes: List[str] = field(default_factory=list)
 
 
 def _current_drug_lookup(drugs: List[Drug]) -> Dict[str, Drug]:
@@ -137,8 +139,11 @@ def check_drug_contraindication(
     if base_safety.interaction_warnings:
         penalty += 4.0
         blocked = True
+    causes: List[str] = []
     if base_safety.contraindication_warnings:
         penalty += 3.0
+        for w in base_safety.contraindication_warnings:
+            causes.append("allergy" if "알레르기" in w else "condition")
 
     current_ingredients = _extract_current_ingredients(user_input, all_drugs)
     candidate_ingredients = {_norm(item) for item in candidate.ingredient}
@@ -176,6 +181,7 @@ def check_drug_contraindication(
             continue
         if any(condition_norm in f or f in condition_norm for f in forbidden if f):
             penalty += 2.0
+            causes.append("condition")
             warnings.append(
                 f"사용자 상태 '{condition}' 관련 금기/주의 성분이 있습니다."
             )
@@ -211,6 +217,9 @@ def check_drug_contraindication(
         )
         if assess_outcome.payload:
             neo4j_verdict = str(assess_outcome.payload.get("verdict") or "")
+            if neo4j_verdict.upper() == "CAUTION":   # 환자군 제한은 상태, 나머지는 함께 먹는 약 때문 (#120)
+                for f in assess_outcome.payload.get("findings") or []:
+                    causes.append("condition" if f.get("type") == "restriction" else "current_drug")
         if merged_backend not in (DataBackend.LEGACY_JSON, DataBackend.DISABLED):
             safety_backend = merged_backend
         elif assess_outcome.attempted_neo4j and not assess_outcome.ok:
@@ -254,6 +263,7 @@ def check_drug_contraindication(
         neo4j_verdict=neo4j_verdict,
         de_safety_verified=de_safety_verified,
         discussed_overlap=discussed_overlap,
+        caution_causes=list(dict.fromkeys(causes)),
     )
 
 

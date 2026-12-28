@@ -40,6 +40,18 @@ SYMPTOM_UNCLEAR_REFERRAL = (
 )
 SYMPTOM_QUESTIONS = (SLOT_QUESTIONS["symptoms"], SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL)
 
+# 복용약·알레르기 질문에 알아들을 수 없는 답을 하면 한 번 더 묻는다 (#120). 두 번째부터는 기존 흐름
+SLOT_RETRY_QUESTIONS = {
+    "current_meds": (
+        "말씀하신 내용에서 드시는 약을 찾지 못했어요. "
+        "드시는 약이 있으면 제품 이름을(예: \"타이레놀\", \"혈압약\"), 없으면 \"없음\"이라고 말씀해 주세요."
+    ),
+    "allergies": (
+        "말씀하신 내용에서 알레르기를 찾지 못했어요. "
+        "알레르기가 있으면 약 이름이나 성분을(예: \"아스피린 알레르기\", \"페니실린\"), 없으면 \"없음\"이라고 말씀해 주세요."
+    ),
+}
+
 # 추천 뒤 "고마워요" 같은 말에는 추천을 다시 돌리지 않고 이 문장으로 답한다 (#87)
 CLOSING_MESSAGE = (
     "도움이 되었다니 다행이에요. 복용 중 불편한 점이 생기거나 증상이 계속되면 약사·의료진과 상담하세요. "
@@ -266,10 +278,7 @@ def format_recommendation_message(
     if drug.warnings:
         lines.append(f"**주의** {drug.warnings}")
     if top.risk_level in {"medium", "high"}:
-        lines.append(
-            "**안내** 현재 상태(음주·기저질환 등)를 고려하면 주의가 필요할 수 있어요. "
-            "복용 전 약사 상담을 권해드려요."
-        )
+        lines.extend(caution_notice(top, result.user_input))
 
     if len(decision.recommended) > 1:
         others = ", ".join(item.retrieval.drug.name_ko for item in decision.recommended[1:])
@@ -278,6 +287,27 @@ def format_recommendation_message(
     lines.append("")
     lines.append("궁금한 점 있으면 이어서 물어보세요. (예: 왜 이 약인가요? / 부작용은?)")
     return "\n".join(lines)
+
+
+def caution_notice(item, user_input) -> List[str]:
+    """1순위 약의 주의 안내를 원인별 템플릿으로 (#120). 원인을 모르면 일반 문장 하나."""
+    causes = getattr(item, "caution_causes", None) or []
+    lines: List[str] = []
+    if "current_drug" in causes:
+        discussed = list(dict.fromkeys(getattr(user_input, "discussed_drug_names", []) or []))
+        stated = [n for n in dict.fromkeys(getattr(user_input, "current_drug_names", []) or []) if n and n not in discussed]
+        parts = ([f"드시는 약({'·'.join(stated)})"] if stated else []) + ([f"물어보신 약({'·'.join(discussed)})"] if discussed else [])
+        who = "·".join(parts) or "드시는 약"
+        lines.append(f"**안내** {who}과(와) 함께 드실 때 주의가 필요해요(병용 주의). 복용 전 약사에게 확인해 주세요.")
+    if "condition" in causes:
+        lines.append("**안내** 현재 상태(기저질환·음주·나이·임신 등)를 고려하면 주의가 필요할 수 있어요. 복용 전 약사 상담을 권해드려요.")
+    if "allergy" in causes:
+        allergies = "·".join(a for a in getattr(user_input, "allergies", []) or [] if a and a != "없음")
+        what = f"말씀하신 알레르기({allergies})" if allergies else "말씀하신 알레르기"
+        lines.append(f"**안내** 이 약 설명서 경고문에 {what} 관련 내용이 있어요. 복용 전 약사에게 확인해 주세요.")
+    if not lines:
+        lines.append("**안내** 주의가 필요한 성분이 있어 복용 전 약사 상담을 권해드려요.")
+    return lines
 
 
 def discussed_notice(discussed: List[str], recommended: list) -> str:
