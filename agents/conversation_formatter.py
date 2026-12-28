@@ -41,6 +41,26 @@ SYMPTOM_UNCLEAR_REFERRAL = (
 SYMPTOM_QUESTIONS = (SLOT_QUESTIONS["symptoms"], SYMPTOM_RETRY_QUESTION, SYMPTOM_UNCLEAR_REFERRAL)
 
 # 복용약·알레르기 질문에 알아들을 수 없는 답을 하면 한 번 더 묻는다 (#120). 두 번째부터는 기존 흐름
+# 두 번 물어도 못 알아들은 슬롯은 확인하지 못한 채 추천한다고 알린다 (#122). (확인 못 한 것, 있으면)
+UNVERIFIED_NOTICES = {
+    ("current_meds",): ("드시는 약을", "드시는 약이 있으면"),
+    ("allergies",): ("알레르기를", "알레르기가 있으면"),
+    ("current_meds", "allergies"): ("드시는 약과 알레르기를", "드시는 약이나 알레르기가 있으면"),
+}
+
+
+def unverified_notice(slots: List[str]) -> str:
+    """확인하지 못한 슬롯 안내. 없으면 빈 문자열."""
+    key = tuple(x for x in ("current_meds", "allergies") if x in (slots or []))
+    if key not in UNVERIFIED_NOTICES:
+        return ""
+    what, if_any = UNVERIFIED_NOTICES[key]
+    return f"※ {what} 확인하지 못한 채 찾은 결과예요. {if_any} 복용 전에 약사에게 꼭 함께 말씀해 주세요."
+
+
+SKIP_HINT = "잘 모르시거나 넘어가려면 \"넘어가기\"라고 말씀해 주세요."
+SKIP_ACK = "네, 넘어갈게요."
+
 SLOT_RETRY_QUESTIONS = {
     "current_meds": (
         "말씀하신 내용에서 드시는 약을 찾지 못했어요. "

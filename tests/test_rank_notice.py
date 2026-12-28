@@ -111,7 +111,7 @@ def test_unclear_allergy_answer_is_asked_again(chat):
     s = agent.create_session()
     agent.process_message(s, "머리가 아파요")
     assert agent.process_message(s, "없어요").message.endswith(SLOT_QUESTIONS["allergies"])
-    assert agent.process_message(s, "djqtdma").message == SLOT_RETRY_QUESTIONS["allergies"]
+    assert agent.process_message(s, "zzqq").message == SLOT_RETRY_QUESTIONS["allergies"]
     assert calls == []
     assert agent.process_message(s, "없음").message.startswith("추천: 타이레놀정")
     assert s.user_input.allergies == ["없음"]
@@ -122,7 +122,7 @@ def test_unclear_meds_answer_is_asked_again_once(chat):
     s = agent.create_session()
     agent.process_message(s, "머리가 아파요")
     assert agent.process_message(s, "qwer").message == SLOT_RETRY_QUESTIONS["current_meds"]
-    assert agent.process_message(s, "asdf").message != SLOT_RETRY_QUESTIONS["current_meds"]   # 두 번째부터 기존 흐름
+    assert agent.process_message(s, "asdf").message.endswith("\"넘어가기\"라고 말씀해 주세요.")   # 두 번째부터 넘어가는 방법 (#122)
 
 
 # ④ LLM이 풀어 쓴 증상어를 증상 DB 이름으로
@@ -137,3 +137,164 @@ def test_llm_symptom_terms_map_to_db_names(term, expected):
 def test_sprain_term_keeps_efficacy_filter_on():
     assert allowed_atc([canonical_symptom("발목 삔 증상", NAMES)])
     assert canonical_symptom("머리 삔", NAMES) == "머리 삔"      # 머리핀은 증상이 아니다
+
+
+# #122 넘어가겠다고 할 때까지 다시 묻고, 넘어가면 확인 못 했다는 안내
+def test_unclear_allergy_is_asked_until_skipped(chat):
+    from agents.conversation_formatter import SKIP_HINT
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "없어요")
+    assert agent.process_message(s, "zzqq").message == SLOT_RETRY_QUESTIONS["allergies"]
+    for t in ("qwer", "asdf", "zxcv", "ㅁㄴㅇㄹ"):          # 질문 횟수 한도로 추천에 넘어가지 않는다
+        assert agent.process_message(s, t).message == f"{SLOT_RETRY_QUESTIONS['allergies']} {SKIP_HINT}"
+    assert calls == []
+    msg = agent.process_message(s, "그냥 넘어가").message
+    assert calls and msg.startswith("※ 알레르기를 확인하지 못한 채")
+    assert s.user_input.allergies == []
+
+
+@pytest.mark.parametrize("skip", [
+    "넘어가기", "그냥 넘어가", "건너뛰기", "모르겠어요", "잘 모르겠어요", "sjadjrkrl", "skip",
+    "몰라", "모른다고", "알아서 뭐하게", "알려주기 싫은데", "모르는데", "몰라요", "모르겠습니다", "안알려줄거임",
+    "안알려줘", "안알려줌", "기억안남", "기억 안나는데", "기억이 안나요",
+])
+def test_skip_words(skip):
+    from agents.slot_extractor import is_skip_answer
+    assert is_skip_answer(skip)
+
+
+@pytest.mark.parametrize("text", ["없음", "타이레놀", "아스피린 알레르기", "qwer", "djqtdma", "모르핀",
+                                  "타이레놀 먹었는지 기억이 잘 모르겠어요"])
+def test_not_skip_words(text):
+    from agents.slot_extractor import is_skip_answer
+    assert not is_skip_answer(text)
+
+
+def test_dont_know_is_skip_not_none(chat):
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "없어요")
+    msg = agent.process_message(s, "모르겠어요").message
+    assert calls and msg.startswith("※ 알레르기를 확인하지 못한 채") and s.user_input.allergies == []
+
+
+def test_skipped_meds_then_allergy_question(chat):
+    from agents.conversation_formatter import SKIP_ACK
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    assert agent.process_message(s, "넘어가기").message == f"{SKIP_ACK}\n\n{SLOT_QUESTIONS['allergies']}"
+    msg = agent.process_message(s, "없음").message
+    assert calls and msg.startswith("※ 드시는 약을 확인하지 못한 채")
+
+
+def test_both_skipped(chat):
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "넘어가기")
+    assert agent.process_message(s, "넘어가기").message.startswith("※ 드시는 약과 알레르기를 확인하지 못한 채")
+
+
+def test_unverified_notice_dropped_after_slot_answered(chat):
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "없어요")
+    agent.process_message(s, "넘어가기")
+    s.user_input.allergies = ["아스피린"]          # 뒤에 알레르기를 말해 준 경우
+    assert agent._unverified_slots(s) == []
+
+
+def test_answered_slots_have_no_unverified_notice(chat):
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "없어요")
+    assert agent.process_message(s, "없음").message.startswith("추천: 타이레놀정")
+
+
+def test_unverified_notice_text():
+    from agents.conversation_formatter import unverified_notice
+    assert unverified_notice([]) == ""
+    assert unverified_notice(["allergies", "current_meds"]).startswith("※ 드시는 약과 알레르기를 확인하지 못한")
+    assert "드시는 약이 있으면" in unverified_notice(["current_meds"])
+
+
+# #122 영문 자판 "없음"과 llm 모드의 못 알아들은 답
+@pytest.mark.parametrize("typed, hangul", [
+    ("djqtdma", "없음"), ("djqtdjdy", "없어요"), ("djqtdj", "없어"), ("dksldy", "아니요"),
+    ("dlqnvmfhvps", "이부프로펜"), ("rhkswjf", "관절"), ("qwer", "ㅂㅈㄷㄱ"),
+])
+def test_to_hangul(typed, hangul):
+    from agents.hangul_keyboard import to_hangul
+    assert to_hangul(typed) == hangul
+
+
+@pytest.mark.parametrize("text, negative", [
+    ("djqtdma", True), ("djqtdjdy", True), ("djqtdj", True), ("qwer", False), ("asdf", False),
+])
+def test_latin_typed_negative(text, negative):
+    from agents.slot_extractor import _is_negative
+    assert _is_negative(text) is negative
+
+
+def test_latin_typed_none_answers_allergy_slot(chat):
+    agent, calls = chat
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "djqtdjdy")                     # 없어요
+    assert agent.process_message(s, "djqtdma").message.startswith("추천: 타이레놀정")   # 없음
+    assert calls and not s.service_state.get("unverified_slots")
+
+
+def _at_allergy_question(agent):
+    """rules 흐름으로 알레르기 질문까지 간 세션."""
+    s = agent.create_session()
+    agent.process_message(s, "머리가 아파요")
+    agent.process_message(s, "없어요")
+    assert s.pending_slot == "allergies"
+    return s
+
+
+@pytest.fixture
+def llm_chat(chat):
+    from agents.llm_orchestrator import TurnPlan
+    agent, calls = chat
+    s = _at_allergy_question(agent)
+    plans: list = []
+
+    def orchestrate(text, session, **kw):
+        plans.append(text)
+        return TurnPlan(allergies=["없음"], slots_answered=["allergies"], run_recommendation=True)   # 엉뚱한 답에 '없음'을 채움
+    with patch("agents.conversation_agent._use_llm_orchestrator", return_value=True), \
+            patch("agents.conversation_agent.orchestrate_turn_llm", side_effect=orchestrate), \
+            patch("agents.conversation_agent.is_llm_enabled", return_value=False):
+        yield agent, calls, plans, s
+
+
+def test_llm_mode_latin_garbage_is_asked_again_without_llm(llm_chat):
+    agent, calls, plans, s = llm_chat
+    assert agent.process_message(s, "qwer").message == SLOT_RETRY_QUESTIONS["allergies"]
+    assert plans == [] and calls == []
+    assert agent.process_message(s, "넘어가기").message.startswith("※ 알레르기를 확인하지 못한 채")
+    assert plans == [] and calls
+
+
+def test_llm_mode_hangul_garbage_with_filled_none_is_asked_again(llm_chat):
+    agent, calls, plans, s = llm_chat
+    assert agent.process_message(s, "ㅁㄴㅇㄹ").message == SLOT_RETRY_QUESTIONS["allergies"]
+    assert plans == ["ㅁㄴㅇㄹ"] and calls == []     # LLM이 '없음'을 채워도 받지 않는다
+
+
+def test_llm_mode_real_allergy_answer_goes_to_llm(llm_chat):
+    from agents.llm_orchestrator import TurnPlan
+    agent, calls, plans, s = llm_chat
+    with patch("agents.conversation_agent.orchestrate_turn_llm",
+               side_effect=lambda text, session, **kw: plans.append(text) or TurnPlan(
+                   allergies=["복숭아"], slots_answered=["allergies"], run_recommendation=True)):
+        msg = agent.process_message(s, "복숭아 먹으면 두드러기 나요").message
+    assert plans and calls and not msg.startswith("※")
