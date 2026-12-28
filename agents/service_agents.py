@@ -690,6 +690,46 @@ def split_restrictions(restrictions: List[Dict[str, Any]], age: Optional[int], c
     return confirmed, conditional
 
 
+# DUR 사유 문장이 없을 때 쓰는 기본 문장(graph_tools.DEFAULT_MESSAGE): 앞에 성분을 주어로 붙인다 (#123)
+_DEFAULT_RESTRICTION_RE = re.compile(r"^(노인에게|임부에게|해당 연령에) .*성분입니다")
+
+
+def merge_restrictions(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """환자군 제한을 환자군·등급마다 한 줄로 합치고 (성분, 문장)을 모은다 (표시용, #107 방식, #123)"""
+    out: List[Dict[str, Any]] = []
+    seen: Dict[Tuple, Dict[str, Any]] = {}
+    for r in rows:
+        key = (r.get("code") or r.get("group"), r.get("level"))
+        if key not in seen:
+            seen[key] = dict(r, parts=[])
+            out.append(seen[key])
+        part = ((r.get("ingredient") or "").strip(), r.get("message") or "")
+        if part not in seen[key]["parts"]:
+            seen[key]["parts"].append(part)
+    return out
+
+
+def restriction_text(r: Dict[str, Any]) -> str:
+    """환자군 제한 문장에 어느 성분 때문인지 넣는다 (#123). 같은 문장의 성분은 '·'로 묶고, 문장이 다르면 ' / '로 잇는다.
+    기본 문장은 성분이 주어, DUR 사유 문장은 '성분: 사유', 성분을 모르면 문장 그대로."""
+    parts = r.get("parts") or [((r.get("ingredient") or "").strip(), r.get("message") or "")]
+    by_msg: Dict[str, List[str]] = {}
+    for ing, msg in parts:
+        names = by_msg.setdefault(msg, [])
+        if ing and ing not in names:
+            names.append(ing)
+    out = []
+    for msg, names in by_msg.items():
+        joined = "·".join(names)
+        if not joined:
+            out.append(msg)
+        elif _DEFAULT_RESTRICTION_RE.match(msg):
+            out.append(f"{_josa(joined, '은는')} {msg}")
+        else:
+            out.append(f"{joined}: {msg}")
+    return " / ".join(out)
+
+
 _ITEM_SPLIT = re.compile(r"\s(?=\d{1,2}\)\s)|\s(?=\d{1,2}\.\s)|\s(?=[가-하]\.\s)|\s(?=\(\d{1,2}\)\s)")
 _SENT_SPLIT = re.compile(r"(?<=[다오요음함]\.)\s+")
 
@@ -922,8 +962,8 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
     for f in findings:
         tag = "병용금기" if f["level"] == "ban" else ("병용 주의·높음" if f.get("severity") == "high" else "병용 주의")
         reasons.append(f"- [{tag}] {f['message']} (출처: {f['source']})")
-    for r in restrictions:
-        reasons.append(f"- [{r['group']}] {r['message']} (출처: {r['source']})")
+    for r in merge_restrictions(restrictions):
+        reasons.append(f"- [{r['group']}] {restriction_text(r)} (출처: {r['source']})")
     if allergy_flag:
         reasons.append(f"- 등록된 알레르기({', '.join(allergy_flag)})와 관련된 성분입니다.")
     if graph_unchecked:
@@ -974,8 +1014,8 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
     if conditional:
         lines.append("")
         lines.append("**참고 (해당되는 경우)**")
-        for r in conditional:
-            lines.append(f"- {_GROUP_IF.get(r.get('code'), r['group'] + '에 해당한다면')}: {r['message']} (출처: {r['source']})")
+        for r in merge_restrictions(conditional):
+            lines.append(f"- {_GROUP_IF.get(r.get('code'), r['group'] + '에 해당한다면')}: {restriction_text(r)} (출처: {r['source']})")
 
     if evid:
         lines.append("")
@@ -1108,7 +1148,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     order = {"contraindication": 0, "label_caution": 1}
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
     all_restrictions = [{"group": r.get("group_name") or r.get("group"), "code": r.get("group"),
-                         "level": r.get("level"), "applies": r.get("applies"),
+                         "level": r.get("level"), "applies": r.get("applies"), "ingredient": r.get("ingredient"),
                          "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR"} for r in grestr]
     restrictions, conditional = split_restrictions(all_restrictions, age, conditions)
     allergy_flag = [a for a in allergies if a and (a in main or main in a)]
