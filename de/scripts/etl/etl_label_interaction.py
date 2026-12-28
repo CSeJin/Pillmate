@@ -16,6 +16,7 @@
   1) 주의사항을 조항('4. …상의할 것: ')으로 나누고, 조항 안을 번호 항목('5) …')으로 나눔
   2) 조항 제목으로 종류 판정
        복용/투여하지 말 것            → contra   (항목에 '투여 중/병용' 표현 + 상대 성분 필요)
+                                     단, 금지 표현 없이 기전·결과만 적은 설명형 문장은 caution (#138, contra_form)
        상호작용 / 약물상호작용        → caution  (상대 성분만 있으면 됨)
        상의할 것 / 기타 주의 / 일반적 주의 / 제목 없음 → caution (항목에 '병용·작용 증강·농도 상승' 등 상호작용 표현 필요)
        경고·이상반응·임부·저장·행위 금지 등 → 사용 안 함
@@ -38,6 +39,7 @@
 
 규칙 버전
   v6: '영향은 없었다·변화가 없었다·차이가 없었다'형 부정문 제외 (#137, 전후 차이는 ../checks/check_label_negation.py)
+  v7: '복용하지 말 것' 조항의 설명형 문장(금지 표현 없이 기전·결과만)은 caution, 심각도는 문장 내용으로 (#138, ../checks/check_label_contra_form.py)
 """
 import argparse
 import csv
@@ -54,7 +56,7 @@ from utils_s3 import silver_key, upload_json  # noqa: E402
 
 SOURCE = "식약처 의약품 제품 허가정보 사용상의 주의사항 (규칙 추출)"
 SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
-RULE_VERSION = "label-rules-v6"
+RULE_VERSION = "label-rules-v7"
 
 # ─────────────────────────────────────
 # 1. 조항 / 항목 분리
@@ -132,6 +134,36 @@ HIGH_CUE = re.compile(r"독성|중증|중대한|치명|사망|심각|투여하�
                       # 출혈 위험을 직접 경고하는 표현. 아세트아미노펜의 출혈의 위험도 증가될 수는 보통으로 둠
                       r"|출혈[의을이]?\s*(?:위험[을이]|위험성[을이]|조장|발생할\s*위험)|출혈을\s*(?:증가|증강)"
                       r"|항응고제의?\s*용량을\s*(?:줄|감량)")
+
+# '복용·투여하지 말 것' 조항 안 문장 모양 (#138). 조항 위치만으로 금지로 보지 않는다
+#   ban      금지 표현이 있음            '…감소할 수 있으므로 함께 투여하지 않는다'          → contra
+#   list     환자·약 목록                '아미오다론을 투여중인 환자', '항히스타민제: 아스테미졸, …' → contra
+#   explain  금지 표현 없이 기전·결과만  '시클로스포린 : … 병용 투여로 신독성이 증가할 수 있다' → caution (심각도는 문장 내용)
+CONTRA_BAN_CUE = re.compile(
+    r"(?:투여|복용|사용|병용|투약)\s*(?:하|투여하)?지\s*(?:않|말)|(?:투여|복용|사용|병용)(?:투여)?(?:해서는|하여서는|하면)\s*안"
+    r"|함께\s*(?:투여|복용|사용)하지|금기|병용\s*금"
+)
+CONTRA_PATIENT_CUE = re.compile(
+    r"(?:투여|복용|사용|치료|병용|투약)\s*(?:중인|중의|중|받고\s*있는|하고\s*있는|받는|하는)\s*(?:환자|사람)"
+    r"|병용\s*(?:투여|치료|요법)?\s*(?:환자|중인)"
+)
+CONTRA_EXPLAIN_CUE = re.compile(
+    r"(?:증가|상승|감소|저하|억제|유발|연장|증강|강화|약화|감약|초래|야기)"
+    r"(?:할|될|시킬|시키|하며|하고|되며|되고|한다|된다|하였|되었|시켰|시켜|하여|되어|하는|되는|하므로|되므로|함\.|됨\.)"
+    r"|(?:위험|가능성)(?:이|을|성이|성을)?\s*(?:있|증가|높|커)|나타날\s*수|일으킬\s*수|보고되었|보고된|관찰되었|배\s*(?:더|증가|높)"
+)
+CONTRA_LIST_TERMS = 5          # 한 문장에 약이 이만큼 연결되면 금기 표·목록 (리토나비르 금기 표, QT 연장 약물 목록)
+CONTRA_FORM_ENABLED = True     # check_label_contra_form.py가 v6 결과를 내려고 끔
+
+
+def contra_form(sent: str, n_terms: int = 1) -> str:
+    """'복용하지 말 것' 조항 안 문장 → 'ban' / 'list' / 'explain'. 애매하면 list(금지 유지)"""
+    if CONTRA_BAN_CUE.search(sent):
+        return "ban"
+    if CONTRA_PATIENT_CUE.search(sent) or n_terms >= CONTRA_LIST_TERMS:
+        return "list"
+    return "explain" if CONTRA_EXPLAIN_CUE.search(sent) else "list"
+
 
 EFFECT_TAGS = [
     ("출혈", r"출혈|항응고\s*작용|INR|프로트롬빈"),
@@ -303,8 +335,8 @@ def evidence_around(sentence: str, term: str, width: int = 250) -> str:
     return ("…" if lo else "") + s[lo: lo + width] + ("…" if lo + width < len(s) else "")
 
 
-def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, str]], int]:
-    """항목 → ({단어: (성분 코드들, 근거 문장)}, 부정문으로 제외한 단어 수)"""
+def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, str, str]], int]:
+    """항목 → ({단어: (성분 코드들, 근거 문장, 금지 조항 문장 모양)}, 부정문으로 제외한 단어 수)"""
     found: dict[str, tuple[set, str]] = {}
     negated = 0
     prev_negated = False
@@ -320,7 +352,7 @@ def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, st
             negated += len(terms)
             continue
         for t, codes in terms.items():
-            found.setdefault(t, (codes, evidence_around(sent, t)))
+            found.setdefault(t, (codes, evidence_around(sent, t), contra_form(sent, len(terms))))
     return found, negated
 
 
@@ -387,17 +419,20 @@ def extract(products: list[dict], g: GraphData, index: dict[str, set], include_i
                     term_cache[item] = link_item(item, index)
                 found, negated = term_cache[item]
                 # 복합제에서 항목이 주어 성분을 직접 부르는지 (예: '아세트아미노펜을 장기간 복용시 와파린과…')
-                named = {c for cs, _ in found.values() for c in cs & subjects}
+                named = {c for cs, *_ in found.values() for c in cs & subjects}
                 stats["부정문으로 제외한 언급"] += negated
-                linked = {t: (cs - subjects, ev) for t, (cs, ev) in found.items()}
+                linked = {t: (cs - subjects, ev, form) for t, (cs, ev, form) in found.items()}
                 linked = {t: v for t, v in linked.items() if v[0]}
                 if not linked:
                     if has_cue:
                         for w in re.findall(r"[가-힣]{2,12}(?:제|약)(?=[\s,.(·)]|$)", item):
                             unlinked[w] += 1
                     continue
-                relation = "contra" if kind == "contra" else "caution"
-                for term, (partner_codes, evidence) in linked.items():
+                for term, (partner_codes, evidence, form) in linked.items():
+                    # 금지 조항이라도 설명형 문장(금지 표현 없이 기전·결과만)은 주의로 (#138)
+                    relation = "contra" if kind == "contra" and not (CONTRA_FORM_ENABLED and form == "explain") else "caution"
+                    if kind == "contra" and relation == "caution":
+                        stats["금지 조항 설명형 → 주의"] += 1
                     # 심각도·효과는 그 약이 나온 문장 기준 (긴 표에서 다른 약의 '출혈'이 옮겨붙지 않게)
                     severity = "high" if relation == "contra" or HIGH_CUE.search(evidence) else "moderate"
                     effects = [name for name, rx in EFFECT_RES if rx.search(evidence)]
