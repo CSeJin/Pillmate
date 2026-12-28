@@ -252,6 +252,7 @@ def _retrieve_from_postgresql(
     request = user_input.request_text or user_text   # "바르는 소염진통제"처럼 효능군을 좁히는 말 (#132)
     groups = symptom_groups(user_input.symptoms, request)
     allowed = allowed_atc(user_input.symptoms, request)
+    full = len(groups) if groups and len(groups) >= 2 else None
     # 효능군 필터가 켜지면 빠지는 후보가 많아 더 받아 둔다 (#103: saf-05·sym-22는 후보가 2개만 남음)
     outcome = de_ctx.vector.search_drugs(queries, top_k=wanted * AGE_REFILL * (EFFICACY_REFILL if allowed else 1))
     if not outcome.ok or not outcome.rows:
@@ -259,7 +260,9 @@ def _retrieve_from_postgresql(
 
     results: List[RetrievalResult] = []
     for index, row in enumerate(outcome.rows):
-        if index >= wanted and len(results) >= limit:   # 앞 순위에서 다 채웠으면 더 보강하지 않는다
+        # 앞 순위에서 다 채웠으면 더 보강하지 않는다. 증상 묶음이 여럿이면 모두 덮는 후보를 찾을 때까지 더 본다 (#132:
+        # 콧물·기침·열에 앞 순위가 식염수 분무뿐이라 종합감기약이 후보에 들지 못함)
+        if index >= wanted and len(results) >= limit and (full is None or any(r.group_cover >= full for r in results)):
             break
         drug, match_kind = drug_from_de_row(row, drugs)
         if match_kind == "stub":   # drugs.json에 없으면 Neo4j 성분·PostgreSQL 제품 문서로 채운다 (#24)

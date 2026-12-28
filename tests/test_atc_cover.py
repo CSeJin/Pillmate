@@ -80,3 +80,13 @@ def _item(name, cover, score, herbal=False):
 def test_rank_key_cover_after_herbal():
     items = [_item("식염수", 1, 0.9), _item("감기약", 3, 0.5), _item("생약감기", 3, 0.95, herbal=True)]
     assert [i.retrieval.drug.name_ko for i in sorted(items, key=rank_key)] == ["감기약", "식염수", "생약감기"]
+
+
+def test_cold_looks_past_pool_for_full_cover(monkeypatch):
+    """앞 9개가 모두 콧물 묶음뿐이면 세 증상을 덮는 후보가 나올 때까지 더 본다 (llm sym-15)."""
+    rows = [{"item_seq": str(i), "name": f"식염수{i}", "score": 0.9 - i / 100} for i in range(12)]
+    rows.append({"item_seq": "99", "name": "종합감기약", "score": 0.3})
+    atc = {str(i): "R01AX10" for i in range(12)} | {"99": "R05X"}
+    assert _search(monkeypatch, rows, atc, UserInput(symptoms=COLD))[0] == "종합감기약"
+    # 묶음 하나면 앞 순위에서 멈춘다
+    assert "종합감기약" not in _search(monkeypatch, rows, atc, UserInput(symptoms=["코 충혈 분비물"]))
