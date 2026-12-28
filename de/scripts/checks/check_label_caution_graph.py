@@ -49,6 +49,23 @@ def test_rows_merge_directions_and_ignore_unlisted_batches(monkeypatch):
     assert r["relations"] == ["caution"]
 
 
+def test_evidence_picked_by_rank_across_directions(monkeypatch):
+    # 아세클로페낙 문서에는 주장 없는 문장뿐 → 아스피린 문서의 주의 문장을 앞에 (#139)
+    no_claim = "아스피린과의 병용이 … 위험을 감소시킬 수 있다는 일관된 증거는 없다."
+    docs = [_doc("D_ACE", "D_ASA", support=149, evidence=no_claim, subject_name="아세클로페낙"),
+            _doc("D_ASA", "D_ACE", support=20, evidence="NSAIDs와 병용 시 위장관계 출혈 위험이 증가할 수 있다.",
+                 subject_name="아스피린"),
+            _doc("D_ASA", "D_ACE", relation="contra", support=5, evidence="NSAIDs를 투여 중인 환자", subject_name="아스피린")]
+    for d, rank in zip(docs, (64, 250, 8)):
+        d["metadata"]["evidence_rank"] = rank
+    _fake_s3(monkeypatch, docs)
+    r = load_graph.label_caution_rows()[0]
+    assert r["evidence_from"] == ["아스피린", "아세클로페낙"] and "출혈" in r["evidence"][0]   # 순위 250 → 64 (8은 빠짐)
+    for d in docs:                                        # 순위 없는 옛 silver: 읽은 순서 앞의 2개
+        d["metadata"].pop("evidence_rank")
+    assert load_graph.label_caution_rows()[0]["evidence"][0] == no_claim
+
+
 def test_no_manifest_returns_empty(monkeypatch):
     monkeypatch.setattr(load_graph, "list_keys", lambda prefix: [f"{FOLDER}/batch_0000.json"])
     assert load_graph.label_caution_rows() == []

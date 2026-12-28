@@ -16,7 +16,8 @@ CODEMAP = [meta(src_code="M1", dur_code="D001", dur_name_kor="이부프로펜", 
            meta(src_code="M10", dur_code="D010", dur_name_kor="트라마돌염산염", src_name="트라마돌염산염"),
            meta(src_code="M11", dur_code="D011", dur_name_kor="클로닉신", src_name="클로닉신"),
            meta(src_code="M12", dur_code="D012", dur_name_kor="타크로리무스", src_name="타크로리무스"),
-           meta(src_code="M13", dur_code="D013", dur_name_kor="푸로세미드", src_name="푸로세미드")]
+           meta(src_code="M13", dur_code="D013", dur_name_kor="푸로세미드", src_name="푸로세미드"),
+           meta(src_code="M14", dur_code="D014", dur_name_kor="아스피린", src_name="아스피린")]
 OTC_IBU = ("1. 경고: 음주 2. 다음과 같은 사람은 이 약을 복용하지 말 것: 11) 임부 12) 항암요법으로 고용량 메토트렉세이트를 투여중인 환자 "
   "3. 이 약을 복용하는 동안 다음의 행위를 하지 말 것: 와파린 복용자는 음주 금지 "
   "4. 다음과 같은 사람은 이 약을 복용하기 전에 의사, 치과의사, 약사와 상의할 것: 1) 고령자 2) 다음의 약물을 복용하고 있는 사람: "
@@ -30,9 +31,14 @@ COMBO_TRA = "5. 약물상호작용: 1) 트라마돌을 장기간 복용시 와�
 # 클로닉신: '복용하지 말 것' 아래에 목록(메토트렉세이트 투여 환자)과 설명(신독성 증가, 이뇨 효과 감소)이 섞임 (#138)
 CLONIXIN = ("2. 이 약을 복용하는 동안 다음의 약을 복용하지 말 것: 1) 메토트렉세이트를 투여중인 환자 "
             "2) 시클로스포린 및 타크로리무스 : 비스테로이드성 소염진통제과 병용 투여로 신독성이 증가할 수 있다. "
-            "3) 이뇨제 : 이 약과 병용 시 프로스타글란딘 합성 억제에 의해 푸로세미드의 나트륨뇨배설 효과가 감소할 수 있다.")
+            "3) 이뇨제 : 이 약과 병용 시 프로스타글란딘 합성 억제에 의해 푸로세미드의 나트륨뇨배설 효과가 감소할 수 있다. "
+            "4. 상호작용: 1) 아스피린 : 아스피린과의 병용이 비스테로이드성 소염진통제의 사용과 관련된 중대한 심혈관계 혈전반응의 위험을 "
+            "감소시킬 수 있다는 일관된 증거는 없다.")
+# 주장 없는 공통 문장(2개 제품)보다 적게 나와도 실제 주의 내용을 말하는 문장을 근거로 (#139)
+CLONIXIN_ASA = "4. 상호작용: 1) 아스피린 : 이 약과 아스피린을 병용하면 위장관계 출혈의 위험이 증가할 수 있다."
 PRODUCTS = [
  prod("K1", "A클로닉신정", True, CLONIXIN), prod("K2", "B클로닉신정", True, CLONIXIN),
+ prod("K3", "C클로닉신정", True, CLONIXIN_ASA),
  prod("C1", "복합정1", False, COMBO_TRA), prod("C2", "복합정2", False, COMBO_TRA), prod("C3", "복합정3", False, "1. 경고: 음주"),
  *[prod(f"O{i}", f"일반복합정{i}", True, "1. 경고: 음주") for i in range(9)],   # 일반 복합제는 대부분 안 적음
  prod("P1", "A이부프로펜정", True, OTC_IBU), prod("P2", "B이부프로펜정", True, OTC_IBU),
@@ -53,7 +59,7 @@ INGR = [meta(item_seq=s, ingr_code=c, ingr_name_kor=n) for s, c, n in
    ("C3","M10","트라마돌염산염"),("C3","M7","돔페리돈"),
    *[(f"O{i}", c, n) for i in range(9) for c, n in (("M10","트라마돌염산염"),("M7","돔페리돈"))],
    ("P9","M1","이부프로펜"),("P10","M1","이부프로펜"),("PX","M6","수산화마그네슘"),
-   ("K1","M11","클로닉신"),("K2","M11","클로닉신")]]
+   ("K1","M11","클로닉신"),("K2","M11","클로닉신"),("K3","M11","클로닉신")]]
 def fake_latest(prefix):
     if prefix.startswith("silver/dur_ingredient/code_map"): return CODEMAP
     for t, rows in DUR.items():
@@ -272,6 +278,54 @@ def test_check_label_contra_form_end_to_end():
     assert {frozenset(e["names"]) for e in d["심각도 high → moderate"]} == {frozenset(("클로닉신", "푸로세미드"))}
     assert C.describe(C.find(new, "이부프로펜", "메토트렉세이트")).startswith("caution·contra / high")
     assert not d["사라진 쌍"] and not d["새 쌍"] and E.CONTRA_FORM_ENABLED
+
+
+def test_evidence_prefers_sentence_with_caution_content(tmp_path):
+    asa = run(tmp_path)[("클로닉신", "아스피린", "caution")]
+    assert "출혈의 위험이 증가" in asa["evidence"] and asa["evidence_seq"] == "K3"
+    E.EVIDENCE_RANKING = False                       # v7: 가장 많이 나온 문장
+    try:
+        old = run(tmp_path)[("클로닉신", "아스피린", "caution")]
+    finally:
+        E.EVIDENCE_RANKING = True
+    assert "일관된 증거는 없다" in old["evidence"]
+    assert {k: v for k, v in old.items() if k not in ("evidence", "evidence_seq")} == \
+           {k: v for k, v in asa.items() if k not in ("evidence", "evidence_seq")}     # 근거 표시만 바뀜
+
+
+def test_pick_evidence_order():
+    from collections import Counter
+    no_claim = "아스피린과의 병용이 심혈관계 혈전반응의 위험을 감소시킬 수 있다는 일관된 증거는 없다."
+    content = "와파린과 병용하면 출혈 위험이 증가할 수 있다."
+    named = "이 약과 와파린을 병용하면 출혈 위험이 증가할 수 있다."
+    bare = "와파린 등 쿠마린계 항응고제를 복용하고 있는 사람"
+    assert E.pick_evidence(Counter({no_claim: 9, content: 1})) == content
+    assert E.pick_evidence(Counter({bare: 5, content: 1})) == content          # 결과·위험 표현 우선
+    assert E.pick_evidence(Counter({content: 5, named: 1})) == named           # 주어('이 약')가 있는 문장
+    assert E.pick_evidence(Counter({"디곡신과 병용 시 혈중농도가 증가할 수 있다.": 1,
+                                    "디곡신: 이부프로펜과 병용 시 혈중농도가 증가할 수 있다.": 1}),
+                           subject_terms={"이부프로펜"}).startswith("디곡신:")              # 주어 성분 이름
+    pk = "건강한 지원자에서 아스피린 병용 시 이 약의 AUC가 10% 증가하는 경향을 보였다."
+    gi = "아스피린과 병용 시 위장관계 이상반응과 출혈이 나타날 수 있다."
+    assert E.pick_evidence(Counter({pk: 3, gi: 1}), effects={"출혈"}) == gi          # 쌍의 주된 효과를 말하는 문장
+    assert E.evidence_rank(gi, effects={"출혈"}) > E.evidence_rank(pk, effects={"출혈"}) > E.evidence_rank(no_claim)
+    assert E.pick_evidence(Counter({"와파린": 3, content: 1})) == content      # 짧은 조각보다 문장
+
+
+def test_check_label_evidence_end_to_end(tmp_path):
+    import argparse
+    sys.path.insert(0, str(HERE.parent / "checks"))
+    import check_label_evidence as C
+    E.latest_items = fake_latest
+    products, g, index = E.load_inputs()
+    args = argparse.Namespace(include_inactive=False, min_support=2, min_ratio=0.2, review=None)
+    old, new = (C.run_rules(products, g, index, on, args) for on in (False, True))
+    c = C.compare(old, new)
+    assert c["judgment_diff"] == [] and (c["no_claim_old"], c["no_claim_new"]) == (1, 0)
+    assert [(n["subject"], n["partner"]) for _, n in c["changed"]] == [("클로닉신", "아스피린")]
+    out = tmp_path / "ev.md"
+    C.write_md(c, old, new, str(out))
+    assert "출혈의 위험이 증가" in out.read_text(encoding="utf-8") and E.EVIDENCE_RANKING
 
 
 def test_high_cue_bleeding_warnings():
