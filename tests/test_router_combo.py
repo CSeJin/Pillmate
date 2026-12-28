@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agents.service_router import ServiceIntent, build_drug_lexicon, route_message
+from agents.conversation.service_router import ServiceIntent, build_drug_lexicon, route_message
 
 ROOT = Path(__file__).resolve().parents[1]
 HAS_LEXICON = (ROOT / "data/drug_lexicon.json").exists()
@@ -63,8 +63,8 @@ class RouteTests(unittest.TestCase):
                            "USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false"})
 class ConversationStateTests(unittest.TestCase):
     def test_previous_turn_med_is_kept(self):
-        from agents.chat_service import create_chat, send_message
-        from agents.config import load_config
+        from agents.conversation.chat_service import create_chat, send_message
+        from agents.core.config import load_config
 
         bundle, _ = create_chat(load_config())
         bundle, *_ = send_message(bundle, "와파린 먹고 있어")

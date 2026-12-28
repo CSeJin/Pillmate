@@ -41,8 +41,8 @@ def _n(s: str) -> str:
 
 
 def main() -> int:
-    from agents.config import load_project_env
-    from agents.efficacy_filter import _herbal
+    from agents.core.config import load_project_env
+    from agents.pipeline.efficacy_filter import _herbal
 
     load_project_env()
     import graph_tools

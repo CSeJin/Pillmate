@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agents.llm_orchestrator import generate_rag_reply_llm
-from agents.models import ConversationSession, ConversationTurn, UserInput
+from agents.llm.llm_orchestrator import generate_rag_reply_llm
+from agents.core.models import ConversationSession, ConversationTurn, UserInput
 
 DRAFT = (
     "지금 말씀해 주신 **두통** 기준으로 일반의약품 후보를 살펴봤어요.\n\n"
@@ -21,8 +21,8 @@ def _call(intro, draft=DRAFT):
     session = ConversationSession()
     session.turns.append(ConversationTurn(role="user", content="머리가 아파요"))
     result = SimpleNamespace(user_input=UserInput(symptoms=["두통"]))
-    with patch("agents.llm_orchestrator.is_llm_enabled", return_value=True), \
-            patch("agents.llm_orchestrator.chat_completion", return_value=_resp(intro)) as call:
+    with patch("agents.llm.llm_orchestrator.is_llm_enabled", return_value=True), \
+            patch("agents.llm.llm_orchestrator.chat_completion", return_value=_resp(intro)) as call:
         out = generate_rag_reply_llm("없어요", session, result, draft)
     return out, call
 

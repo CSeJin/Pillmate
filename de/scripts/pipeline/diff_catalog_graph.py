@@ -214,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # config/.env(+ PILLMATE_ENV=local이면 .env.local)의 PG_*·NEO4J_* 읽기
     sys.path.insert(0, str(ROOT))
-    from agents.config import load_project_env  # noqa: E402
+    from agents.core.config import load_project_env  # noqa: E402
     load_project_env()
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from graph_tools import DrugGraph  # noqa: E402

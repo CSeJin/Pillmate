@@ -42,7 +42,7 @@ def baseline_tops(path: Path) -> list[dict]:
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     result = Path(argv[0]) if argv else DEFAULT_RESULT
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     import graph_tools

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from backend.api.interaction_graph import router
 from agents.integrations.graph_client import LiveGraphClient, MockGraphClient
-from agents.interaction_graph import build_interaction_graph
+from agents.safety.interaction_graph import build_interaction_graph
 
 
 class GraphAvailabilityTests(unittest.TestCase):

@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import pytest
 from fastapi.testclient import TestClient
-from agents.config import load_project_env
+from agents.core.config import load_project_env
 from pathlib import Path
 
 load_project_env()
@@ -280,7 +280,7 @@ def test_delete_chat_and_account_during_engine_work(setup):
 
 def test_real_engine_recommendation_followup_and_reset_restore(setup):
     account, tx, mp = setup
-    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'USE_CHROMA', 'SHOW_REASONING']:
+    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'SHOW_REASONING']:
         mp.setenv(key, 'false')
     a, _, _ = account()
     body = dict(gender='unspecified', age=35, allergy_status='none', medication_status='none',

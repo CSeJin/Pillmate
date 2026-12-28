@@ -1,11 +1,11 @@
 """약 확인 뒤 후속 질문과 추천 시 이어받는 약 (#55)."""
 import pytest
 
-from agents.followup import (apply_stated_facts, followup_pair, followup_unrecognized, says_pregnant,
+from agents.conversation.followup import (apply_stated_facts, followup_pair, followup_unrecognized, says_pregnant,
                              with_discussed_drugs)
-from agents.models import UserInput
-from agents.service_agents import handle_drug_followup
-from agents.service_router import COMMON_RX_DRUGS, find_drug_mentions, route_message
+from agents.core.models import UserInput
+from agents.conversation.service_agents import handle_drug_followup
+from agents.conversation.service_router import COMMON_RX_DRUGS, find_drug_mentions, route_message
 
 LEXICON = sorted(COMMON_RX_DRUGS, key=len, reverse=True)
 LAST = {"target": "타이레놀", "current": ["와파린"], "risk": "moderate"}
@@ -71,8 +71,8 @@ def test_pregnancy_followup_is_not_ok_without_graph():
 def test_pregnancy_is_passed_to_graph_and_head_is_not_an_assertion():
     from unittest.mock import patch
 
-    from agents.assertion_guard import find_assertions
-    from agents.config import load_config
+    from agents.safety.assertion_guard import find_assertions
+    from agents.core.config import load_config
     from agents.integrations.types import DataBackend
 
     seen = {}

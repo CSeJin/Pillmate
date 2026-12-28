@@ -32,7 +32,7 @@ def _caller(stack) -> tuple[str, str]:
 
 def main(argv=None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     from agents.integrations.de_import import load_de_module

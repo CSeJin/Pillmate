@@ -5,11 +5,11 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 
-from agents.config import load_config
+from agents.core.config import load_config
 from agents.integrations.factory import create_graph_client
 from agents.integrations.graph_client import LiveGraphClient
 from agents.integrations.types import DataBackend
-from agents.interaction_graph import MAX_DRUGS, build_interaction_graph
+from agents.safety.interaction_graph import MAX_DRUGS, build_interaction_graph
 
 router = APIRouter(prefix="/api")
 

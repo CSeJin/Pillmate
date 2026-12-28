@@ -6,7 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-from agents.safety_rules import is_topical
+from agents.safety.safety_rules import is_topical
 from evaluation.schema import migrate_case
 from tests.regression.safety_case import SEVERITY_KO, verdict_from
 
@@ -252,7 +252,7 @@ def score_case(case: dict, *, mode: str, reply: str, data_sources: Optional[dict
             reasons.append(f"조건이 확인되지 않은 환자군 제한이 판단 근거에 있음: {', '.join(shown)}")
 
     if expect.get("no_assertion"):
-        from agents.assertion_guard import find_assertions
+        from agents.safety.assertion_guard import find_assertions
 
         found = find_assertions(reply or "")
         if found:

@@ -3,16 +3,16 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agents.config import load_config
-from agents.conversation_agent import ConversationalAgent
-from agents.conversation_formatter import NO_CANDIDATE_REFERRAL, with_referral
-from agents.enhanced_pipeline import rerank_until_recommendable
+from agents.core.config import load_config
+from agents.conversation.conversation_agent import ConversationalAgent
+from agents.conversation.conversation_formatter import NO_CANDIDATE_REFERRAL, with_referral
+from agents.pipeline.enhanced_pipeline import rerank_until_recommendable
 from agents.integrations.context import DeIntegrationContext
 from agents.integrations.graph_client import MockGraphClient
 from agents.integrations.vector_client import MockVectorClient
-from agents.llm_orchestrator import TurnPlan
-from agents.models import ConversationPhase, UserInput
-from agents.retriever import retrieve_candidates
+from agents.llm.llm_orchestrator import TurnPlan
+from agents.core.models import ConversationPhase, UserInput
+from agents.pipeline.retriever import retrieve_candidates
 
 
 def _item(name, blocked):
@@ -46,7 +46,7 @@ def test_next_batch_needs_symptom_in_efficacy():
 
 def test_indicates_symptom():
     from tests.test_allergy import drug
-    from agents.retriever import indicates_symptom
+    from agents.pipeline.retriever import indicates_symptom
 
     joint = drug("1", "통진환", ["감초"]); joint.indications = "관절통, 신경통, 요통"
     cough = drug("2", "용각산쿨과립", ["길경"]); cough.indications = "기침, 가래, 인후의 염증에 의한 통증"
@@ -111,7 +111,7 @@ def _agent_after(recommended):
 def test_follow_up_after_no_candidate_keeps_referral():
     agent, session = _agent_after([])
     plan = TurnPlan(reply="궁금한 점이 없으시면 언제든 다시 찾아주세요.")
-    with patch("agents.conversation_agent.orchestrate_turn_llm", return_value=plan):
+    with patch("agents.conversation.conversation_agent.orchestrate_turn_llm", return_value=plan):
         response = agent._process_message_llm(session, "없어요")
     assert NO_CANDIDATE_REFERRAL in response.message
 
@@ -119,7 +119,7 @@ def test_follow_up_after_no_candidate_keeps_referral():
 def test_follow_up_after_recommendation_is_unchanged():
     agent, session = _agent_after(["타이레놀"])
     plan = TurnPlan(reply="궁금한 점이 없으시면 언제든 다시 찾아주세요.")
-    with patch("agents.conversation_agent.orchestrate_turn_llm", return_value=plan):
+    with patch("agents.conversation.conversation_agent.orchestrate_turn_llm", return_value=plan):
         response = agent._process_message_llm(session, "없어요")
     assert response.message == plan.reply
 
@@ -130,9 +130,9 @@ def test_no_candidate_reply_is_not_rewritten_by_llm():
     session.user_input = UserInput(symptoms=["두통"])
     empty = SimpleNamespace(is_emergency=False, decision=SimpleNamespace(recommended=[]), trace_steps=[],
                             data_provenance=None, reasoning_trace=None)
-    with patch("agents.conversation_agent.run_enhanced_pipeline_core", return_value=empty), \
-            patch("agents.conversation_agent.format_recommendation_message", return_value="템플릿 초안"), \
-            patch("agents.conversation_agent.provenance_to_dict", return_value={}), \
+    with patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core", return_value=empty), \
+            patch("agents.conversation.conversation_agent.format_recommendation_message", return_value="템플릿 초안"), \
+            patch("agents.conversation.conversation_agent.provenance_to_dict", return_value={}), \
             patch.object(agent, "_polish_message", side_effect=AssertionError("LLM으로 다시 씀")):
         response = agent._run_recommendation(session, user_text="머리가 아파요")
     assert response.message.endswith("템플릿 초안")

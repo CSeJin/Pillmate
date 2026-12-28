@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from agents.chat_service import create_chat, is_reset_command, send_message
-from agents.config import load_config
+from agents.conversation.chat_service import create_chat, is_reset_command, send_message
+from agents.core.config import load_config
 
 
 def main() -> None:
@@ -17,8 +17,8 @@ def main() -> None:
     print("=" * 70)
     print("💬 Agentic-RAG 대화형 복약 상담 (터미널)")
     print(f"Reasoning trace: {'ON' if config.show_reasoning else 'OFF'} (SHOW_REASONING=false 로 끄기)")
-    from agents.llm_client import llm_startup_check
-    from agents.conversation_agent import _use_llm_orchestrator
+    from agents.llm.llm_client import llm_startup_check
+    from agents.conversation.conversation_agent import _use_llm_orchestrator
     status = llm_startup_check()
     print(f"LLM: {'ON' if status['enabled'] else 'OFF'} ({status['reason']})")
     print(f"LLM orchestrator: {'ON' if _use_llm_orchestrator() else 'OFF'}")

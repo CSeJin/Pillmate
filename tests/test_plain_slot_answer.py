@@ -2,11 +2,11 @@
 import unittest
 from unittest.mock import patch
 
-from agents.config import load_config
-from agents.conversation_agent import ConversationalAgent
+from agents.core.config import load_config
+from agents.conversation.conversation_agent import ConversationalAgent
 from agents.integrations.mapping import resolve_current_item_seqs
-from agents.models import UserInput
-from agents.models import ConversationPhase
+from agents.core.models import UserInput
+from agents.core.models import ConversationPhase
 
 
 def _session(agent, pending, phase=ConversationPhase.CLARIFYING):
@@ -44,8 +44,8 @@ class PlainSlotAnswerTests(unittest.TestCase):
 
     def test_turn_asks_next_slot_without_llm(self):
         session = _session(self.agent, "current_meds")
-        with patch("agents.conversation_agent._use_llm_orchestrator", return_value=True), \
-                patch("agents.conversation_agent.orchestrate_turn_llm", side_effect=AssertionError("LLM 호출됨")):
+        with patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=True), \
+                patch("agents.conversation.conversation_agent.orchestrate_turn_llm", side_effect=AssertionError("LLM 호출됨")):
             response = self.agent.process_message(session, "없어요")
         self.assertIn("current_meds", session.confirmed_slots)
         self.assertEqual(session.pending_slot, "allergies")

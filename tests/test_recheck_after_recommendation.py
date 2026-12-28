@@ -5,11 +5,11 @@ from unittest.mock import patch
 
 import pytest
 
-from agents.config import load_config
-from agents.conversation_agent import ConversationalAgent
-from agents.conversation_formatter import NO_CANDIDATE_REFERRAL
-from agents.llm_orchestrator import TurnPlan
-from agents.models import ConversationPhase, UserInput
+from agents.core.config import load_config
+from agents.conversation.conversation_agent import ConversationalAgent
+from agents.conversation.conversation_formatter import NO_CANDIDATE_REFERRAL
+from agents.llm.llm_orchestrator import TurnPlan
+from agents.core.models import ConversationPhase, UserInput
 
 OFF = {"USE_LLM": "false", "OPENAI_API_KEY": "", "USE_LLM_ORCHESTRATOR": "false",
        "USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false", "SERVICE_VECTOR_SEARCH": "false"}
@@ -38,11 +38,11 @@ def _pipeline(calls):
 def chat():
     calls: list = []
     with patch.dict(os.environ, OFF), \
-            patch("agents.conversation_agent.run_enhanced_pipeline_core", side_effect=_pipeline(calls)), \
-            patch("agents.conversation_agent.format_recommendation_message",
+            patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core", side_effect=_pipeline(calls)), \
+            patch("agents.conversation.conversation_agent.format_recommendation_message",
                   side_effect=lambda r, topic_ack="": "추천: " + ", ".join(
                       x.retrieval.drug.name_ko for x in r.decision.recommended)), \
-            patch("agents.conversation_agent.provenance_to_dict", return_value={}):
+            patch("agents.conversation.conversation_agent.provenance_to_dict", return_value={}):
         agent = ConversationalAgent([], [], config=load_config())
         session = agent.create_session()
         session.user_input = UserInput(symptoms=["두통"], current_drug_names=["없음"], allergies=["없음"])
@@ -73,7 +73,7 @@ def test_no_alternative_cancels_and_refers(chat):
 
 def test_no_new_condition_does_not_rerun(chat):
     agent, session, calls = chat
-    with patch("agents.conversation_agent.format_follow_up_why", return_value="두통에 쓰는 약이에요."):
+    with patch("agents.conversation.conversation_agent.format_follow_up_why", return_value="두통에 쓰는 약이에요."):
         response = agent.process_message(session, "왜 이 약이에요?")
     assert calls == [] and response.message == "두통에 쓰는 약이에요."
     agent.process_message(session, "저 임신 중이에요")
@@ -82,8 +82,8 @@ def test_no_new_condition_does_not_rerun(chat):
 
 
 def _llm(plan):
-    return patch("agents.conversation_agent._use_llm_orchestrator", return_value=True), \
-        patch("agents.conversation_agent.orchestrate_turn_llm", return_value=plan)
+    return patch("agents.conversation.conversation_agent._use_llm_orchestrator", return_value=True), \
+        patch("agents.conversation.conversation_agent.orchestrate_turn_llm", return_value=plan)
 
 
 def test_llm_mode_condition_only_turn_skips_llm(chat):
@@ -123,6 +123,6 @@ def test_symptom_with_condition_goes_through_normal_flow(chat):
 def test_recheck_searches_with_symptoms_not_new_fact(chat):
     """추천 뒤 말한 조건 문장("간 질환이 있어요")을 검색어로 쓰지 않는다 (#88, saf-19)."""
     agent, session, calls = chat
-    with patch("agents.conversation_agent.run_enhanced_pipeline_core", side_effect=_pipeline(calls)) as run:
+    with patch("agents.conversation.conversation_agent.run_enhanced_pipeline_core", side_effect=_pipeline(calls)) as run:
         agent.process_message(session, "간 질환이 있어요")
     assert run.call_args.kwargs["context_text"] == "두통"

@@ -1,7 +1,7 @@
 """그래프 근거 문장 표시 정리 (agents/evidence_text.py)."""
 import unittest
 
-from agents.evidence_text import tidy_evidence, window
+from agents.pipeline.evidence_text import tidy_evidence, window
 
 
 class TidyEvidenceTests(unittest.TestCase):

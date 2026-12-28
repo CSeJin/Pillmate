@@ -2,9 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from agents import config
-
-
+from agents.core import config
 class EnvFilesTests(unittest.TestCase):
     @patch.dict("os.environ", {}, clear=True)
     def test_default_reads_config_env_then_legacy_root(self):

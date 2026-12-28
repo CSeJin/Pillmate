@@ -2,8 +2,8 @@
 
 import re
 
-from agents.service_router import wants_current_location
-from agents.service_agents import extract_location
+from agents.conversation.service_router import wants_current_location
+from agents.conversation.service_agents import extract_location
 
 _PLACE_RE = re.compile(r'([가-힣A-Za-z0-9]+(?:역|동|읍|면|구|시|대학교|대학병원))(?=에서|에|\s|$|\))')
 

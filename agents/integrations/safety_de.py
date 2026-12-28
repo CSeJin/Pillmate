@@ -12,7 +12,7 @@ from agents.integrations.mapping import resolve_current_item_seqs, user_is_pregn
 
 from agents.integrations.types import AssessOutcome, DataBackend
 
-from agents.models import Drug, UserInput
+from agents.core.models import Drug, UserInput
 
 
 

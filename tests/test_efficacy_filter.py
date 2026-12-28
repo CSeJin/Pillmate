@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from agents import retriever
-from agents.efficacy_filter import allowed_atc, group_of, outside_group
+from agents.pipeline import retriever
+from agents.pipeline.efficacy_filter import allowed_atc, group_of, outside_group
 from agents.integrations.types import DataBackend, VectorSearchOutcome
-from agents.models import Drug, RetrievalResult, UserInput
+from agents.core.models import Drug, RetrievalResult, UserInput
 
 
 @pytest.mark.parametrize("symptom, group", [
@@ -73,7 +73,7 @@ def test_search_drops_unknown_atc(monkeypatch):
 
 
 def test_fill_atc_uses_inferred(monkeypatch):
-    from agents import efficacy_filter as ef
+    from agents.pipeline import efficacy_filter as ef
     monkeypatch.setattr(ef, "inferred_atc", lambda: {"200000001": "M02AA15"})
     assert ef.fill_atc("200000001", "") == ("M02AA15", True)
     assert ef.fill_atc("200000001", "N02BE01") == ("N02BE01", False)    # 허가정보 ATC가 먼저
@@ -111,7 +111,7 @@ def test_all_filtered_does_not_fall_back_to_legacy(monkeypatch):
     vector = SimpleNamespace(backend=DataBackend.POSTGRESQL, search_drugs=lambda q, top_k: VectorSearchOutcome(
         ok=True, rows=rows, backend=DataBackend.POSTGRESQL, attempted_postgresql=True))
     config = SimpleNamespace(use_de_vector=True, de_vector_score_weight=1.0, de_retrieval_top_k_multiplier=3,
-                             de_fallback_legacy=True, use_chroma=False)
+                             de_fallback_legacy=True)
     results, backend, notes = retriever.retrieve_candidates(
         UserInput(symptoms=["요통"]), [], 3, config=config, de_ctx=SimpleNamespace(vector=vector, graph=None))
     assert results == [] and backend == DataBackend.POSTGRESQL and "필터 제외" in notes[-1]
@@ -125,12 +125,12 @@ def test_all_filtered_does_not_fall_back_to_legacy(monkeypatch):
     ("어린이타이레놀산160밀리그램(아세트아미노펜)", "N02BE01", False),
 ])
 def test_is_herbal(name, atc, herbal):
-    from agents.efficacy_filter import is_herbal
+    from agents.pipeline.efficacy_filter import is_herbal
     assert is_herbal(name, atc) is herbal
 
 
 def test_is_herbal_by_prescription_extract_ingredient():
-    from agents.efficacy_filter import is_herbal
+    from agents.pipeline.efficacy_filter import is_herbal
     assert is_herbal("맥그론과립", "R05", ["맥문동탕연조엑스"])          # 이름은 처방명 꼴이 아님 (sym-14)
     assert not is_herbal("맥그론과립", "R05", ["덱스트로메토르판"])
 
@@ -153,8 +153,8 @@ def test_search_keeps_order_when_only_herbal_or_filter_off(monkeypatch):
 
 def test_reranker_keeps_herbal_after_others(monkeypatch):
     """재정렬이 점수순으로 다시 줄 세워도 생약 제제는 뒤에 남는다 (#103, sym-20: 후보 5개 중 단일제 1개)."""
-    from agents import reranker
-    from agents.contraindication import ContraindicationCheck
+    from agents.pipeline import reranker
+    from agents.safety.contraindication import ContraindicationCheck
 
     monkeypatch.setattr(reranker, "check_drug_contraindication", lambda ui, drug, *a, **k: ContraindicationCheck(
         drug_id=drug.drug_id, drug_name=drug.name_ko, risk_level="low"))

@@ -194,7 +194,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
 
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
     load_project_env()
     from graph_tools import DrugGraph
 

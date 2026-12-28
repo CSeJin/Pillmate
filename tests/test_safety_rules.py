@@ -1,9 +1,9 @@
 """기저질환·계열 알레르기 금기 성분과 병용 주의 제외 (#63)."""
 import pytest
 
-from agents.contraindication import check_drug_contraindication
-from agents.models import UserInput
-from agents.safety_rules import apply_stated_risks, rule_hits
+from agents.safety.contraindication import check_drug_contraindication
+from agents.core.models import UserInput
+from agents.safety.safety_rules import apply_stated_risks, rule_hits
 from tests.test_allergy import drug
 
 
@@ -42,8 +42,8 @@ def test_llm_stored_condition_and_unrelated_ingredient():
 
 @pytest.mark.parametrize("text", ["무릎이 아파요", "무릎이 쑤시고 아파요"])
 def test_knee_pain_is_a_symptom_without_llm(text):
-    from agents.loader import load_symptoms
-    from agents.slot_extractor import extract_slots_from_message
+    from agents.core.loader import load_symptoms
+    from agents.conversation.slot_extractor import extract_slots_from_message
 
     found = extract_slots_from_message(text, [], load_symptoms("data/symptoms.json")).extracted_symptoms
     assert "관절통: 단일 관절" in found
@@ -68,7 +68,7 @@ def test_specific_nsaid_allergy_keeps_acetaminophen():
 
 def test_stored_label_triggers_only_its_own_rule():
     """저장하는 label이 자기 규칙에만 걸려야 다음 턴의 제외 성분이 넓어지거나 사라지지 않는다 (#69)."""
-    from agents.safety_rules import active_rules, load_rules
+    from agents.safety.safety_rules import active_rules, load_rules
 
     for rule in load_rules():
         if rule["field"] == "current_drug_names":
@@ -80,7 +80,7 @@ def test_stored_label_triggers_only_its_own_rule():
 # ── 외용 NSAIDs (#74) ──────────────────────────────
 from dataclasses import replace  # noqa: E402
 
-from agents.safety_rules import is_topical, rule_notice  # noqa: E402
+from agents.safety.safety_rules import is_topical, rule_notice  # noqa: E402
 
 PATCH_ITEMS = ["이 약 및 이 약 성분에 과민증 환자", "아스피린 천식 또는 그 병력이 있는 환자"]
 
@@ -139,7 +139,7 @@ def test_nsaid_allergy_match_covers_every_nsaid():
     import json
     import re
 
-    from agents.safety_rules import RULES_PATH, load_rules
+    from agents.safety.safety_rules import RULES_PATH, load_rules
 
     sets = json.loads(RULES_PATH.read_text(encoding="utf-8"))["ingredient_sets"]
     rule = next(r for r in load_rules() if r["id"] == "nsaid_allergy")

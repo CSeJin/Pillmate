@@ -99,7 +99,7 @@ class ExportRuleTests(unittest.TestCase):
         self.assertEqual(X.mentions("타이레놀정이랑 와파린 같이?", names), ["타이레놀정", "와파린"])
 
     def test_loader(self):
-        from agents.drug_lexicon import ingredients_of_name, lexicon_names, load_lexicon
+        from agents.pipeline.drug_lexicon import ingredients_of_name, lexicon_names, load_lexicon
 
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "lex.json"
@@ -126,7 +126,7 @@ if __name__ == "__main__":
 
 def test_korean_names_only_for_single_ingredient(tmp_path):
     """영문 성분명 → 한글 (#71): 대소문자 무시, 성분 하나로 정해질 때만, 다른 영문 단어 안에서는 바꾸지 않는다."""
-    from agents.drug_lexicon import korean_names
+    from agents.pipeline.drug_lexicon import korean_names
 
     p = tmp_path / "lex.json"
     p.write_text(json.dumps({"ingredients": {"ibuprofen": ["이부프로펜"], "ginseng": ["인삼", "홍삼"]},

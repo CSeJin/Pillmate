@@ -37,8 +37,8 @@ from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 
 from dotenv import load_dotenv
 
-from agents.config import AppConfig, load_config
-from agents.enhanced_pipeline import run_enhanced_pipeline_core
+from agents.core.config import AppConfig, load_config
+from agents.pipeline.enhanced_pipeline import run_enhanced_pipeline_core
 from agents.integrations.context import build_de_context
 from agents.integrations.factory import create_graph_client, create_vector_client
 from agents.integrations.types import DataBackend, provenance_to_dict
@@ -47,9 +47,9 @@ from agents.integrations.vector_client import (
     MockVectorClient,
     probe_postgresql_liveness,
 )
-from agents.loader import load_drugs, load_symptoms
-from agents.models import UserInput
-from agents.reasoning_trace import sanitize_trace_value
+from agents.core.loader import load_drugs, load_symptoms
+from agents.core.models import UserInput
+from agents.core.reasoning_trace import sanitize_trace_value
 
 # --- 민감정보 마스킹 (로그용) ---
 _REDACT = (
@@ -302,7 +302,7 @@ def run_scenario_a(cfg: AppConfig, drugs, symptoms, probe: InfraProbe) -> Scenar
     status = Verdict.PASS
 
     ui = UserInput(symptoms=["머리가 아프고 미열이 있어요"])
-    run_cfg = replace(cfg, enable_reasoning_trace=True, use_chroma=False)
+    run_cfg = replace(cfg, enable_reasoning_trace=True)
     try:
         result = run_enhanced_pipeline_core(
             ui, drugs, symptoms, top_k=3, config=run_cfg, context_text="두통과 미열"
@@ -488,7 +488,7 @@ def run_scenario_b(cfg: AppConfig, drugs, symptoms, probe: InfraProbe) -> Scenar
         symptoms=["발톱무좀", "무좀"],
         current_drug_names=["리피스탄정"],
     )
-    run_cfg = replace(cfg, enable_reasoning_trace=True, use_chroma=False)
+    run_cfg = replace(cfg, enable_reasoning_trace=True)
     try:
         result = run_enhanced_pipeline_core(
             ui, drugs, symptoms, top_k=5, config=run_cfg, context_text="발톱무좀 치료"
@@ -551,7 +551,7 @@ def run_scenario_c(cfg: AppConfig, drugs, symptoms, _probe: InfraProbe) -> Scena
     status = Verdict.PASS
 
     ui = UserInput(symptoms=["소화불량", "속 쓰림"])
-    base = replace(cfg, use_chroma=False)
+    base = replace(cfg)
     cfg_on = replace(base, enable_reasoning_trace=True)
     cfg_off = replace(base, enable_reasoning_trace=False)
 

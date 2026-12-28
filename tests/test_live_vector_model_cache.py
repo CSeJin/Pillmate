@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from agents.integrations.factory import create_vector_client
-from agents.config import AppConfig
+from agents.core.config import AppConfig
 from agents.integrations.types import DataBackend
 from agents.integrations import vector_client as vc
 from agents.integrations.vector_client import LiveVectorClient, MockVectorClient

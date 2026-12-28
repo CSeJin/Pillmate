@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from agents import service_agents
+from agents.conversation import service_agents
 from tests.regression.safety_case import verdict_from
 
 ENV = {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false", "USE_DE_VECTOR": "false",
@@ -11,8 +11,8 @@ FAILED = ("failed", [], [], "Graph DB 조회 실패: connection refused", [], No
 
 
 def ask(text):
-    from agents.chat_service import create_chat, send_message
-    from agents.config import load_config
+    from agents.conversation.chat_service import create_chat, send_message
+    from agents.core.config import load_config
 
     bundle, _ = create_chat(load_config())
     _, reply, _, sources, _ = send_message(bundle, text)
@@ -49,14 +49,14 @@ class GraphDownDrugCheckTests(unittest.TestCase):
 class RecommendationMessageTests(unittest.TestCase):
     def test_unavailable_message(self):
         from types import SimpleNamespace
-        from agents.conversation_formatter import format_recommendation_message
+        from agents.conversation.conversation_formatter import format_recommendation_message
         from agents.integrations.types import DataBackend, DataProvenance
-        from agents.models import UserInput
+        from agents.core.models import UserInput
 
         prov = DataProvenance()
         prov.safety = DataBackend.UNAVAILABLE
         result = SimpleNamespace(is_emergency=False, decision=SimpleNamespace(recommended=[]),
-                                 user_input=UserInput(symptoms=["두통"]), symptom_context=[], data_provenance=prov)
+                                 user_input=UserInput(symptoms=["두통"]), data_provenance=prov)
         self.assertIn("확인할 수 없어요", format_recommendation_message(result))
         prov.safety = DataBackend.NEO4J
         self.assertIn("찾기 어려워요", format_recommendation_message(result))

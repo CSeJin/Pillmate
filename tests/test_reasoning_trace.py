@@ -10,15 +10,15 @@ from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
 
-from agents.config import AppConfig
-from agents.enhanced_pipeline import run_enhanced_pipeline_core
+from agents.core.config import AppConfig
+from agents.pipeline.enhanced_pipeline import run_enhanced_pipeline_core
 from agents.integrations.context import DeIntegrationContext
 from agents.integrations.graph_client import MockGraphClient
 from agents.integrations.vector_client import MockVectorClient, UnavailableVectorClient
-from agents.loader import load_drugs, load_symptoms
-from agents.models import UserInput
+from agents.core.loader import load_drugs, load_symptoms
+from agents.core.models import UserInput
 from agents.integrations.types import DataBackend, DataProvenance
-from agents.reasoning_trace import (
+from agents.core.reasoning_trace import (
     ReasoningTraceCollector,
     apply_safety_provenance,
     build_trace_user_context,
@@ -27,7 +27,7 @@ from agents.reasoning_trace import (
     parse_retrieval_attempt,
     sanitize_trace_value,
 )
-from agents.clarification_agent import generate_clarifying_questions
+from agents.conversation.clarification_agent import generate_clarifying_questions
 from tests.isolation import reset_vector_e5_cache
 
 
@@ -68,7 +68,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
         reset_vector_e5_cache()
 
     def _run(self, ui: UserInput, **cfg_kw):
-        cfg = _cfg(use_chroma=False, enable_reasoning_trace=True, **cfg_kw)
+        cfg = _cfg(enable_reasoning_trace=True, **cfg_kw)
         return run_enhanced_pipeline_core(
             ui, self.drugs, self.symptoms, top_k=3, config=cfg, context_text="두통"
         )
@@ -99,7 +99,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             self.assertTrue(s["started_at"])
 
     def test_postgresql_source_in_retrieval(self):
-        cfg = _cfg(use_de_vector=True, use_de_graph=True, use_chroma=False, de_mock=True)
+        cfg = _cfg(use_de_vector=True, use_de_graph=True, de_mock=True)
         ui = UserInput(symptoms=["소화불량"])
         result = run_enhanced_pipeline_core(
             ui, self.drugs, self.symptoms, config=cfg, top_k=2
@@ -118,7 +118,6 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             use_de_graph=True,
             de_mock=True,
             de_fallback_legacy=False,
-            use_chroma=False,
         )
         ctx = DeIntegrationContext(
             vector=MockVectorClient(
@@ -128,7 +127,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             fallback_legacy=False,
             prefer_de=True,
         )
-        with patch("agents.enhanced_pipeline.build_de_context", return_value=ctx):
+        with patch("agents.pipeline.enhanced_pipeline.build_de_context", return_value=ctx):
             result = run_enhanced_pipeline_core(
                 ui, self.drugs, self.symptoms, config=cfg, top_k=2
             )
@@ -157,7 +156,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
 
     def test_stub_marked_in_retrieval_evidence(self):
         ui = UserInput(symptoms=["두통"])
-        cfg = _cfg(use_de_vector=True, use_de_graph=False, use_chroma=False, de_mock=False)
+        cfg = _cfg(use_de_vector=True, use_de_graph=False, de_mock=False)
         rows = [{"item_seq": "999999999", "name": "UnknownDrug", "score": 0.95, "text": "두통"}]
         ctx = DeIntegrationContext(
             vector=MockVectorClient(rows=rows),
@@ -165,10 +164,10 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             fallback_legacy=True,
             prefer_de=True,
         )
-        from agents.retriever import retrieve_candidates
+        from agents.pipeline.retriever import retrieve_candidates
 
         retrieved, _, _ = retrieve_candidates(
-            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx, use_chroma=False
+            ui, self.drugs, top_k=2, config=cfg, de_ctx=ctx
         )
         self.assertEqual(retrieved[0].catalog_match, "stub")
 
@@ -178,7 +177,6 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             use_de_vector=True,
             de_fallback_legacy=True,
             use_de_graph=False,
-            use_chroma=False,
             de_mock=False,
         )
         ui = UserInput(symptoms=["두통"])
@@ -188,7 +186,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             fallback_legacy=True,
             prefer_de=True,
         )
-        with patch("agents.enhanced_pipeline.build_de_context", return_value=ctx):
+        with patch("agents.pipeline.enhanced_pipeline.build_de_context", return_value=ctx):
             result = run_enhanced_pipeline_core(
                 ui, self.drugs, self.symptoms, config=cfg, top_k=2
             )
@@ -208,7 +206,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
             UserInput(symptoms=["가슴 통증"]),
             self.drugs,
             self.symptoms,
-            config=_cfg(use_chroma=False, enable_reasoning_trace=True),
+            config=_cfg(enable_reasoning_trace=True),
             context_text="가슴이 조이고 숨이 차요",
         )
         self.assertTrue(result.is_emergency)
@@ -217,7 +215,7 @@ class ReasoningTracePipelineTests(unittest.TestCase):
         self.assertGreaterEqual(len(skipped), 1)
 
     def test_zero_recommendations_trace(self):
-        cfg = _cfg(use_de_vector=True, use_de_graph=True, de_mock=True, use_chroma=False)
+        cfg = _cfg(use_de_vector=True, use_de_graph=True, de_mock=True)
         rows = [{"item_seq": "999999999", "name": "StubOnly", "score": 0.99, "text": "두통"}]
         # MockVectorClient default includes catalog drugs — force stub-only via custom test below
         collector_only = True
@@ -291,7 +289,6 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
             use_de_graph=False,
             de_mock=True,
             de_fallback_legacy=True,
-            use_chroma=False,
         )
         ctx = DeIntegrationContext(
             vector=MockVectorClient(),
@@ -299,7 +296,7 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
             fallback_legacy=True,
             prefer_de=True,
         )
-        with patch("agents.enhanced_pipeline.build_de_context", return_value=ctx):
+        with patch("agents.pipeline.enhanced_pipeline.build_de_context", return_value=ctx):
             result = run_enhanced_pipeline_core(
                 ui, self.drugs, self.symptoms, config=cfg, top_k=3
             )
@@ -317,7 +314,6 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
             use_de_vector=True,
             de_fallback_legacy=True,
             use_de_graph=False,
-            use_chroma=False,
             de_mock=False,
         )
         ctx = DeIntegrationContext(
@@ -326,7 +322,7 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
             fallback_legacy=True,
             prefer_de=True,
         )
-        with patch("agents.enhanced_pipeline.build_de_context", return_value=ctx):
+        with patch("agents.pipeline.enhanced_pipeline.build_de_context", return_value=ctx):
             result = run_enhanced_pipeline_core(
                 ui, self.drugs, self.symptoms, config=cfg, top_k=2
             )
@@ -343,7 +339,7 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
             ui,
             self.drugs,
             self.symptoms,
-            config=_cfg(use_chroma=False, enable_reasoning_trace=True, use_de_vector=False),
+            config=_cfg(enable_reasoning_trace=True, use_de_vector=False),
         )
         query = next(s for s in result.trace_steps if s.agent_name == "Query Agent")
         self.assertTrue(query.messages)
@@ -355,11 +351,11 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
 
     def test_reasoning_trace_false_skips_evidence_helpers(self):
         ui = UserInput(symptoms=["두통"])
-        cfg = _cfg(use_chroma=False, enable_reasoning_trace=False, use_de_vector=False)
+        cfg = _cfg(enable_reasoning_trace=False, use_de_vector=False)
         with patch(
-            "agents.enhanced_pipeline.retrieval_evidence_from_results"
+            "agents.pipeline.enhanced_pipeline.retrieval_evidence_from_results"
         ) as rev, patch(
-            "agents.enhanced_pipeline.reranker_evidence_from_results"
+            "agents.pipeline.enhanced_pipeline.reranker_evidence_from_results"
         ) as rer:
             result = run_enhanced_pipeline_core(
                 ui, self.drugs, self.symptoms, config=cfg, top_k=2
@@ -380,7 +376,7 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
             ui,
             self.drugs,
             self.symptoms,
-            config=_cfg(use_chroma=False, enable_reasoning_trace=False, use_de_vector=False),
+            config=_cfg(enable_reasoning_trace=False, use_de_vector=False),
             on_step=_on_step,
         )
         for name in EXPECTED_AGENTS:
@@ -388,9 +384,9 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
 
     def test_trace_collector_error_does_not_break_pipeline(self):
         ui = UserInput(symptoms=["두통"])
-        cfg = _cfg(use_chroma=False, enable_reasoning_trace=True, use_de_vector=False)
+        cfg = _cfg(enable_reasoning_trace=True, use_de_vector=False)
         with patch(
-            "agents.reasoning_trace.ReasoningTraceCollector.track",
+            "agents.core.reasoning_trace.ReasoningTraceCollector.track",
             side_effect=RuntimeError("trace boom"),
         ):
             result = run_enhanced_pipeline_core(
@@ -412,7 +408,7 @@ class ReasoningTracePatchRegressionTests(unittest.TestCase):
 
     def test_recommendation_unchanged_with_trace_flag(self):
         ui = UserInput(symptoms=["소화불량"])
-        base_cfg = dict(use_chroma=False, use_de_vector=False, use_de_graph=False)
+        base_cfg = dict(use_de_vector=False, use_de_graph=False)
         on = run_enhanced_pipeline_core(
             ui, self.drugs, self.symptoms, config=_cfg(enable_reasoning_trace=True, **base_cfg)
         )
@@ -450,7 +446,7 @@ class ReasoningTraceImprovementTests(unittest.TestCase):
 
     def test_pipeline_has_user_context_and_evidence(self):
         ui = UserInput(symptoms=["소화불량"])
-        cfg = _cfg(use_chroma=False, use_de_vector=False, use_de_graph=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=False)
         result = run_enhanced_pipeline_core(ui, self.drugs, self.symptoms, config=cfg)
         trace = result.reasoning_trace
         self.assertIn("user_context", trace)
@@ -470,7 +466,7 @@ class ReasoningTraceImprovementTests(unittest.TestCase):
 
     def test_agent_durations_not_all_zero(self):
         ui = UserInput(symptoms=["두통"])
-        cfg = _cfg(use_chroma=False, use_de_vector=False, use_de_graph=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=False)
         result = run_enhanced_pipeline_core(ui, self.drugs, self.symptoms, config=cfg)
         measured = [
             s["duration_ms"]
@@ -491,7 +487,7 @@ class ReasoningTraceImprovementTests(unittest.TestCase):
 
     def test_recommendation_and_validator_evidence(self):
         ui = UserInput(symptoms=["소화불량"])
-        cfg = _cfg(use_chroma=False, use_de_vector=False, use_de_graph=False)
+        cfg = _cfg(use_de_vector=False, use_de_graph=False)
         result = run_enhanced_pipeline_core(ui, self.drugs, self.symptoms, config=cfg)
         rec = next(s for s in result.reasoning_trace["steps"] if s["step_id"] == "recommendation_agent")
         val = next(s for s in result.reasoning_trace["steps"] if s["step_id"] == "validator")
@@ -510,8 +506,8 @@ class CollectorUnitTests(unittest.TestCase):
         self.assertEqual(len(trace.steps), 1)
 
     def test_retrieval_evidence_stub_note(self):
-        from agents.models import Drug, RetrievalResult
-        from agents.reasoning_trace import retrieval_evidence_from_results
+        from agents.core.models import Drug, RetrievalResult
+        from agents.core.reasoning_trace import retrieval_evidence_from_results
 
         stub_drug = Drug(
             "999999999",

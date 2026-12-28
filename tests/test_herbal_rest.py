@@ -1,11 +1,11 @@
 """#103 남은 일: 처방명 꼴이 아닌 생약 판별, "통증"이 구체 증상(치질)을 이기지 않게. DB 미접속."""
 import pytest
 
-import agents.efficacy_filter as E
-from agents.config import load_config
-from agents.efficacy_filter import allowed_atc, is_herbal
-from agents.loader import load_symptoms
-from agents.slot_extractor import canonical_symptom, extract_slots_from_message
+import agents.pipeline.efficacy_filter as E
+from agents.core.config import load_config
+from agents.pipeline.efficacy_filter import allowed_atc, is_herbal
+from agents.core.loader import load_symptoms
+from agents.conversation.slot_extractor import canonical_symptom, extract_slots_from_message
 
 SYMPTOMS = load_symptoms(load_config().data_dir / "symptoms.json")
 NAMES = [s.name for s in SYMPTOMS]

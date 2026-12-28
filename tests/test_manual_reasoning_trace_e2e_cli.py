@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from agents.config import AppConfig
+from agents.core.config import AppConfig
 
 import tests.manual.manual_reasoning_trace_e2e as e2e
 

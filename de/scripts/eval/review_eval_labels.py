@@ -28,7 +28,7 @@ for p in (ROOT, ROOT / "de" / "scripts"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from agents.safety_rules import contraindication_items, is_topical  # noqa: E402
+from agents.safety.safety_rules import contraindication_items, is_topical  # noqa: E402
 from de.scripts.checks.check_safety_rules import build_products, ingredient_evidence  # noqa: E402
 
 CASES_PATH = ROOT / "evaluation" / "eval-v1.json"
@@ -69,7 +69,7 @@ def same(name: str, ingredient: str) -> bool:
 
 def resolve(name: str) -> str:
     """제품명(타이레놀·부루펜·지르텍) → 대표 성분명."""
-    from agents.drug_lexicon import ingredients_of_name, load_lexicon
+    from agents.pipeline.drug_lexicon import ingredients_of_name, load_lexicon
 
     if name in load_lexicon()["ingredients"]:
         return name
@@ -78,8 +78,8 @@ def resolve(name: str) -> str:
 
 
 def mentions(text: str) -> list[str]:
-    from agents.drug_lexicon import lexicon_names
-    from agents.service_router import find_drug_mentions
+    from agents.pipeline.drug_lexicon import lexicon_names
+    from agents.conversation.service_router import find_drug_mentions
 
     return [resolve(n) for n, _ in find_drug_mentions(text, lexicon_names())]
 
@@ -109,7 +109,7 @@ def dur_restriction(dur: list[dict], kind: str, name: str) -> dict | None:
 
 def find_clause(text: str, pattern: str) -> str | None:
     """주의사항에서 pattern이 든 항목 하나."""
-    from agents.service_agents import clause_with
+    from agents.conversation.service_agents import clause_with
 
     return clause_with(text, pattern, limit=200)
 
@@ -339,7 +339,7 @@ def summary(rows: list[dict]) -> str:
 
 
 def main() -> None:
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))["cases"]

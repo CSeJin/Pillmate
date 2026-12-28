@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from agents.contraindication import allergy_excluded, allergy_hits
+from agents.safety.contraindication import allergy_excluded, allergy_hits
 from agents.integrations.mapping import build_symptom_queries
-from agents.models import Drug, UserInput
-from agents.safety_rules import active_rules, apply_stated_risks
-from agents.slot_extractor import extract_slots_from_message
+from agents.core.models import Drug, UserInput
+from agents.safety.safety_rules import active_rules, apply_stated_risks
+from agents.conversation.slot_extractor import extract_slots_from_message
 from tests.test_recheck_after_recommendation import chat  # noqa: F401
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "de" / "scripts"))
 import graph_tools as G  # noqa: E402
 
-from agents.service_agents import _compose_drug_answer, _merge_duplicate_findings  # noqa: E402
+from agents.conversation.service_agents import _compose_drug_answer, _merge_duplicate_findings  # noqa: E402
 
 APAP = {"code": "110701", "name": "아세트아미노펜", "in_dur": True, "has_limit": True}
 CAF = {"code": "124001", "name": "카페인무수물", "in_dur": False, "has_limit": True}

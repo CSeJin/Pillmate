@@ -25,10 +25,10 @@ def _run(pipe, state, content):
     watchdog.start()
     try:
         from dataclasses import replace
-        from agents.config import load_config
-        from agents.chat_service import create_chat, send_message
-        from agents.persistence import dict_to_session, session_to_dict
-        from agents.state_codec import encode, decode
+        from agents.core.config import load_config
+        from agents.conversation.chat_service import create_chat, send_message
+        from agents.core.persistence import dict_to_session, session_to_dict
+        from agents.conversation.state_codec import encode, decode
         bundle, _ = create_chat(replace(load_config(), show_reasoning=False, enable_agent_trace=False))
         bundle.session = dict_to_session(state)
         bundle.agent._last_pipeline_result = decode(state.get('_pipeline_result'))

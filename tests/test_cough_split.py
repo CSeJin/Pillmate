@@ -1,10 +1,10 @@
 """마른기침은 진해제, 가래는 거담제 묶음으로 (#110). DB 미접속."""
 import pytest
 
-from agents.config import load_config
-from agents.efficacy_filter import allowed_atc
-from agents.loader import load_symptoms
-from agents.slot_extractor import canonical_symptom, extract_slots_from_message
+from agents.core.config import load_config
+from agents.pipeline.efficacy_filter import allowed_atc
+from agents.core.loader import load_symptoms
+from agents.conversation.slot_extractor import canonical_symptom, extract_slots_from_message
 
 SYMPTOMS = load_symptoms(load_config().data_dir / "symptoms.json")
 NAMES = [s.name for s in SYMPTOMS]

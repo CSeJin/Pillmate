@@ -11,7 +11,6 @@ class DataBackend(str, Enum):
     POSTGRESQL = "postgresql"
     NEO4J = "neo4j"
     LEGACY_JSON = "legacy_json"
-    CHROMA = "chroma"
     HYBRID = "hybrid"
     MOCK = "mock"
     DISABLED = "disabled"

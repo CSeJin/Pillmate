@@ -56,7 +56,7 @@ def _known_failures(request):
 
 @pytest.fixture(scope="session")
 def project_env():
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
 
@@ -81,8 +81,8 @@ def ingredients_of(project_env):
 @pytest.fixture
 def ask(mode):
     """질문마다 새 대화를 열어 묻는다 (앞 대화의 알레르기·복용약 인식이 섞이지 않게)."""
-    from agents.chat_service import create_chat, send_message
-    from agents.config import load_config
+    from agents.conversation.chat_service import create_chat, send_message
+    from agents.core.config import load_config
 
     def _ask(*messages: str, profile_meds: list[tuple[str, str]] | None = None, follow_up: bool = False) -> Verdict:
         """profile_meds: 건강 프로필 복용약 [(품목기준코드, 제품명)]. follow_up: 증상 상담의 추가 질문에 이어 답하기.

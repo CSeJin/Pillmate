@@ -2,18 +2,18 @@ from tests.fixtures import LEGACY_DRUGS  # noqa: E402
 import unittest
 from pathlib import Path
 
-from agents.config import AppConfig
-from agents.contraindication import check_drug_contraindication
-from agents.enhanced_pipeline import run_enhanced_pipeline_core
+from agents.core.config import AppConfig
+from agents.safety.contraindication import check_drug_contraindication
+from agents.pipeline.enhanced_pipeline import run_enhanced_pipeline_core
 from agents.integrations.context import DeIntegrationContext
 from agents.integrations.graph_client import MockGraphClient
 from agents.integrations.mapping import item_seq_from_drug_id, resolve_current_item_seqs
 from agents.integrations.safety_de import merge_assess_into_contraindication
 from agents.integrations.types import AssessOutcome, DataBackend, DataProvenance, provenance_to_dict
 from agents.integrations.vector_client import MockVectorClient
-from agents.loader import load_drugs, load_symptoms
-from agents.models import Drug, UserInput
-from agents.retriever import retrieve_candidates
+from agents.core.loader import load_drugs, load_symptoms
+from agents.core.models import Drug, UserInput
+from agents.pipeline.retriever import retrieve_candidates
 
 
 def _test_config(**overrides) -> AppConfig:
@@ -88,7 +88,7 @@ class MockDePipelineTests(unittest.TestCase):
         )
 
     def test_mock_postgresql_drives_retrieval(self):
-        cfg = _test_config(use_de_vector=True, use_chroma=False, de_mock=False)
+        cfg = _test_config(use_de_vector=True, de_mock=False)
         ui = UserInput(symptoms=["소화불량"])
         results, backend, notes = retrieve_candidates(
             ui,
@@ -96,7 +96,6 @@ class MockDePipelineTests(unittest.TestCase):
             top_k=2,
             config=cfg,
             de_ctx=self._ctx(),
-            use_chroma=False,
         )
         self.assertIn(backend, (DataBackend.MOCK, DataBackend.HYBRID))
         self.assertGreaterEqual(len(results), 1)
@@ -104,7 +103,7 @@ class MockDePipelineTests(unittest.TestCase):
         self.assertIsNotNone(results[0].de_score)
 
     def test_neo4j_ban_excludes_recommendation(self):
-        cfg = _test_config(use_de_vector=True, use_de_graph=True, use_chroma=False)
+        cfg = _test_config(use_de_vector=True, use_de_graph=True)
         ui = UserInput(
             symptoms=["기침"],
             current_drug_ids=["195700020"],
@@ -124,7 +123,6 @@ class MockDePipelineTests(unittest.TestCase):
         cfg = _test_config(
             use_de_vector=True,
             use_de_graph=True,
-            use_chroma=False,
             de_mock=True,
         )
         ui = UserInput(symptoms=["소화불량", "체함"])
@@ -178,7 +176,7 @@ class LegacyRegressionTests(unittest.TestCase):
         cls.symptoms = load_symptoms(root / "data" / "symptoms.json")
 
     def test_legacy_only_when_de_disabled(self):
-        cfg = _test_config(use_de_vector=False, use_de_graph=False, use_chroma=False)
+        cfg = _test_config(use_de_vector=False, use_de_graph=False)
         ui = UserInput(symptoms=["두통"])
         result = run_enhanced_pipeline_core(
             ui,

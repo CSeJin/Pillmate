@@ -4,8 +4,8 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from psycopg2.extras import Json
 
-from agents.models import ConversationSession, ConversationPhase, UserInput
-from agents.persistence import session_to_dict
+from agents.core.models import ConversationSession, ConversationPhase, UserInput
+from agents.core.persistence import session_to_dict
 from backend.db import transaction
 from backend.repositories import chats as repo
 from backend.repositories.users import profile

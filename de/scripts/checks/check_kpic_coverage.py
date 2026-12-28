@@ -85,7 +85,7 @@ def search_shift(with_kpic, without, k: int = 10) -> list[dict]:
 
 
 def main() -> None:
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()   # PILLMATE_ENV=local → config/.env.local 먼저 (vector_tools는 config/.env만 읽는다)
     from vector_tools import DrugVectorDB

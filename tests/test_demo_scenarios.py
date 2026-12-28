@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 # 이 모듈의 테스트 동안만 외부 연결을 끈다. 모듈 수준에서 os.environ을 바꾸면 수집 단계에서
 # 다른 파일의 테스트까지 DE 검색이 꺼진 채로 돈다 (#75)
-_ENV = patch.dict(os.environ, {"USE_CHROMA": "false", "USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false",
+_ENV = patch.dict(os.environ, {"USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false",
                                "USE_LLM": "false", "OPENAI_API_KEY": "", "SERVICE_VECTOR_SEARCH": "false"})
 
 
@@ -18,10 +18,10 @@ def setUpModule():
 def tearDownModule():
     _ENV.stop()
 
-from agents.chat_service import create_chat, send_message  # noqa: E402
-from agents.config import load_config  # noqa: E402
-from agents.persistence import dict_to_session, session_to_dict  # noqa: E402
-import agents.service_agents as service_agents  # noqa: E402
+from agents.conversation.chat_service import create_chat, send_message  # noqa: E402
+from agents.core.config import load_config  # noqa: E402
+from agents.core.persistence import dict_to_session, session_to_dict  # noqa: E402
+import agents.conversation.service_agents as service_agents  # noqa: E402
 
 
 def _fake_search(location):
@@ -56,7 +56,7 @@ class DemoScenarioTests(unittest.TestCase):
 
     def test_b_personalized_drug_check(self):
         # 시연 환경처럼 Neo4j(제품·성분, DUR + 허가정보 병용 주의)가 연결된 상태. 제품도 그래프에서 찾는다 (#24-4)
-        from agents.loader import load_drugs
+        from agents.core.loader import load_drugs
         from tests.test_label_interactions import FakeNeo4j
         fake = FakeNeo4j(load_drugs(LEGACY_DRUGS))
         with patch("agents.integrations.factory.create_graph_client", lambda cfg: fake):

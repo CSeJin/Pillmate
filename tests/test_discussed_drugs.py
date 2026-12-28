@@ -1,15 +1,15 @@
 """앞에서 "먹어도 돼?"로 물어보기만 한 약 (#109): 병용금기는 거르고, 성분 중복은 뒤로 보내 안내한다. DB 미접속."""
 from types import SimpleNamespace
 
-import agents.contraindication as C
-from agents.contraindication import check_drug_contraindication
-from agents.conversation_formatter import discussed_notice
-from agents.enhanced_pipeline import rerank_until_recommendable
-from agents.followup import with_discussed_drugs
+import agents.safety.contraindication as C
+from agents.safety.contraindication import check_drug_contraindication
+from agents.conversation.conversation_formatter import discussed_notice
+from agents.pipeline.enhanced_pipeline import rerank_until_recommendable
+from agents.conversation.followup import with_discussed_drugs
 from agents.integrations.types import AssessOutcome, DataBackend
-from agents.models import Drug, RetrievalResult, UserInput
-from agents.recommendation_agent import decide_recommendations
-from agents.reranker import RerankedResult
+from agents.core.models import Drug, RetrievalResult, UserInput
+from agents.pipeline.recommendation_agent import decide_recommendations
+from agents.pipeline.reranker import RerankedResult
 
 
 def drug(seq, name, ingredients):
@@ -90,7 +90,7 @@ def test_notice_names_overlapping_ingredient():
 
 
 def test_llm_plan_does_not_turn_asked_drugs_into_current():
-    from agents.followup import not_discussed_only
+    from agents.conversation.followup import not_discussed_only
     last = {"target": "판콜", "current": ["게보린"]}
     assert not_discussed_only(["게보린", "판콜"], last, "머리가 아파요") == []
     assert not_discussed_only(["게보린", "와파린"], last, "게보린이랑 와파린 먹고 있어요") == ["게보린", "와파린"]

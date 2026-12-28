@@ -137,7 +137,7 @@ def load_products() -> list[dict]:
 
 
 def main() -> int:
-    from agents.config import load_project_env
+    from agents.core.config import load_project_env
 
     load_project_env()
     products = load_products()

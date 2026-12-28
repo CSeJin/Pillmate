@@ -4,9 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agents import llm_client as L
-
-
+from agents.llm import llm_client as L
 def named(name, base=Exception):
     """openai 예외와 같은 이름의 가짜 예외 (분류는 클래스 이름으로 함)."""
     return type(name, (base,), {})
@@ -77,8 +75,8 @@ class RecordTests(unittest.TestCase):
         self.assertEqual((summary["calls"], summary["failures"]), (1, []))
 
     def test_orchestrator_failure_recorded(self):
-        from agents.llm_orchestrator import orchestrate_turn_llm
-        from agents.models import ConversationSession
+        from agents.llm.llm_orchestrator import orchestrate_turn_llm
+        from agents.core.models import ConversationSession
 
         with patch.object(L, "_client", return_value=FakeClient(error=named("APIConnectionError")("down"))), \
                 self.assertLogs("pillmate.llm", "WARNING"):
@@ -116,8 +114,8 @@ class StartupCheckTests(unittest.TestCase):
                            "USE_DE_VECTOR": "false", "USE_DE_GRAPH": "false"})
 class TraceTests(unittest.TestCase):
     def test_turn_trace_shows_llm_fallback(self):
-        from agents.chat_service import create_chat, send_message
-        from agents.config import load_config
+        from agents.conversation.chat_service import create_chat, send_message
+        from agents.core.config import load_config
 
         bundle, _ = create_chat(load_config())
         with patch.object(L, "_client", side_effect=FileNotFoundError(2, "No such file")), \

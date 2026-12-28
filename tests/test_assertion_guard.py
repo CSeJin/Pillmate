@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agents.assertion_guard import (
+from agents.safety.assertion_guard import (
     PHARMACIST_NOTICE,
     find_assertions,
     guard_polished,
@@ -106,8 +106,8 @@ class AssertionGuardTests(unittest.TestCase):
 
 class ConversationGuardTests(unittest.TestCase):
     def test_plan_reply_guarded_and_traced(self):
-        from agents import llm_client
-        from agents.conversation_agent import ConversationalAgent
+        from agents.llm import llm_client
+        from agents.conversation.conversation_agent import ConversationalAgent
 
         llm_client.begin_turn()
         out = ConversationalAgent._guard_plan_reply("네, 타이레놀과 같이 드셔도 괜찮아요.")
@@ -123,9 +123,9 @@ class EndToEndGuardTests(unittest.TestCase):
     """LLM이 단정 답변을 내도 사용자에게는 걸러져 나가고 trace에 남는다."""
 
     def test_llm_assertion_reply_is_blocked(self):
-        from agents import llm_client as L
-        from agents.chat_service import create_chat, send_message
-        from agents.config import load_config
+        from agents.llm import llm_client as L
+        from agents.conversation.chat_service import create_chat, send_message
+        from agents.core.config import load_config
 
         plan = {"is_off_topic": False, "is_emergency": False, "symptoms": [], "current_drug_names": [],
                 "allergies": [], "conditions": [], "slots_answered": [], "run_recommendation": False,

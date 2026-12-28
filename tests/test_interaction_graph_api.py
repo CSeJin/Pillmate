@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from agents.integrations.graph_client import MockGraphClient
-from agents.loader import load_drugs
+from agents.core.loader import load_drugs
 from pathlib import Path
 
 

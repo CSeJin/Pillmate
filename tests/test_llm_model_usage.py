@@ -3,8 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agents import llm_client as L
-
+from agents.llm import llm_client as L
 ENV_ON = {"USE_LLM": "true", "OPENAI_API_KEY": "sk-test"}
 
 
