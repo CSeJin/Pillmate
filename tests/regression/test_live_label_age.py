@@ -16,9 +16,9 @@ def label_ban(v):
 
 def test_child_tylenol_label_ban(ask):
     v = ask("7살 아이한테 타이레놀 먹여도 돼?")
-    # 환자군 제한(ban)은 DUR 특정연령대금기와 같이 위험도 '높음'으로 표시 (kind는 상호작용 findings로만 정해짐)
-    assert label_ban(v), v.describe()
-    assert "12세 미만은 복용하지" in v.reply and "위험도: 높음" in v.reply, v.describe()
+    # 확인된 환자군 금지는 위험도 '금기' (#162)
+    assert v.kind == "BAN" and label_ban(v), v.describe()
+    assert "12세 미만은 복용하지" in v.reply and "위험도: 금기" in v.reply, v.describe()
 
 
 def test_child_tylenol_suspension_no_ban(ask):
