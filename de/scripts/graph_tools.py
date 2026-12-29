@@ -157,6 +157,27 @@ def base_product_name(name: str | None, keep_form: bool = False) -> str:
     return n if keep_form else (_PRODUCT_FORMS.sub("", n) or n)
 
 
+# 브랜드 대표 제품 (#159): '타이레놀' → 타이레놀정500밀리그람이 타이레놀8시간이알서방정보다 앞.
+# 서방·장용 같은 특수 제형은 DUR 금기(소아 등)가 따로 붙어 일반 제형과 판정이 다를 수 있다
+_SPECIAL_RELEASE = re.compile(r"서방|이알|지속|장용|\d+시간|(?<![A-Za-z])(ER|SR|XR|CR|XL|ODT)(?![A-Za-z])", re.I)
+_BASIC_FORMS = {"", "정", "필름코팅정", "캡슐", "연질캡슐", "경질캡슐"}
+_STRENGTH = re.compile(r"\d+(\.\d+)?(밀리그람|밀리그램|마이크로그램|그람|그램|mg|㎎|g|밀리리터|ml|%)?", re.I)
+
+
+FIND_NAME_WINDOW = 50
+
+
+def form_rank(name: str | None, brand: str) -> int:
+    """브랜드 뒤 나머지로 제형 순위: 0 기본 제형(정·캡슐) / 1 그 밖의 제형(산·시럽·츄어블…) / 2 서방·장용 등 특수 제형"""
+    n = re.sub(r"\s+", "", name or "")
+    n = re.sub(r"\{.*?\}", "", n)
+    n = re.sub(r"[\(\[（].*?[\)\]）]", "", n)
+    rest = n[len(brand):] if brand and n.startswith(brand) else n
+    if _SPECIAL_RELEASE.search(rest):
+        return 2
+    return 0 if _STRENGTH.sub("", rest).strip("-_/·.,") in _BASIC_FORMS else 1
+
+
 # 유형별 기본 문구 (원본에 사유가 없을 때 화면 표시용)
 DEFAULT_MESSAGE = {
     "contraindication": "함께 복용하면 안 되는 성분 조합입니다 (식약처 병용금기).",
@@ -187,7 +208,7 @@ ORDER BY CASE WHEN replace(d.name, ' ', '') = $name THEN 0 ELSE 1 END,
          d.is_active DESC,
          CASE WHEN d.name =~ '.*수출[ ]*(전)?용.*' THEN 1 ELSE 0 END,   // 수출용은 국내 대표 제품으로 쓰지 않음 ('(수출명:…)'만 붙은 국내 제품은 남김, #86)
          coalesce(d.is_finished_drug, true) DESC,                  // 원료의약품보다 완제의약품
-         d.is_otc DESC, size(d.name)
+         d.is_otc DESC, size(d.name), d.item_seq                   // 길이가 같으면 먼저 허가된 제품 (실행마다 같은 순서, #159)
 LIMIT $limit
 """
 
@@ -381,7 +402,7 @@ class DrugGraph:
     # ── 1. 제품 찾기 ───────────────────────
     def find_drug(self, query: str, limit: int = 10, otc_only: bool = False) -> list[dict]:
         """제품명(부분 일치) / 바코드(13자리) / 품목기준코드(9자리) → 제품 후보 목록
-        정렬: 이름 완전 일치 → 괄호·제형을 뗀 이름 일치('게보린' → 게보린정) → 허가 유효 → 수출용 아님
+        정렬: 이름 완전 일치 → 괄호·제형을 뗀 이름 일치('게보린' → 게보린정, 그 안에서 기본 제형 → 그 밖 → 서방·장용) → 허가 유효 → 수출용 아님
               → 완제의약품 → 일반의약품 → 이름이 짧은 순
         otc_only=False(기본): 복용 중인 약 입력용 — 전문의약품도 찾아야 금기 검사가 됨
         otc_only=True       : 추천·안내할 약을 찾을 때 — 허가 유효한 일반의약품만
@@ -392,12 +413,19 @@ class DrugGraph:
         barcode = q if re.fullmatch(r"\d{13}", q) else None
         seq = q if re.fullmatch(r"\d{9}", q) else None
         name = None if (barcode or seq) else q
-        rows = self._cached(("find", barcode, seq, name, limit * 5),
-                            lambda: self._run(Q_FIND, barcode=barcode, seq=seq, name=name, limit=limit * 5))
+        # 이름으로 찾으면 아래 재정렬(이름 일치·제형)이 볼 후보를 넉넉히: Cypher는 이름 짧은 순이라 '타이레놀정500밀리그람(아세트아미노펜)'
+        # 같은 긴 이름이 limit*5 안에 들지 못할 수 있음 (#159)
+        window = max(limit * 5, FIND_NAME_WINDOW) if name else limit * 5
+        rows = self._cached(("find", barcode, seq, name, window),
+                            lambda: self._run(Q_FIND, barcode=barcode, seq=seq, name=name, limit=window))
         if name:                                    # 안정 정렬: Cypher 순서는 같은 등급 안에서 유지
-            rows.sort(key=lambda r: 0 if re.sub(r"\s+", "", r.get("name") or "") == name
-                      else 1 if name in (base_product_name(r.get("name"), keep_form=True), base_product_name(r.get("name")))
-                      else 2)
+            def tier(r):
+                if re.sub(r"\s+", "", r.get("name") or "") == name:
+                    return (0, 0)
+                if name in (base_product_name(r.get("name"), keep_form=True), base_product_name(r.get("name"))):
+                    return (1, form_rank(r.get("name"), name))   # 브랜드만 말하면 기본 제형 먼저 (#159)
+                return (2, 0)
+            rows.sort(key=tier)
         if otc_only:
             rows = [r for r in rows if r.get("is_otc") and r.get("is_active")]
         return rows[:limit]

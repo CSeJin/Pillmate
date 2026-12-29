@@ -26,6 +26,8 @@ class Verdict:
     reply: str = ""
     layout: Optional[str] = None   # 답변 형식: interaction_table(상호작용 표) | drug_check(판정 문장+근거)
     recommended: list[dict] = field(default_factory=list)   # 증상 추천 결과 [{drug_id, drug_name}]
+    restrictions: list[dict] = field(default_factory=list)  # 조건이 확인된 환자군 제한 (노인·임부·소아, #159)
+    products: list[dict] = field(default_factory=list)      # 판정·출처에 쓴 제품 (cited_products)
 
     @property
     def from_graph(self) -> bool:
@@ -54,7 +56,8 @@ def verdict_from(data_sources: Optional[dict[str, Any]], reply: str) -> Verdict:
     findings = list(check.get("findings") or [])
     layout = check.get("layout") or ("interaction_table" if check.get("interaction_only") else "drug_check")
     common = dict(findings=findings, target=check.get("target"), current=list(check.get("current") or []),
-                  reply=reply, layout=layout)
+                  reply=reply, layout=layout, restrictions=list(check.get("restrictions") or []),
+                  products=list(check.get("cited_products") or []))
     if any(f.get("level") == "ban" for f in findings):
         return Verdict("BAN", "high", **common)
     if check.get("verdict_available") is False:   # 그래프 미확인 → OK로 세지 않는다 (#24-2)
