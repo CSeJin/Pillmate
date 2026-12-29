@@ -234,7 +234,7 @@ RETURN DISTINCT 'label_caution' AS type,
        ci.code AS current_code, ci.name_kor AS current_ingredient,
        ki.code AS candidate_code, ki.name_kor AS candidate_ingredient,
        e.evidence[0] AS reason, e.evidence AS reasons, e.effects AS effects, e.severity AS severity,
-       e.reviewed AS reviewed, e.support AS support, e.evidence_from AS evidence_from,
+       e.reviewed AS reviewed, e.confidence AS confidence, e.support AS support, e.evidence_from AS evidence_from,
        coalesce(e.evidence_seq, [])[0] AS evidence_seq,
        e.source AS source, e.source_url AS source_url
 """
@@ -265,8 +265,8 @@ RETURN DISTINCT 'class_caution' AS type,
        ki.code AS candidate_code, ki.name_kor AS candidate_ingredient,
        c.name AS drug_class, written_by, writer.name_kor AS evidence_from,
        e.evidence[0] AS reason, e.evidence AS reasons, e.effects AS effects, e.severity AS severity,
-       e.reviewed AS reviewed, e.support AS support, coalesce(e.evidence_seq, [])[0] AS evidence_seq,
-       e.source AS source, e.source_url AS source_url
+       e.reviewed AS reviewed, e.confidence AS confidence, e.support AS support,
+       coalesce(e.evidence_seq, [])[0] AS evidence_seq, e.source AS source, e.source_url AS source_url
 """
 
 Q_PAIR_LABEL = """

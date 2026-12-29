@@ -44,6 +44,12 @@
   v9: 계열 표현('항응고제'·'비스테로이드성 소염진통제')을 data/drug_classes.json 별칭으로 계열 코드(C:계열)에 연결 (#142,
       ../checks/check_class_pairs.py). '(… 제외)' 괄호 속 성분은 계열의 제외 성분. 상호작용 표현 없는 상담 권고 목록은
       계열만 relation=consult로. 직접 성분 관계는 변화 없음. --upload 때 계열 사전도 silver/drug_classes에 올림
+  v10: 주장 없는 문장('일관된 증거는 없다'·'함께 처방되었던 약물'·'투여량 조절은 필요하지 않다')은 부정으로, 중대한 결과 표현
+       (근육병증·횡문근융해·QT 연장·토르사드·세로토닌 증후군·발작 역치)은 high, '섭취하지 않는다'는 금지 (#144, ../checks/check_label_v10.py)
+  v11: 표본 검수(#144)의 X 원인 — 부정 표현 추가('영향은 예상되지 않는다'·'변하지 않았다'·'연구된 바 없다'·'유의하지는 않다'·
+       '생각되지 않는다'·'평가된 적은 없다'·'임상시험이 있었다'·'유의한 상호작용 없이'), 같은 성분의 두 코드 제외,
+       주어가 소속인 계열은 '다른 …'일 때만, 약이 아닌 말(ALT·글루쿠로노실트랜스퍼라제·체내 탄산수소염) 제외
+       (../checks/check_label_v10.py --rules v11)
 """
 import argparse
 import csv
@@ -61,7 +67,7 @@ from utils_s3 import silver_key, upload_json  # noqa: E402
 
 SOURCE = "식약처 의약품 제품 허가정보 사용상의 주의사항 (규칙 추출)"
 SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
-RULE_VERSION = "label-rules-v9"
+RULE_VERSION = "label-rules-v11"
 
 # ─────────────────────────────────────
 # 1. 조항 / 항목 분리
@@ -139,6 +145,16 @@ HIGH_CUE = re.compile(r"독성|중증|중대한|치명|사망|심각|투여하�
                       # 출혈 위험을 직접 경고하는 표현. 아세트아미노펜의 출혈의 위험도 증가될 수는 보통으로 둠
                       r"|출혈[의을이]?\s*(?:위험[을이]|위험성[을이]|조장|발생할\s*위험)|출혈을\s*(?:증가|증강)"
                       r"|항응고제의?\s*용량을\s*(?:줄|감량)")
+# v10 (#144): 금지 조항 위치로 high였다가 #138 뒤 moderate가 된 중대한 결과 표현
+#   심바스타틴+아미오다론(근육병증·횡문근융해), 포사코나졸+퀴니딘(QTc 연장·토르사드), 에스시탈로프람+트라마돌(발작 역치)
+HIGH_CUE_V10 = re.compile(r"횡문근\s*융해|근육?\s*병증|근병증|토르사드|torsade|QTc?\s*(?:간격\s*)?(?:의\s*)?연장"
+                          r"|세로토닌\s*증후군|생명을\s*위협|발작\s*역치|(?:경련성?\s*)?발작의?\s*위험", re.I)
+V10_ENABLED = True             # check_label_v10.py가 v9 결과를 내려고 끔
+
+
+def high_cue(text: str) -> bool:
+    return bool(HIGH_CUE.search(text) or (V10_ENABLED and HIGH_CUE_V10.search(text)))
+
 
 # '복용·투여하지 말 것' 조항 안 문장 모양 (#138). 조항 위치만으로 금지로 보지 않는다
 #   ban      금지 표현이 있음            '…감소할 수 있으므로 함께 투여하지 않는다'          → contra
@@ -148,6 +164,7 @@ CONTRA_BAN_CUE = re.compile(
     r"(?:투여|복용|사용|병용|투약)\s*(?:하|투여하)?지\s*(?:않|말)|(?:투여|복용|사용|병용)(?:투여)?(?:해서는|하여서는|하면)\s*안"
     r"|함께\s*(?:투여|복용|사용)하지|금기|병용\s*금"
 )
+CONTRA_BAN_CUE_V10 = re.compile(r"섭취하지\s*(?:않|말)")   # v10: 세인트존스워트 함유 식품을 섭취하지 않는다
 CONTRA_PATIENT_CUE = re.compile(
     r"(?:투여|복용|사용|치료|병용|투약)\s*(?:중인|중의|중|받고\s*있는|하고\s*있는|받는|하는)\s*(?:환자|사람)"
     r"|병용\s*(?:투여|치료|요법)?\s*(?:환자|중인)"
@@ -163,7 +180,7 @@ CONTRA_FORM_ENABLED = True     # check_label_contra_form.py가 v6 결과를 내�
 
 def contra_form(sent: str, n_terms: int = 1) -> str:
     """'복용하지 말 것' 조항 안 문장 → 'ban' / 'list' / 'explain'. 애매하면 list(금지 유지)"""
-    if CONTRA_BAN_CUE.search(sent):
+    if CONTRA_BAN_CUE.search(sent) or (V10_ENABLED and CONTRA_BAN_CUE_V10.search(sent)):
         return "ban"
     if CONTRA_PATIENT_CUE.search(sent) or n_terms >= CONTRA_LIST_TERMS:
         return "list"
@@ -312,6 +329,39 @@ def is_class(code: str) -> bool:
     return code.startswith(CLASS_PREFIX)
 
 
+_class_members: dict[str, set] | None = None
+
+
+def class_members() -> dict[str, set]:
+    """C:계열 → 소속 성분 코드"""
+    global _class_members
+    if _class_members is None:
+        _class_members = {CLASS_PREFIX + c["name"]: {m["code"] for m in c.get("members", [])} for c in class_data()["classes"]}
+    return _class_members
+
+
+def base_names(name: str) -> set[str]:
+    """'피페라실린나트륨·타조박탐나트륨(8:1)' → {피페라실린, 타조박탐} (염·수화물·괄호를 뗀 성분 이름)"""
+    parts = re.split(r"[·/+,]", re.sub(r"\([^)]*\)", "", name or ""))
+    return {strip_salt(normalize_spelling(canon_ingredient(p))) for p in parts if p.strip()}
+
+
+SELF_OTHER_RE = re.compile(r"다른|기타")
+# 여러 계열을 묶은 계열은 주어가 소속이어도 경고가 다른 소속 약을 가리킴 ('가바펜틴과 마약류를 포함한 중추신경계 억제제의 병용투여')
+SELF_OK_CLASSES = {CLASS_PREFIX + "중추신경억제제"}
+
+
+def skip_self(g, subj: str, partner: str, evidence: str) -> bool:
+    """v11: 자기 자신 관계. ① 같은 성분의 다른 코드('수크랄페이트수화물' → '수크랄페이트')
+    ② 주어가 그 계열 소속인데 문장이 '다른 …'·'기타 …'를 말하지 않음 ('이 약을 포함한 비스테로이드성 소염진통제를 …')"""
+    if is_class(partner):
+        return partner not in SELF_OK_CLASSES and subj in class_members().get(partner, set()) \
+            and not SELF_OTHER_RE.search(evidence or "")
+    name = lambda c: g.ingredients.get(c, {}).get("name_kor", "")  # noqa: E731
+    a, b = base_names(name(subj)), base_names(name(partner))
+    return bool(a and b and (a & b))
+
+
 # '…등과의 시험에서 임상적으로 유의한 약물상호작용은 발견되지 않았다' 처럼 상호작용이 '없다'고 확인된 약 목록
 NEGATION_RE = re.compile(
     r"상호\s*작용[은이을]?\s*(?:[가-힣]{0,6}\s*)?(?:없|발견되지\s*않|관찰되지\s*않|나타나지\s*않|보이지\s*않|밝혀진\s*바가?\s*없|확인되지\s*않)"
@@ -338,10 +388,38 @@ CONTRAST_RE = re.compile(r"(?:지만|으나|었으나|았으나|그러나|하지
 RISK_AFTER_RE = re.compile(r"증가|위험|출혈|주의|모니터링|조절|감소|저하|나타날\s*수|현저|독성")
 # 성분 이름이지만 검사·기전 용어로 쓰인 경우 (내인적 트롬빈 잠재성, 트롬빈 시간, 직접 트롬빈 억제제)
 CONTEXT_STOP_RE = re.compile(r"(?:내인적\s*)?트롬빈\s*(?:잠재성|생성|시간|활성|억제|수용체|길항)")
+# v11: 약 이름과 같은 말이 검사 수치·효소·체내 물질로 쓰인 경우 ('알라닌 아미노전이효소', '우리딘 5\'-디포스포-글루쿠로노실트랜스퍼라제')
+CONTEXT_STOP_V11_RE = re.compile(r"(?:알라닌|아스파라긴산)\s*아미노\s*전이\s*효소|우리딘\s*5\S{0,3}\s*-?\s*디포스포"
+                                 r"|(?:분비된|내인성|체내의?)\s*탄산수소염")
+
+
+# v10 (#144): 주의를 주장하지 않는 문장 → 상대 약을 지지로 세지 않음
+#   '아스피린과의 병용이 … 위험을 감소시킬 수 있다는 일관된 증거는 없다' (#139 주장 없는 근거 188행)
+#   '임상시험시에 함께 처방되었던 약물로는 … 비스테로이드성 소염제 …' (몬테루카스트 → NSAIDs, #142)
+#   '이뇨제를 병용하는 환자에서 이 약의 투여량 조절은 필요 하지 않다' (플루코나졸 → 이뇨제, #142)
+#   '… 기타 중추신경억제제와의 병용투여에 대해서는 평가 분석되지 않았다' (토피라메이트)
+# 같은 문장에서 대조(…지만·…나) 뒤에 위험 표현이 오면 부정으로 보지 않음 (v5와 같은 예외)
+NEGATION_V10_RE = re.compile(
+    r"(?:증거|근거|자료)[는가]?\s*(?:없|부족|불충분)|알려져\s*있지\s*않|확립되지\s*않|밝혀지지\s*않|연구되지\s*않"
+    r"|함께\s*(?:처방|투여|사용)\s*되었던\s*약"
+    r"|(?:용량|투여량|용량의)\s*조절[은이]?\s*(?:필요\s*하지\s*않|필요하지\s*않|필요\s*없|요구되지\s*않)"
+    r"|평가\s*(?:분석)?\s*되지\s*않"
+    r"|(?:연구|시험)[은는이가]?\s*(?:수행된\s*바\s*(?:가\s*)?없|수행되지\s*않|실시되지\s*않)"   # '상호작용 연구는 수행된 바 없다'
+)
+# v11 (#144 표본 X 원인): 놓친 부정 표현
+NEGATION_V11_RE = re.compile(
+    r"(?:영향|상호\s*작용)[은이을]?\s*(?:[가-힣]{0,6}\s*)?예상되지\s*않|(?:약동학|약물동태)[은이]?\s*[^.]{0,80}?변하지\s*않"
+    r"|연구된\s*바\s*(?:가\s*)?없|영향을\s*나타내지\s*않|유의하지(?:는|도)\s*않|(?:것으로|하는\s*것으로)\s*생각되지\s*않"
+    r"|평가된\s*적[은이]?\s*없|상호\s*작용에\s*대한\s*임상\s*시험이\s*있었|유의한\s*(?:유해\s*)?상호\s*작용\s*(?:없|은\s*없|이\s*없)"
+)
+V11_ENABLED = True             # check_label_v10.py --rules v11 이 v10 결과를 내려고 끔
+
+
+V10_CLAIM_AFTER_RE = re.compile(RISK_AFTER_RE.pattern + r"|안\s*된|않는다|않아야|말\s*것|권장되지|피해야|피한다|금기")
 
 
 def negation_kind(sent: str) -> str | None:
-    """'v5' (v5 규칙의 부정) / 'v6' (v6에서 추가된 '없다'형 부정) / None"""
+    """'v5' (v5 규칙의 부정) / 'v6' (v6에서 추가된 '없다'형 부정) / 'v10' (주장 없는 문장) / None"""
     last = None
     for last in NEGATION_RE.finditer(sent):
         pass
@@ -352,6 +430,19 @@ def negation_kind(sent: str) -> str | None:
             return "v5"
     if V6_ENABLED and NEGATION_V6_RE.search(sent) and not RISK_AFTER_RE.search(sent) and not V6_MIXED_RE.search(sent):
         return "v6"
+    if V10_ENABLED and not V6_MIXED_RE.search(sent):           # 표(↔↑↓)는 제외 (토피라메이트 상호작용 표)
+        last = None
+        for last in NEGATION_V10_RE.finditer(sent):
+            pass
+        if V11_ENABLED:
+            for m in NEGATION_V11_RE.finditer(sent):
+                if last is None or m.end() > last.end():
+                    last = m
+        # 걸린 표현 뒤에 위험·금지 표현이 오면 주장 있는 문장 ('…알려져 있지 않기 때문에 이 약은 … 투여해서는 안 된다').
+        # '확립되지 않았다'류는 '…복용하는 환자' 목록 문장이면 금기 목록 (실데나필 '질산염 제제를 복용하는 환자')
+        if last and not V10_CLAIM_AFTER_RE.search(sent[last.end():]) \
+                and not (NO_CLAIM_RE.fullmatch(last.group(0)) and CONTRA_PATIENT_CUE.search(sent)):
+            return "v10"
     return None
 
 
@@ -403,9 +494,11 @@ def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, st
     for sent in sentences(item):
         kind = negation_kind(sent)
         is_neg = bool(kind) or (prev_negated and bool(LIST_START_RE.match(sent)))
-        prev_negated = is_neg and kind != "v6"      # v6 부정은 다음 목록 항목(① 항응고제 …)으로 넘기지 않음
+        prev_negated = is_neg and kind not in ("v6", "v10")   # v6·v10 부정은 다음 목록 항목(① 항응고제 …)으로 넘기지 않음
         # '(… 제외)' 안의 약과 검사 용어로 쓰인 성분명('트롬빈 잠재성')은 상대에서 뺌
         clean = CONTEXT_STOP_RE.sub(" ", EXCLUDE_PAREN_RE.sub(" ", sent))
+        if V11_ENABLED:
+            clean = CONTEXT_STOP_V11_RE.sub(" ", clean)
         terms = link_terms(clean, index)
         n_direct = len(terms)                       # 금기 표·목록 판단(contra_form)은 v8과 같게 성분 수로만
         excluded: set = set()
@@ -513,10 +606,13 @@ def extract(products: list[dict], g: GraphData, index: dict[str, set], include_i
                     if kind == "contra" and relation == "caution":
                         stats["금지 조항 설명형 → 주의"] += 1
                     # 심각도·효과는 그 약이 나온 문장 기준 (긴 표에서 다른 약의 '출혈'이 옮겨붙지 않게)
-                    severity = "high" if relation == "contra" or HIGH_CUE.search(evidence) else "moderate"
+                    severity = "high" if relation == "contra" or high_cue(evidence) else "moderate"
                     effects = [name for name, rx in EFFECT_RES if rx.search(evidence)]
                     for subj in wanted:
                         for partner in partner_codes:
+                            if V11_ENABLED and skip_self(g, subj, partner, evidence):
+                                stats["자기 자신 관계 제외 (v11)"] += 1
+                                continue
                             key = (subj, partner, relation)
                             e = pairs.setdefault(key, {
                                 "single": set(), "single_by": defaultdict(set), "combo": set(), "combo_named": set(),
@@ -570,7 +666,7 @@ def evidence_score(ev: str, n: int, subject_terms=frozenset(), effects=frozenset
     content = bool(EVIDENCE_CONTENT_RE.search(ev))
     return (not NO_CLAIM_RE.search(ev),
             any(rx.search(ev) for name, rx in EFFECT_RES if name in effects),
-            bool(HIGH_CUE.search(ev)),
+            high_cue(ev),
             content,
             not (ev.startswith("…") or "<표" in ev),
             content and bool(SUBJECT_SELF_RE.search(ev) or any(t in norm for t in subject_terms)),
@@ -678,14 +774,16 @@ CSV_FIELDS = ["review", "reviewed", "candidate", "subject", "partner", "relation
 
 
 def apply_review(rows: list[dict], path: str) -> None:
-    """검수 파일(review_top.csv) 반영. 판정은 review 열(사람) 우선, 비어 있으면 claude 열(1차 판정).
+    """검수 파일 반영. 쉼표로 여러 파일 (review_top.csv,review_sample.csv — 뒤 파일이 우선).
+    판정은 review 열(사람) 우선, 비어 있으면 claude 열(1차 판정).
     X → candidate 해제, O → reviewed=O. 같은 성분 쌍이면 방향·관계와 무관하게 적용"""
     decisions: dict[tuple, str] = {}
-    with open(path, encoding="utf-8-sig") as f:
-        for d in csv.DictReader(f):
-            v = (d.get("review") or "").strip().upper() or (d.get("claude") or "").strip().upper()
-            if v in ("O", "X"):
-                decisions[tuple(sorted((d["subject_code"], d["partner_code"])))] = v
+    for one in [p.strip() for p in str(path).split(",") if p.strip()]:
+        with open(one, encoding="utf-8-sig") as f:
+            for d in csv.DictReader(f):
+                v = (d.get("review") or "").strip().upper() or (d.get("claude") or "").strip().upper()
+                if v in ("O", "X"):
+                    decisions[tuple(sorted((d["subject_code"], d["partner_code"])))] = v
     n = Counter()
     for r in rows:
         v = decisions.get(tuple(sorted((r["subject_code"], r["partner_code"]))))
@@ -784,7 +882,7 @@ def main():
     ap.add_argument("--min-support", type=int, default=3, help="candidate 최소 지지 단일제 수 (단일제가 더 적으면 그 수)")
     ap.add_argument("--min-ratio", type=float, default=0.2, help="candidate 최소 비율 (지지/전체 단일제)")
     ap.add_argument("--include-inactive", action="store_true")
-    ap.add_argument("--review", help="검수 파일 경로 (review_top.csv). X 판정 쌍은 candidate에서 제외")
+    ap.add_argument("--review", help="검수 파일 경로, 쉼표로 여러 개 (review_top.csv,review_sample.csv). X 판정 쌍은 candidate에서 제외")
     ap.add_argument("--upload", action="store_true", help="silver/label_interactions 에 업로드")
     args = ap.parse_args()
     products, g, index = load_inputs()

@@ -70,6 +70,16 @@ LABEL_SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
 CLASS_PREFIX = "C:"            # etl_label_interaction.CLASS_PREFIX: 상대가 약효 계열인 행 (#142)
 
 
+def confidence(support: int, reviewed: bool, is_class: bool = False) -> str:
+    """간선 신뢰도 (#144, docs/label_precision.md 구간별 정밀도). 검수 O → reviewed,
+    직접 관계 지지 10 이상(정밀도 90%) high · 3–9(75%) medium · 0–2(50–60%) low, 계열 간선(75%) medium"""
+    if reviewed:
+        return "reviewed"
+    if is_class:
+        return "medium"
+    return "high" if support >= 10 else "medium" if support >= 3 else "low"
+
+
 def label_docs() -> list[dict]:
     """silver/label_interactions 최신 날짜(또는 RUN_DATE)의 _manifest.json에 적힌 batch만 읽음
     (중간에 끊긴 업로드·이전 실행의 남은 파일 제외). 성분 쌍·계열 행에 같은 결과를 넘겨 한 번만 읽음"""
@@ -134,8 +144,10 @@ def label_caution_rows(docs: list[dict] | None = None) -> list[dict]:
             e["evidence"].append(ev)
             e["evidence_from"].append(src)
             e["evidence_seq"].append(seq)
-    rows = [{**e, "relations": sorted(e["relations"]), "effects": e["effects"][:6]} for e in pairs.values()]
-    logger.info(f"  INTERACTS_CAUTION 후보 성분 쌍 {len(rows):,}개 (검수 O {sum(r['reviewed'] for r in rows):,}개)")
+    rows = [{**e, "relations": sorted(e["relations"]), "effects": e["effects"][:6],
+             "confidence": confidence(e["support"], e["reviewed"])} for e in pairs.values()]
+    by_conf = {c: sum(r["confidence"] == c for r in rows) for c in ("reviewed", "high", "medium", "low")}
+    logger.info(f"  INTERACTS_CAUTION 후보 성분 쌍 {len(rows):,}개 (검수 O {sum(r['reviewed'] for r in rows):,}개, 신뢰도 {by_conf})")
     return rows
 
 
@@ -172,7 +184,8 @@ def label_class_rows(docs: list[dict] | None = None) -> list[dict]:
         for _, _, ev, seq in sorted(e.pop("_ev"))[:2]:
             e["evidence"].append(ev)
             e["evidence_seq"].append(seq)
-        rows.append({**e, "relations": sorted(e["relations"]), "exclude": sorted(e["exclude"]), "effects": e["effects"][:6]})
+        rows.append({**e, "relations": sorted(e["relations"]), "exclude": sorted(e["exclude"]), "effects": e["effects"][:6],
+                     "confidence": confidence(e["support"], e["reviewed"], is_class=True)})
     logger.info(f"  INTERACTS_CAUTION_CLASS 후보 {len(rows):,}개 (성분 {len({r['code'] for r in rows}):,}종 → "
                 f"계열 {len({r['cls'] for r in rows}):,}개, consult만 {sum(r['relations'] == ['consult'] for r in rows):,}개)")
     return rows
@@ -542,7 +555,7 @@ Q["label_caution"] = f"""
         MERGE (a)-[e:INTERACTS_CAUTION]->(b)
         SET e.level = 'caution', e.severity = r.severity, e.relations = r.relations, e.effects = r.effects,
             e.evidence = r.evidence, e.evidence_from = r.evidence_from, e.evidence_seq = r.evidence_seq, e.support = r.support,
-            e.reviewed = r.reviewed, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
+            e.reviewed = r.reviewed, e.confidence = r.confidence, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
             e.source = '{LABEL_SOURCE}', e.source_url = '{LABEL_SOURCE_URL}'"""
 
 # 약효 계열 (#142): 계열 노드, 성분 소속, 성분 문서가 적은 계열 경고 (직접 성분 관계와 따로)
@@ -565,7 +578,7 @@ Q["label_class"] = f"""
         MERGE (i)-[e:INTERACTS_CAUTION_CLASS]->(c)
         SET e.level = 'caution', e.severity = r.severity, e.relations = r.relations, e.effects = r.effects,
             e.evidence = r.evidence, e.evidence_seq = r.evidence_seq, e.support = r.support, e.reviewed = r.reviewed,
-            e.exclude = r.exclude, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
+            e.confidence = r.confidence, e.exclude = r.exclude, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
             e.source = '{LABEL_SOURCE}', e.source_url = '{LABEL_SOURCE_URL}'"""
 
 LOAD_ORDER = ["ingredients", "drugs", "contains", "pairs", "restrictions", "effects", "product_flags", "label_caution",

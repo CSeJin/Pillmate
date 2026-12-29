@@ -154,3 +154,9 @@ def test_check_current_and_subgraph_include_caution(monkeypatch):
     edge = [e for e in sub["edges"] if e["type"] == "INTERACTS_CAUTION"]
     assert len(edge) == 1 and edge[0]["label"] == "출혈, 작용 증강" and edge[0]["severity"] == "high"
     assert all("caution" in n["issues"] for n in sub["nodes"] if n["type"] == "Ingredient")
+
+
+def test_confidence_from_precision_table():
+    c = load_graph.confidence
+    assert c(112, True) == "reviewed" and c(10, False) == "high" and c(3, False) == "medium"
+    assert c(2, False) == "low" and c(0, False) == "low" and c(1, False, is_class=True) == "medium"
