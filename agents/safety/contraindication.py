@@ -237,8 +237,10 @@ def check_drug_contraindication(
         penalty += 5.0
         risk_level = "high"
 
-    # 복용약과 병용 주의(높음)인 약은 감점이 아니라 제외 (#63)
-    if neo4j_verdict and any(f.get("type") != "restriction" and (f.get("level") == "ban" or f.get("severity") == "high")
+    # 복용약과 병용 주의(높음)인 약은 감점이 아니라 제외 (#63). 계열 경유(class_caution, #143)는 검수 전 계열 경고라
+    # 제외하지 않고 주의 안내만 (직접 관계만 제외)
+    if neo4j_verdict and any(f.get("type") not in ("restriction", "class_caution")
+                             and (f.get("level") == "ban" or f.get("severity") == "high")
                              for f in assess_outcome.payload.get("findings") or []):
         warnings.append("복용 중인 약과 병용 주의(높음) → 추천 제외")
         blocked = True

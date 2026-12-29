@@ -396,12 +396,13 @@ LIMIT 5;
 | 관계 | `RESTRICTED_FOR` | 1,483 | 성분 → 환자군 (`level`, 등급, 기준 나이) |
 | 관계 | `DUR_FLAGGED` | 19,923 | 제품 → 환자군 (서방형 전용 금기 등 제품별 지정) |
 | 관계 | `BELONGS_TO` | 374 | 성분 → 효능군 |
-| 노드 | `DrugClass` | 79 | `name`, 별칭, ATC 접두어, 근거 (`data/drug_classes.json`, #141) |
+| 노드 | `DrugClass` | 79 | `name`, 별칭, ATC 접두어, 근거, `judge`(계열 경유 판정에 씀, 넓은 계열 13개는 false) (`data/drug_classes.json`, #141·#143) |
 | 관계 | `MEMBER_OF` | | 성분 → 약효 계열 (`atc`, `by`: ATC 또는 직접 적은 근거) |
 | 관계 | `INTERACTS_CAUTION_CLASS` | | 성분 → 약효 계열. 그 성분의 허가 문서가 계열로 적은 병용 경고 (`relations`: caution·contra·consult, `exclude`: '(… 제외)' 성분, 근거). label-rules-v9 (#142) |
 
 - 유효 완제 일반의약품 8,566개 중 8,510개(99.3%)가 성분까지 연결되어 금기 검사가 가능합니다. 나머지는 `UNKNOWN`으로 판정됩니다.
 - 금기 판정은 반드시 `assess()`로 합니다. 벡터 검색 결과로 판정하지 않습니다.
+- 계열 경유 병용 주의(`class_caution`, #143): 두 성분 사이에 직접 관계(병용금기·병용 주의)가 없을 때만, 한쪽 문서의 계열 경고(`INTERACTS_CAUTION_CLASS`, consult만인 관계 제외)와 다른 쪽의 `MEMBER_OF`로 CAUTION. BAN으로 올리지 않고, 심각도는 간선 그대로 표시하되 추천 제외는 직접 관계만.
 
 ---
 

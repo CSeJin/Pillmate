@@ -103,6 +103,14 @@ def canon_ingredient(name: str | None) -> str:
     return n
 
 
+def class_message(r: dict) -> str:
+    """계열 경고 근거: '계열 경고 (항응고제 — 이부프로펜 허가정보): …' (직접 성분 근거와 구분, #143)"""
+    classes = "·".join(r.get("drug_classes") or [r.get("drug_class") or ""])
+    writer = r.get("evidence_from") or ""
+    head = f"계열 경고 ({classes}" + (f" — {writer} 허가정보" if writer else "") + ")"
+    return f"{head}: {r.get('reason') or DEFAULT_MESSAGE['class_caution']}"
+
+
 def duplicate_message(kind: str, ingredients) -> str:
     """성분 중복 문장: 겹치는 성분 이름을 모두 넣어 한 문장으로 (#107)  ['아세트아미노펜','카페인'] → '아세트아미노펜·카페인이 중복됩니다…'"""
     names = "·".join(dict.fromkeys(n for n in ingredients if n)) or "같은 성분"
@@ -157,6 +165,7 @@ DEFAULT_MESSAGE = {
     "current_duplicate": "지금 복용 중인 약끼리 {subject} 중복됩니다. 1일 총 복용량을 확인하세요.",
     "effect_duplicate": "같은 효능군의 약입니다. 함께 먹으면 효과·부작용이 겹칠 수 있습니다.",
     "label_caution": "함께 복용 시 주의가 필요한 조합입니다 (식약처 허가정보 사용상의 주의사항).",
+    "class_caution": "함께 복용 시 주의가 필요한 계열입니다 (식약처 허가정보 사용상의 주의사항, 계열 경고).",
     "current_label_caution": "지금 복용 중인 약끼리 함께 복용 시 주의가 필요한 조합이 있습니다 (허가정보 사용상의 주의사항).",
     "PREGNANT": "임부에게 사용을 피해야 하는 성분입니다 (식약처 임부금기).",
     "PEDIATRIC": "해당 연령에 사용을 피해야 하는 성분입니다 (식약처 특정연령대금기).",
@@ -227,6 +236,36 @@ RETURN DISTINCT 'label_caution' AS type,
        e.evidence[0] AS reason, e.evidence AS reasons, e.effects AS effects, e.severity AS severity,
        e.reviewed AS reviewed, e.support AS support, e.evidence_from AS evidence_from,
        coalesce(e.evidence_seq, [])[0] AS evidence_seq,
+       e.source AS source, e.source_url AS source_url
+"""
+
+# 계열 경유 병용 주의 (#143): 한쪽 성분의 허가 문서가 계열(항응고제 등)로 적은 경고 + 다른 쪽 성분이 그 계열 소속.
+# 두 방향(복용약 문서 → 후보 소속 / 후보 문서 → 복용약 소속). 판정에 쓰는 계열(c.judge)만, 상의 권고 목록에만 나온
+# 관계(consult)는 빼고, '(… 제외)' 성분은 빼며, 두 성분 사이에 직접 관계(병용금기·병용 주의)가 있으면 직접 관계만 쓴다
+Q_CLASS_CAUTION = """
+MATCH (cand:Drug {item_seq: $candidate})-[:CONTAINS]->(ki:Ingredient)
+MATCH (cur:Drug)-[:CONTAINS]->(ci:Ingredient)
+WHERE cur.item_seq IN $current AND cur.item_seq <> $candidate AND ci <> ki AND ci.name_kor <> ki.name_kor
+  AND NOT (ci)-[:CONTRAINDICATED_WITH|INTERACTS_CAUTION]-(ki)
+CALL {
+  WITH ci, ki
+  MATCH (ci)-[e:INTERACTS_CAUTION_CLASS]->(c:DrugClass)<-[:MEMBER_OF]-(ki)
+  RETURN e, c, ci AS writer, 'current' AS written_by
+  UNION
+  WITH ci, ki
+  MATCH (ki)-[e:INTERACTS_CAUTION_CLASS]->(c:DrugClass)<-[:MEMBER_OF]-(ci)
+  RETURN e, c, ki AS writer, 'candidate' AS written_by
+}
+WITH cur, ci, ki, e, c, writer, written_by
+WHERE coalesce(c.judge, true) AND any(x IN e.relations WHERE x <> 'consult')
+  AND NOT (CASE written_by WHEN 'current' THEN ki.code ELSE ci.code END) IN coalesce(e.exclude, [])
+RETURN DISTINCT 'class_caution' AS type,
+       cur.item_seq AS current_seq, cur.name AS current_drug,
+       ci.code AS current_code, ci.name_kor AS current_ingredient,
+       ki.code AS candidate_code, ki.name_kor AS candidate_ingredient,
+       c.name AS drug_class, written_by, writer.name_kor AS evidence_from,
+       e.evidence[0] AS reason, e.evidence AS reasons, e.effects AS effects, e.severity AS severity,
+       e.reviewed AS reviewed, e.support AS support, coalesce(e.evidence_seq, [])[0] AS evidence_seq,
        e.source AS source, e.source_url AS source_url
 """
 
@@ -408,6 +447,8 @@ class DrugGraph:
                                  기본은 DUR 대상·용량 제한 성분만 (비타민 등 제외), all_duplicates=True면 전부
         - effect_duplicate     : 같은 효능군 (caution)
         - label_caution        : 허가정보 '병용 주의' (caution, severity=high|moderate, reviewed=검수 여부)
+        - class_caution        : 계열 경유 병용 주의 (caution, #143). 한쪽 문서의 계열 경고 + 다른 쪽이 그 계열 소속.
+                                 직접 관계가 있는 성분 쌍에는 붙지 않음
                                  DUR 병용금기에 없는 상호작용 (예: 이부프로펜 + 와파린 → 출혈 위험)
         """
         current = [c for c in current if c and c != candidate]
@@ -432,6 +473,7 @@ class DrugGraph:
                              "source": "성분 비교 (식약처 허가정보 주성분)", "source_url": None})
 
         label_rows = self._run(Q_LABEL_CAUTION, current=current, candidate=candidate)
+        label_rows += self._class_rows(current, candidate)
         # 근거 문장이 나온 제품 이름 (출처를 '허가정보'가 아니라 실제 문서로 표시)
         ev_seqs = sorted({r["evidence_seq"] for r in label_rows if r.get("evidence_seq")})
         ev_docs = self._drug_ingredients(ev_seqs) if ev_seqs else {}
@@ -449,9 +491,26 @@ class DrugGraph:
             r["level"] = "ban" if r["type"] == "contraindication" else "caution"
             if r["type"] == "duplicate_ingredient":
                 r["message"] = duplicate_message(r["type"], [canon_ingredient(r["candidate_ingredient"])])
+            elif r["type"] == "class_caution":
+                r["message"] = class_message(r)
             else:
                 r["message"] = r.get("reason") or DEFAULT_MESSAGE[r["type"]]
         return rows
+
+    def _class_rows(self, current: list[str], candidate: str) -> list[dict]:
+        """계열 경유 병용 주의. 같은 성분 쌍이 여러 계열로 걸리면 심각도 높은 것 하나 (계열 이름은 모두 적음)"""
+        best: dict[tuple, dict] = {}
+        for r in self._run(Q_CLASS_CAUTION, current=current, candidate=candidate):
+            k = (r["current_seq"], r["current_code"], r["candidate_code"])
+            cur = best.get(k)
+            if cur is None:
+                best[k] = {**r, "drug_classes": [r["drug_class"]]}
+                continue
+            if r["drug_class"] not in cur["drug_classes"]:
+                cur["drug_classes"].append(r["drug_class"])
+            if r.get("severity") == "high" and cur.get("severity") != "high":
+                best[k] = {**r, "drug_classes": cur["drug_classes"]}
+        return list(best.values())
 
     def check_current(self, current: list[str], all_duplicates: bool = False) -> list[dict]:
         """복용 중인 약끼리의 문제 (후보약과 상관없이 이미 함께 먹고 있는 조합)

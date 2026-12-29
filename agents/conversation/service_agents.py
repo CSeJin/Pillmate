@@ -874,7 +874,7 @@ def make_graph_pair_checker(config):
         if status != "success":
             return []
         return [{"message": f.get("message") or "", "level": f.get("level") or "caution"}
-                for f in inter if f.get("type") in ("contraindication", "label_caution")]
+                for f in inter if f.get("type") in ("contraindication", "label_caution", "class_caution")]
     return check
 
 
@@ -902,6 +902,9 @@ def _same_drug(name: str, ingredient: str) -> bool:
 # 성분 중복 근거: 겹치는 성분을 모두 넣어 한 줄로 (#107). 문장은 템플릿, LLM은 성분 이름을 쓰지 않는다
 DUPLICATE_MESSAGE = "{subject} 중복됩니다. 함께 먹으면 과다 복용 위험이 있습니다."
 _SALT_FORM = re.compile(r"\s+|[\(\[][^\)\]]*[\)\]]")
+
+
+LABEL_TYPES = ("label_caution", "class_caution")     # 허가정보 사용상의 주의사항 근거 (직접 성분 / 계열 경유 #143)
 
 
 def _merge_duplicate_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1131,7 +1134,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                          "severity": "high" if level == "ban" else (f.get("severity") or "moderate"),
                          "message": _balanced(_tidy(f.get("message", ""))), "type": f.get("type"),
                          "source": (f"식약처 허가정보 사용상의 주의사항 — {f['evidence_product']}"
-                                    if f.get("type") == "label_caution" and f.get("evidence_product")
+                                    + (" (계열 경고)" if f.get("type") == "class_caution" else "")
+                                    if f.get("type") in LABEL_TYPES and f.get("evidence_product")
                                     else f.get("source") or "Neo4j"),
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed"),
@@ -1145,7 +1149,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     graph_down = needs_graph and gstatus in ("skipped", "failed")
     graph_unchecked = graph_down or bool(unmapped)
     # 판정 근거 순서: DUR 병용금기 → 허가정보 병용 주의(심각도 높은 순) → 중복
-    order = {"contraindication": 0, "label_caution": 1}
+    order = {"contraindication": 0, "label_caution": 1, "class_caution": 2}     # 계열 경유는 직접 근거 뒤 (#143)
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
     all_restrictions = [{"group": r.get("group_name") or r.get("group"), "code": r.get("group"),
                          "level": r.get("level"), "applies": r.get("applies"), "ingredient": r.get("ingredient"),
@@ -1190,7 +1194,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                    + ("Neo4j 미연결" if graph_down else "Neo4j 매핑 실패") + ")")
     if gstatus == "success":
         src.append("Neo4j 약물 상호작용 그래프 (식약처 DUR·허가정보)")
-    label_docs = {(f.get("evidence_seq"), f.get("evidence_product")) for f in findings if f.get("type") == "label_caution"}
+    label_docs = {(f.get("evidence_seq"), f.get("evidence_product")) for f in findings if f.get("type") in LABEL_TYPES}
     for seq, name in sorted(d for d in label_docs if d[0] and d[1]):
         src.append(f"{name} 사용상의 주의사항 (품목기준코드 {seq}, 병용 주의 근거 문장)")
     if any(not (seq and name) for seq, name in label_docs):

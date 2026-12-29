@@ -25,6 +25,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "B01AA 비타민K 길항제·B01AB 헤파린군·B01AE 트롬빈 직접 억제제·B01AF Xa 직접 억제제",
+   "judge": true,
    "members": [
     {
      "code": "M:M103721",
@@ -163,6 +164,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "B01AC 혈소판 응집 억제제 (아스피린 B01AC06 포함)",
+   "judge": true,
    "members": [
     {
      "code": "D000240",
@@ -340,6 +342,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "B01AD 효소",
+   "judge": true,
    "members": [
     {
      "code": "D001344",
@@ -379,6 +382,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "B01A 항혈전제 전체",
+   "judge": false,
    "members": [
     {
      "code": "M:M103721",
@@ -716,6 +720,7 @@
    ],
    "name_contains": [],
    "basis": "M01A 비스테로이드 항염·항류마티스제, N02BA 살리실산 유도체. 글루코사민·디아세레인·콘드로이틴·아보카도소야는 제외",
+   "judge": true,
    "members": [
     {
      "code": "D000816",
@@ -943,6 +948,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "M01AH 콕시브",
+   "judge": true,
    "members": [
     {
      "code": "D000138",
@@ -979,6 +985,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N02BA 살리실산 유도체, 아스피린 B01AC06",
+   "judge": true,
    "members": [
     {
      "code": "D000452",
@@ -1013,6 +1020,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "H02AB 글루코코르티코이드·H02AA 미네랄코르티코이드 (전신용)",
+   "judge": true,
    "members": [
     {
      "code": "D000129",
@@ -1086,6 +1094,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N06AB 선택적 세로토닌 재흡수 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D000516",
@@ -1128,6 +1137,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "벤라팍신 N06AX16·둘록세틴 N06AX21·데스벤라팍신 N06AX23",
+   "judge": true,
    "members": [
     {
      "code": "D000638",
@@ -1184,6 +1194,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N06AF 비선택 MAO 억제제·N06AG MAO-A 억제제·N04BD MAO-B 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D001035",
@@ -1224,6 +1235,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N06AA 비선택 모노아민 재흡수 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D000362",
@@ -1263,6 +1275,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N06A 항우울제 전체",
+   "judge": false,
    "members": [
     {
      "code": "D000362",
@@ -1426,6 +1439,7 @@
    ],
    "name_contains": [],
    "basis": "N05A 항정신병약 (리튬 제외)",
+   "judge": true,
    "members": [
     {
      "code": "D000584",
@@ -1555,6 +1569,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N05AN01 리튬",
+   "judge": true,
    "members": [
     {
      "code": "D000059",
@@ -1578,6 +1593,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N05BA·N05CD·N03AE 벤조디아제핀 유도체",
+   "judge": true,
    "members": [
     {
      "code": "D000375",
@@ -1686,6 +1702,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N03AA·N05CA 바르비투르산 유도체",
+   "judge": true,
    "members": [
     {
      "code": "D000282",
@@ -1722,6 +1739,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N05C 수면제·진정제",
+   "judge": true,
    "members": [
     {
      "code": "D000618",
@@ -1840,6 +1858,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N05B 항불안제",
+   "judge": true,
    "members": [
     {
      "code": "D000090",
@@ -1927,6 +1946,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "ATC 단일 분류 없음. 항정신병약·항불안제·수면진정제·항전간제·오피오이드를 묶음 (허가정보 '중추신경억제제' 예시 범위)",
+   "judge": true,
    "members": [
     {
      "code": "D001442",
@@ -2466,6 +2486,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N03A 항전간제",
+   "judge": true,
    "members": [
     {
      "code": "D000282",
@@ -2623,6 +2644,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N02A 오피오이드·R05DA 아편 알칼로이드 진해제(코데인 등)",
+   "judge": true,
    "members": [
     {
      "code": "D000006",
@@ -2724,6 +2746,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "R06A 전신용 항히스타민제",
+   "judge": true,
    "members": [
     {
      "code": "D000374",
@@ -2886,6 +2909,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A03AB·A03BA·A03BB 진경 항콜린제, G04BD 비뇨기 진경제, N04A 항콜린성 항파킨슨제, R03BB 흡입 항콜린제",
+   "judge": true,
    "members": [
     {
      "code": "M:M259646",
@@ -3107,6 +3131,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C01CA 아드레날린·도파민 작용제, R01BA 전신 비충혈제거제, R01AA·R01AB 국소 비충혈제거제, R03CA·R03CC 전신 β 작용제",
+   "judge": true,
    "members": [
     {
      "code": "D000759",
@@ -3223,6 +3248,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C07 베타 차단제",
+   "judge": true,
    "members": [
     {
      "code": "D000799",
@@ -3320,6 +3346,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C08 칼슘 채널 차단제",
+   "judge": true,
    "members": [
     {
      "code": "M:M281394",
@@ -3441,6 +3468,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C09A·C09B ACE 억제제(복합 포함)",
+   "judge": true,
    "members": [
     {
      "code": "D000456",
@@ -3504,6 +3532,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C09C·C09D 안지오텐신 II 수용체 차단제(복합 포함)",
+   "judge": true,
    "members": [
     {
      "code": "D000220",
@@ -3573,6 +3602,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C03 이뇨제",
+   "judge": true,
    "members": [
     {
      "code": "D000414",
@@ -3664,6 +3694,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C03AA 티아지드·C03BA 티아지드 유사 설폰아미드",
+   "judge": true,
    "members": [
     {
      "code": "D000414",
@@ -3703,6 +3734,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C03CA 설폰아미드 루프 이뇨제",
+   "judge": true,
    "members": [
     {
      "code": "D000148",
@@ -3748,6 +3780,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C03DA 알도스테론 길항제·C03DB 기타 칼륨보존제",
+   "judge": true,
    "members": [
     {
      "code": "D000731",
@@ -3788,6 +3821,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C02~C09 순환기계 혈압 관련 분류 전체",
+   "judge": false,
    "members": [
     {
      "code": "D000858",
@@ -4220,6 +4254,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C01AA 디기탈리스 배당체",
+   "judge": true,
    "members": [
     {
      "code": "D001820",
@@ -4241,6 +4276,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C01B 항부정맥제",
+   "judge": true,
    "members": [
     {
      "code": "M:M223032",
@@ -4295,6 +4331,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C01DA 유기 질산염",
+   "judge": true,
    "members": [
     {
      "code": "D000215",
@@ -4334,6 +4371,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "실데나필·바데나필·타다라필·아바나필·우데나필·미로데나필",
+   "judge": true,
    "members": [
     {
      "code": "D000246",
@@ -4375,6 +4413,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C10AA HMG CoA 환원효소 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D000027",
@@ -4448,6 +4487,7 @@
     "콜레세벨람"
    ],
    "basis": "C10AC 담즙산 결합제 (성분 이름 콜레스티라민·콜레스티폴·콜레세벨람). 허가정보에 해당 성분 없음(2026-12 수집본) → 라벨 문장은 있으나 성분 0",
+   "judge": true,
    "members": []
   },
   {
@@ -4469,6 +4509,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A10 당뇨병용 약",
+   "judge": true,
    "members": [
     {
      "code": "M:M281992",
@@ -4784,6 +4825,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A10A 인슐린과 유사체",
+   "judge": true,
    "members": [
     {
      "code": "M:M281992",
@@ -4831,6 +4873,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A10BB 설포닐우레아",
+   "judge": true,
    "members": [
     {
      "code": "D000690",
@@ -4870,6 +4913,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A02A 제산제",
+   "judge": true,
    "members": [
     {
      "code": "M:M080685",
@@ -4942,6 +4986,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A02BA H2 수용체 길항제",
+   "judge": true,
    "members": [
     {
      "code": "D000140",
@@ -5031,6 +5076,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A02BC 프로톤 펌프 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D000301",
@@ -5149,6 +5195,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J01AA 테트라사이클린",
+   "judge": true,
    "members": [
     {
      "code": "D000503",
@@ -5191,6 +5238,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J01MA 플루오로퀴놀론·J01MB 기타 퀴놀론",
+   "judge": true,
    "members": [
     {
      "code": "D000534",
@@ -5279,6 +5327,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J01FA 마크로라이드",
+   "judge": true,
    "members": [
     {
      "code": "D000256",
@@ -5333,6 +5382,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J02AB 이미다졸·J02AC 트리아졸 (전신용)",
+   "judge": true,
    "members": [
     {
      "code": "D000769",
@@ -5393,6 +5443,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J01 전신용 항균제",
+   "judge": false,
    "members": [
     {
      "code": "D000503",
@@ -6296,6 +6347,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "L04A 면역억제제",
+   "judge": true,
    "members": [
     {
      "code": "M:M227741",
@@ -6705,6 +6757,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "G03A 전신용 호르몬 피임제",
+   "judge": true,
    "members": [
     {
      "code": "D000556",
@@ -6752,6 +6805,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "G03C 에스트로겐·G03F 프로게스토겐·에스트로겐 복합",
+   "judge": true,
    "members": [
     {
      "code": "D000748",
@@ -6804,6 +6858,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "H03AA 갑상선 호르몬",
+   "judge": true,
    "members": [
     {
      "code": "M:M222989",
@@ -6833,6 +6888,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "B03A 철 제제",
+   "judge": true,
    "members": [
     {
      "code": "M:M040805",
@@ -6921,6 +6977,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "M03 근이완제",
+   "judge": false,
    "members": [
     {
      "code": "M:M082422",
@@ -7124,6 +7181,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "L01 항종양제",
+   "judge": false,
    "members": [
     {
      "code": "M:M253745",
@@ -8293,6 +8351,7 @@
    ],
    "name_contains": [],
    "basis": "N02 진통제·M01A 비스테로이드 항염제 (라벨 '다른 진통제·해열제' 범위)",
+   "judge": false,
    "members": [
     {
      "code": "D000816",
@@ -8717,6 +8776,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J02A 전신용 항진균제·D01B 전신용 피부 항진균제",
+   "judge": false,
    "members": [
     {
      "code": "D000380",
@@ -8805,6 +8865,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J05A 직접 작용 항바이러스제",
+   "judge": false,
    "members": [
     {
      "code": "M:M081569",
@@ -9141,6 +9202,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "J05AE 프로테아제 억제제·J05AR HIV 복합제",
+   "judge": true,
    "members": [
     {
      "code": "D000712",
@@ -9170,6 +9232,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "V08 조영제",
+   "judge": false,
    "members": [
     {
      "code": "D000669",
@@ -9282,6 +9345,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N01 마취제",
+   "judge": false,
    "members": [
     {
      "code": "D000163",
@@ -9435,6 +9499,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N01A 전신 마취제",
+   "judge": true,
    "members": [
     {
      "code": "D000163",
@@ -9517,6 +9582,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "M03A 말초 작용 근이완제",
+   "judge": true,
    "members": [
     {
      "code": "M:M082422",
@@ -9622,6 +9688,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C02CA 알파 차단제(고혈압)·G04CA 알파 차단제(전립선)",
+   "judge": true,
    "members": [
     {
      "code": "D000088",
@@ -9676,6 +9743,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "C01D 심장 혈관확장제·C04A 말초 혈관확장제·C02DB·C02DD",
+   "judge": false,
    "members": [
     {
      "code": "D000215",
@@ -9842,6 +9910,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N04 항파킨슨제",
+   "judge": true,
    "members": [
     {
      "code": "D000881",
@@ -9939,6 +10008,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "리튬 N05AN01·발프로산 N03AG01·카르바마제핀 N03AF01·라모트리진 N03AX09 (ATC 단일 분류 없음, 기분안정제로 쓰는 성분)",
+   "judge": true,
    "members": [
     {
      "code": "D000476",
@@ -9982,6 +10052,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "N06DA 항콜린에스테라제(치매)·N07AA 부교감신경작용 항콜린에스테라제",
+   "judge": true,
    "members": [
     {
      "code": "D000891",
@@ -10044,6 +10115,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "L01E 단백질 키나아제 억제제 (옛 L01XE)",
+   "judge": false,
    "members": [
     {
      "code": "D000299",
@@ -10458,6 +10530,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A10BF 알파 글루코시다제 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D000149",
@@ -10494,6 +10567,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A10BK SGLT2 억제제",
+   "judge": true,
    "members": [
     {
      "code": "D000692",
@@ -10596,6 +10670,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A10BB 설포닐우레아·레파글리니드 A10BX02·나테글리니드 A10BX03·미티글리니드 A10BX08",
+   "judge": true,
    "members": [
     {
      "code": "D000690",
@@ -10659,6 +10734,7 @@
     "글루콘산칼륨"
    ],
    "basis": "A12BA 칼륨",
+   "judge": true,
    "members": [
     {
      "code": "M:M040632",
@@ -10689,6 +10765,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A12AA 칼슘",
+   "judge": true,
    "members": [
     {
      "code": "M:M080313",
@@ -10724,6 +10801,7 @@
    "exclude": [],
    "name_contains": [],
    "basis": "A06A 변비약",
+   "judge": true,
    "members": [
     {
      "code": "D001300",
@@ -10838,6 +10916,7 @@
     "글리시리진"
    ],
    "basis": "ATC 분류 없음. 성분 이름에 감초·글리시리진이 든 성분 (위알도스테론증·저칼륨혈증 경고의 대상)",
+   "judge": true,
    "members": [
     {
      "code": "M:M110153",

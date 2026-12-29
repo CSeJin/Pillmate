@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 SEVERITY_KO = {"high": "높음", "moderate": "보통", "low": "낮음"}
-GRAPH_TYPES = {"contraindication", "label_caution"}   # Neo4j에서 나온 근거 (DUR 병용금기, 허가정보 병용 주의)
+GRAPH_TYPES = {"contraindication", "label_caution", "class_caution"}   # Neo4j 근거 (DUR 병용금기, 허가정보 병용 주의, 계열 경유 #143)
 
 
 @dataclass

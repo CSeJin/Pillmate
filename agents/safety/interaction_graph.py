@@ -22,7 +22,8 @@ from agents.core.models import Drug
 MAX_DRUGS = 10
 INTERACTION_FINDING_TYPES = frozenset(
     # label_caution: 허가정보 '사용상의 주의사항' 병용 주의 (Neo4j INTERACTS_CAUTION, DUR 병용금기에 없는 상호작용)
-    {"contraindication", "label_caution", "duplicate_ingredient", "effect_duplicate"}
+    # class_caution: 계열 경유 병용 주의 (INTERACTS_CAUTION_CLASS + MEMBER_OF, #143)
+    {"contraindication", "label_caution", "class_caution", "duplicate_ingredient", "effect_duplicate"}
 )
 DISCLAIMER = (
     "본 그래프는 식약처 DUR·허가정보(Neo4j)에 기록된 관계와 AI가 조회한 findings를 표시합니다. "
@@ -491,7 +492,8 @@ def build_interaction_graph(
                     "ingredient_pair": [ca, cb] if ca or cb else [],
                     "assessment_status": "interaction_found",
                     **({"severity": f.get("severity"), "reviewed": bool(f.get("reviewed")),
-                        "effects": f.get("effects") or []} if ftype == "label_caution" else {}),
+                        "effects": f.get("effects") or []} if ftype in ("label_caution", "class_caution") else {}),
+                    **({"drug_classes": f.get("drug_classes") or []} if ftype == "class_caution" else {}),
                     **evidence,
                 }
             )
