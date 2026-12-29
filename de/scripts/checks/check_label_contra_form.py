@@ -48,7 +48,7 @@ def edges(rows: list[dict]) -> dict[tuple, dict]:
     """candidate 행 → 성분 쌍(방향 무관)별 관계 집합·최고 심각도 (load_graph와 같은 합침)"""
     out: dict[tuple, dict] = {}
     for r in rows:
-        if not r["candidate"]:
+        if not r["candidate"] or r.get("is_class"):        # 계열 행(#142)은 INTERACTS_CAUTION_CLASS로 따로 적재
             continue
         key = tuple(sorted((r["subject_code"], r["partner_code"])))
         e = out.setdefault(key, {"names": (r["subject"], r["partner"]), "relations": set(), "severity": "moderate",

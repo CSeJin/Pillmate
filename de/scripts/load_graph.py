@@ -67,11 +67,12 @@ LABEL_SOURCE = "식약처 의약품 제품 허가정보 사용상의 주의사�
 LABEL_SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
 
 
-def label_caution_rows() -> list[dict]:
-    """silver/label_interactions (etl_label_interaction.py --upload 결과) → INTERACTS_CAUTION 간선 행
-    - _manifest.json에 적힌 batch만 읽음 (중간에 끊긴 업로드·이전 실행의 남은 파일 제외)
-    - 방향(이부프로펜 문서 기준 / 와파린 문서 기준)과 관계(caution/contra)를 성분 쌍 하나로 합침
-    - DUR 병용금기 간선이 이미 있는 쌍은 적재 쿼리에서 제외 (DUR이 우선)"""
+CLASS_PREFIX = "C:"            # etl_label_interaction.CLASS_PREFIX: 상대가 약효 계열인 행 (#142)
+
+
+def label_docs() -> list[dict]:
+    """silver/label_interactions 최신 날짜(또는 RUN_DATE)의 _manifest.json에 적힌 batch만 읽음
+    (중간에 끊긴 업로드·이전 실행의 남은 파일 제외). 성분 쌍·계열 행에 같은 결과를 넘겨 한 번만 읽음"""
     manifests = [k for k in list_keys(LABEL_PREFIX) if k.endswith("/_manifest.json")]
     if not manifests:
         logger.warning(f"  {LABEL_PREFIX}: _manifest.json 없음 → INTERACTS_CAUTION 건너뜀 "
@@ -88,13 +89,23 @@ def label_caution_rows() -> list[dict]:
     if len(docs) != manifest.get("count", len(docs)):
         logger.warning(f"  label_interactions 건수 불일치: manifest {manifest.get('count')} / 읽음 {len(docs)}")
     logger.info(f"  {LABEL_PREFIX} ({date}, {manifest.get('rule_version')}): {len(docs):,}건")
+    return docs
 
+
+def label_caution_rows(docs: list[dict] | None = None) -> list[dict]:
+    """silver/label_interactions (etl_label_interaction.py --upload 결과) → INTERACTS_CAUTION 간선 행
+    - 방향(이부프로펜 문서 기준 / 와파린 문서 기준)과 관계(caution/contra)를 성분 쌍 하나로 합침
+    - DUR 병용금기 간선이 이미 있는 쌍은 적재 쿼리에서 제외 (DUR이 우선)
+    - 상대가 계열(C:…)인 행은 label_class_rows로 (INTERACTS_CAUTION_CLASS)"""
+    docs = label_docs() if docs is None else docs
     sev_rank = {"moderate": 1, "high": 2}
     pairs: dict[tuple, dict] = {}
     for d in docs:
         m = d.get("metadata", {})
         a, b = m.get("subject_code"), m.get("partner_code")
         if not a or not b or a == b or m.get("candidate") is False:
+            continue
+        if a.startswith(CLASS_PREFIX) or b.startswith(CLASS_PREFIX):
             continue
         lo, hi = sorted([a, b])
         e = pairs.setdefault((lo, hi), {"lo": lo, "hi": hi, "relations": set(), "severity": "moderate",
@@ -126,6 +137,56 @@ def label_caution_rows() -> list[dict]:
     rows = [{**e, "relations": sorted(e["relations"]), "effects": e["effects"][:6]} for e in pairs.values()]
     logger.info(f"  INTERACTS_CAUTION 후보 성분 쌍 {len(rows):,}개 (검수 O {sum(r['reviewed'] for r in rows):,}개)")
     return rows
+
+
+def label_class_rows(docs: list[dict] | None = None) -> list[dict]:
+    """계열 행 → (성분)-[:INTERACTS_CAUTION_CLASS]->(계열) 간선. 방향은 '그 성분의 허가 문서가 그 계열을 적음'.
+    관계(caution/contra/consult)는 합치고, 근거는 근거 순위(evidence_rank) 높은 2개"""
+    sev_rank = {"moderate": 1, "high": 2}
+    edges: dict[tuple, dict] = {}
+    for d in (label_docs() if docs is None else docs):
+        m = d.get("metadata", {})
+        a, b = m.get("subject_code"), m.get("partner_code") or ""
+        if not a or not b.startswith(CLASS_PREFIX) or m.get("candidate") is False:
+            continue
+        e = edges.setdefault((a, b), {"code": a, "cls": b[len(CLASS_PREFIX):], "relations": set(), "severity": "moderate",
+                                      "support": 0, "reviewed": False, "effects": [], "evidence": [], "evidence_seq": [],
+                                      "exclude": set(), "item_seqs": [], "rule_version": m.get("rule_version"), "_ev": []})
+        e["relations"].add(m.get("relation") or "caution")
+        if sev_rank.get(m.get("severity"), 0) > sev_rank[e["severity"]]:
+            e["severity"] = m["severity"]
+        named = int(str(m.get("combo_named") or "0").split("/")[0] or 0)
+        e["support"] = max(e["support"], int(m.get("support") or 0) or named)
+        e["reviewed"] = e["reviewed"] or m.get("reviewed") == "O"
+        e["exclude"] |= set(m.get("exclude_codes") or [])
+        for x in (m.get("effects") or "").split(", "):
+            if x and x not in e["effects"]:
+                e["effects"].append(x)
+        if m.get("evidence"):
+            e["_ev"].append((-int(m.get("evidence_rank") or 0), len(e["_ev"]), m["evidence"], str(m.get("evidence_seq") or "")))
+        for seq in m.get("item_seqs") or []:
+            if seq not in e["item_seqs"] and len(e["item_seqs"]) < 20:
+                e["item_seqs"].append(seq)
+    rows = []
+    for e in edges.values():
+        for _, _, ev, seq in sorted(e.pop("_ev"))[:2]:
+            e["evidence"].append(ev)
+            e["evidence_seq"].append(seq)
+        rows.append({**e, "relations": sorted(e["relations"]), "exclude": sorted(e["exclude"]), "effects": e["effects"][:6]})
+    logger.info(f"  INTERACTS_CAUTION_CLASS 후보 {len(rows):,}개 (성분 {len({r['code'] for r in rows}):,}종 → "
+                f"계열 {len({r['cls'] for r in rows}):,}개, consult만 {sum(r['relations'] == ['consult'] for r in rows):,}개)")
+    return rows
+
+
+def drug_class_rows() -> tuple[list[dict], list[dict]]:
+    """silver/drug_classes (etl_label_interaction.py --upload가 data/drug_classes.json을 올림) → 계열 노드, MEMBER_OF 행"""
+    classes = latest_items("silver/drug_classes/")
+    nodes = [{"name": c["name"], "aliases": c.get("aliases", []), "atc": c.get("atc", []), "exclude_atc": c.get("exclude", []),
+              "basis": c.get("basis", ""), "n_members": len(c.get("members", []))} for c in classes]
+    members = [{"code": m["code"], "cls": c["name"], "atc": m.get("atc", ""), "by": m.get("by", "atc")}
+               for c in classes for m in c.get("members", [])]
+    logger.info(f"  DrugClass {len(nodes):,}개, MEMBER_OF {len(members):,}개")
+    return nodes, members
 
 
 def latest_items(prefix: str) -> list[dict]:
@@ -412,6 +473,7 @@ CONSTRAINTS = [
     "CREATE CONSTRAINT drug_item_seq IF NOT EXISTS FOR (d:Drug) REQUIRE d.item_seq IS UNIQUE",
     "CREATE CONSTRAINT patient_group_code IF NOT EXISTS FOR (g:PatientGroup) REQUIRE g.code IS UNIQUE",
     "CREATE CONSTRAINT effect_group_name IF NOT EXISTS FOR (e:EffectGroup) REQUIRE e.name IS UNIQUE",
+    "CREATE CONSTRAINT drug_class_name IF NOT EXISTS FOR (c:DrugClass) REQUIRE c.name IS UNIQUE",
     "CREATE INDEX ingredient_name_kor IF NOT EXISTS FOR (i:Ingredient) ON (i.name_kor)",
     "CREATE INDEX drug_name IF NOT EXISTS FOR (d:Drug) ON (d.name)",
 ]
@@ -482,7 +544,30 @@ Q["label_caution"] = f"""
             e.reviewed = r.reviewed, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
             e.source = '{LABEL_SOURCE}', e.source_url = '{LABEL_SOURCE_URL}'"""
 
-LOAD_ORDER = ["ingredients", "drugs", "contains", "pairs", "restrictions", "effects", "product_flags", "label_caution"]
+# 약효 계열 (#142): 계열 노드, 성분 소속, 성분 문서가 적은 계열 경고 (직접 성분 관계와 따로)
+Q["drug_classes"] = """
+        UNWIND $rows AS r
+        MERGE (c:DrugClass {name: r.name})
+        SET c.aliases = r.aliases, c.atc = r.atc, c.exclude_atc = r.exclude_atc, c.basis = r.basis, c.n_members = r.n_members,
+            c.source = 'WHO ATC + 식약처 허가정보 ATC_CODE (data/drug_classes.json)'"""
+Q["member_of"] = """
+        UNWIND $rows AS r
+        MATCH (i:Ingredient {code: r.code})
+        MATCH (c:DrugClass {name: r.cls})
+        MERGE (i)-[m:MEMBER_OF]->(c)
+        SET m.atc = r.atc, m.by = r.by"""
+Q["label_class"] = f"""
+        UNWIND $rows AS r
+        MATCH (i:Ingredient {{code: r.code}})
+        MATCH (c:DrugClass {{name: r.cls}})
+        MERGE (i)-[e:INTERACTS_CAUTION_CLASS]->(c)
+        SET e.level = 'caution', e.severity = r.severity, e.relations = r.relations, e.effects = r.effects,
+            e.evidence = r.evidence, e.evidence_seq = r.evidence_seq, e.support = r.support, e.reviewed = r.reviewed,
+            e.exclude = r.exclude, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
+            e.source = '{LABEL_SOURCE}', e.source_url = '{LABEL_SOURCE_URL}'"""
+
+LOAD_ORDER = ["ingredients", "drugs", "contains", "pairs", "restrictions", "effects", "product_flags", "label_caution",
+              "drug_classes", "member_of", "label_class"]
 
 
 def clear_label_caution(session):
@@ -494,6 +579,17 @@ def clear_label_caution(session):
         if c == 0:
             break
     logger.info(f"  기존 INTERACTS_CAUTION {total:,}개 삭제")
+
+
+def clear_classes(session):
+    """계열 노드·MEMBER_OF·INTERACTS_CAUTION_CLASS도 파생 데이터 → 지우고 다시 만듦"""
+    total = 0
+    while True:
+        c = session.run("MATCH (c:DrugClass) WITH c LIMIT 1000 DETACH DELETE c RETURN count(*) AS c").single()["c"]
+        total += c
+        if c == 0:
+            break
+    logger.info(f"  기존 DrugClass {total:,}개 삭제 (MEMBER_OF·INTERACTS_CAUTION_CLASS 함께)")
 
 
 def reset(session):
@@ -539,6 +635,17 @@ def verify(session):
         WHERE a.name_kor = '이부프로펜' AND b.name_kor STARTS WITH '와파린'
         RETURN e.severity AS severity, e.support AS support, e.reviewed AS reviewed, e.evidence[0] AS evidence""").single()
     logger.info(f"  샘플 이부프로펜–와파린(병용 주의): {dict(sample) if sample else '없음 (label_interactions 적재 확인)'}")
+    r = session.run("""
+        MATCH (c:DrugClass) OPTIONAL MATCH (c)<-[m:MEMBER_OF]-()
+        WITH count(DISTINCT c) AS classes, count(m) AS members
+        OPTIONAL MATCH ()-[e:INTERACTS_CAUTION_CLASS]->()
+        RETURN classes, members, count(e) AS class_edges""").single()
+    logger.info(f"  계열 {r['classes']:,}개 · MEMBER_OF {r['members']:,} · INTERACTS_CAUTION_CLASS {r['class_edges']:,}")
+    sample = session.run("""
+        MATCH (w:Ingredient)-[:MEMBER_OF]->(c:DrugClass {name: '항응고제'})<-[e:INTERACTS_CAUTION_CLASS]-(i:Ingredient)
+        WHERE w.name_kor STARTS WITH '와파린'
+        RETURN count(DISTINCT i) AS n, collect(DISTINCT i.name_kor)[..5] AS some""").single()
+    logger.info(f"  샘플 와파린이 든 계열(항응고제)을 문서에 적은 성분: {dict(sample) if sample else '없음'}")
     logger.info("─" * 60)
 
 
@@ -549,8 +656,9 @@ def main():
                         help="로컬 Docker Neo4j(bolt://localhost:7687)에 적재 (.env의 AuraDB 대신). "
                              "비밀번호는 NEO4J_LOCAL_PASSWORD, 없으면 neo4j111")
     parser.add_argument("--only-label", action="store_true",
-                        help="허가정보 병용 주의(INTERACTS_CAUTION)만 지우고 다시 적재 (나머지 그래프는 그대로)")
-    parser.add_argument("--skip-label", action="store_true", help="INTERACTS_CAUTION 적재 안 함")
+                        help="허가정보 병용 주의(INTERACTS_CAUTION)와 약효 계열(DrugClass·MEMBER_OF·INTERACTS_CAUTION_CLASS)만 "
+                             "지우고 다시 적재 (나머지 그래프는 그대로)")
+    parser.add_argument("--skip-label", action="store_true", help="INTERACTS_CAUTION·약효 계열 적재 안 함")
     args = parser.parse_args()
 
     logger.info("=" * 50)
@@ -559,7 +667,8 @@ def main():
 
     if args.only_label:
         logger.info("① Silver 로드 (label_interactions만)")
-        rows = {"label_caution": label_caution_rows()}
+        docs = label_docs()
+        rows = {"label_caution": label_caution_rows(docs), **class_rows(docs)}
     else:
         rows = load_all_rows(skip_label=args.skip_label)
 
@@ -586,6 +695,8 @@ def main():
                     continue
                 if name == "label_caution":
                     clear_label_caution(s)
+                if name == "drug_classes":
+                    clear_classes(s)
                 write(s, name, rows[name])
             verify(s)
     finally:
@@ -621,8 +732,18 @@ def load_all_rows(skip_label: bool = False) -> dict:
         logger.warning(f"  원료코드 {amb}종이 여러 D코드에 매핑됨 → 모두 연결 (안전 측 처리)")
 
     if not skip_label:
-        rows["label_caution"] = label_caution_rows()
+        docs = label_docs()
+        rows["label_caution"] = label_caution_rows(docs)
+        rows.update(class_rows(docs))
     return rows
+
+
+def class_rows(docs: list[dict] | None = None) -> dict:
+    nodes, members = drug_class_rows()
+    if not nodes:
+        logger.warning("  silver/drug_classes 없음 → 약효 계열 적재 건너뜀 (etl_label_interaction.py --upload 확인)")
+        return {}
+    return {"drug_classes": nodes, "member_of": members, "label_class": label_class_rows(docs)}
 
 
 if __name__ == "__main__":
