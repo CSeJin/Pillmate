@@ -246,6 +246,12 @@ def check_drug_contraindication(
         blocked = True
         risk_level = "high"
 
+    # 제품 용법이 이 나이를 대상으로 하지 않는 약 (#175: 7세에게 '만 12세 이상' 용법의 타이레놀산500)은 판정은 주의지만 추천에서 제외
+    if neo4j_verdict and any(f.get("type") == "restriction" and f.get("level") == "usage" and f.get("applies") is True
+                             for f in assess_outcome.payload.get("findings") or []):
+        warnings.append("이 나이는 제품 용법의 대상 연령 밖 → 추천 제외")
+        blocked = True
+
     # 기저질환·계열 알레르기 금기 성분 (data/safety_rules.json, #63)
     by_rule = rule_hits(user_input, ingredients, candidate) if risky else []
     if by_rule:

@@ -483,17 +483,25 @@ class GraphData:
 
 
 LABEL_AGE_SOURCE = {"permit": "식약처 허가정보 (제품 주의사항)", "easy": "식약처 e약은요 (제품 주의사항)"}
+LABEL_USAGE_SOURCE = {"permit": "식약처 허가정보 (제품 용법)", "easy": "식약처 e약은요 (제품 용법)"}
 
 
 def label_age_row(seq: str, product: dict, easy_text: str = "") -> dict:
-    """허가정보·e약은요 주의사항의 제품별 연령 금기 (#160, label_age.RULE_VERSION). 없으면 값이 모두 None (다시 적재할 때 지워지게)"""
-    lim = label_age.best_limit((product.get("sections") or {}).get("caution") or "", easy_text)
+    """제품별 연령 금기 (#160, label_age.RULE_VERSION) + 용법 대상 연령 (#175, label_age.USAGE_RULE_VERSION).
+    없으면 값이 모두 None (다시 적재할 때 지워지게)"""
+    sections = product.get("sections") or {}
+    lim = label_age.best_limit(sections.get("caution") or "", easy_text)
+    use = label_age.usage_limit(sections.get("usage") or "", easy_text)
     return {"item_seq": seq,
             "months": lim["months"] if lim else None,
             "level": lim["level"] if lim else None,
             "evidence": lim["evidence"] if lim else None,
             "source": LABEL_AGE_SOURCE[lim["source"]] if lim else None,
-            "rule": label_age.RULE_VERSION if lim else None}
+            "rule": label_age.RULE_VERSION if lim else None,
+            "usage_months": use["months"] if use else None,
+            "usage_evidence": use["evidence"] if use else None,
+            "usage_source": LABEL_USAGE_SOURCE[use["source"]] if use else None,
+            "usage_rule": label_age.USAGE_RULE_VERSION if use else None}
 
 
 def label_age_rows(products: list[dict], easy_docs: list[dict] | None = None) -> list[dict]:
@@ -532,7 +540,9 @@ Q = {
         UNWIND $rows AS r
         MATCH (d:Drug {item_seq: r.item_seq})
         SET d.label_min_age_months = r.months, d.label_age_level = r.level,
-            d.label_age_evidence = r.evidence, d.label_age_source = r.source, d.label_age_rule = r.rule""",
+            d.label_age_evidence = r.evidence, d.label_age_source = r.source, d.label_age_rule = r.rule,
+            d.label_usage_min_age_months = r.usage_months, d.label_usage_evidence = r.usage_evidence,
+            d.label_usage_source = r.usage_source, d.label_usage_rule = r.usage_rule""",
     "contains": """
         UNWIND $rows AS r
         MATCH (d:Drug {item_seq: r.item_seq})
@@ -694,10 +704,15 @@ def verify(session):
         RETURN count(d) AS n, sum(CASE WHEN d.is_otc THEN 1 ELSE 0 END) AS otc,
                sum(CASE WHEN d.label_age_level = 'ban' THEN 1 ELSE 0 END) AS ban""").single()
     logger.info(f"  허가정보 연령 금기 제품 {r['n']:,}개 (일반 {r['otc']:,} · 금지 {r['ban']:,})")
-    for name in ("타이레놀정500밀리그람", "어린이타이레놀현탁액"):
+    r = session.run("""
+        MATCH (d:Drug) WHERE d.label_usage_min_age_months IS NOT NULL
+        RETURN count(d) AS n, sum(CASE WHEN d.is_otc THEN 1 ELSE 0 END) AS otc""").single()
+    logger.info(f"  용법 대상 연령 제품 {r['n']:,}개 (일반 {r['otc']:,}) (#175)")
+    for name in ("타이레놀정500밀리그람", "타이레놀산500", "어린이타이레놀현탁액"):
         sample = session.run("""
             MATCH (d:Drug) WHERE replace(d.name, ' ', '') STARTS WITH $name AND d.is_active
-            RETURN d.name AS name, d.label_min_age_months AS months, d.label_age_level AS level
+            RETURN d.name AS name, d.label_min_age_months AS months, d.label_age_level AS level,
+                   d.label_usage_min_age_months AS usage_months
             ORDER BY size(d.name) LIMIT 1""", name=name).single()
         logger.info(f"  샘플 연령 금기 {name}: {dict(sample) if sample else '없음'}")
     logger.info("─" * 60)
@@ -714,7 +729,7 @@ def main():
                              "지우고 다시 적재 (나머지 그래프는 그대로)")
     parser.add_argument("--skip-label", action="store_true", help="INTERACTS_CAUTION·약효 계열 적재 안 함")
     parser.add_argument("--only-label-age", action="store_true",
-                        help="허가정보 제품별 연령 금기(Drug.label_min_age_months 등)만 다시 계산해 적재 (#160)")
+                        help="허가정보 제품별 연령 금기(Drug.label_min_age_months 등)와 용법 대상 연령(label_usage_min_age_months, #175)만 다시 계산해 적재 (#160)")
     args = parser.parse_args()
 
     logger.info("=" * 50)

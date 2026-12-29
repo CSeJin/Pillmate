@@ -178,6 +178,12 @@ def label_age_message(months: int, level: str, evidence: str | None) -> str:
     return f"{head}{quote}. 같은 성분이라도 어린이용 제품은 연령 기준이 다르니 약사와 상의하세요."
 
 
+def label_usage_message(months: int) -> str:
+    """용법 대상 연령 문장 (템플릿, #175). 금지 문장이 아니라 용량 기준이 없는 나이라는 뜻"""
+    age = f"만 {months // 12}세 이상" if months % 12 == 0 else f"생후 {months}개월 이상"
+    return f"이 제품 용법은 {age} 기준입니다. 같은 성분의 어린이용 제품을 약사와 상의하세요."
+
+
 def form_rank(name: str | None, brand: str) -> int:
     """브랜드 뒤 나머지로 제형 순위: 0 기본 제형(정·캡슐) / 1 그 밖의 제형(산·시럽·츄어블…) / 2 서방·장용 등 특수 제형"""
     n = re.sub(r"\s+", "", name or "")
@@ -335,9 +341,12 @@ RETURN DISTINCT i.code AS code, i.name_kor AS ingredient, d.name AS drug_name,
 
 # 허가정보 제품별 연령 금기 (#160): load_graph가 주의사항에서 뽑아 Drug에 둔 값
 Q_LABEL_AGE = """
-MATCH (d:Drug {item_seq: $candidate}) WHERE d.label_min_age_months IS NOT NULL
+MATCH (d:Drug {item_seq: $candidate})
+WHERE d.label_min_age_months IS NOT NULL OR d.label_usage_min_age_months IS NOT NULL
 RETURN d.name AS drug_name, d.label_min_age_months AS months, d.label_age_level AS level,
-       d.label_age_evidence AS evidence, d.label_age_source AS source, d.official_url AS source_url
+       d.label_age_evidence AS evidence, d.label_age_source AS source, d.official_url AS source_url,
+       d.label_usage_min_age_months AS usage_months, d.label_usage_evidence AS usage_evidence,
+       d.label_usage_source AS usage_source
 """
 
 Q_SUB_DRUGS = """
@@ -640,23 +649,41 @@ class DrugGraph:
         return results
 
     def _label_age_row(self, candidate: str, dur_rows: list[dict], age: float | None) -> dict | None:
-        """허가정보 제품별 연령 금기 → 소아 제한 한 줄 (#160). DUR 소아 금지가 이 제품에 걸리면 DUR만 쓴다."""
+        """제품 연령 제한 → 소아 제한 한 줄.
+        1) DUR 소아 금지가 이 제품에 걸리면 DUR만 쓴다 (#160)
+        2) 주의사항 금지 문장 (#160): 걸리면 그것. 나이를 모르면 '해당되면' 참고로 둔다
+        3) 용법 대상 연령 (#175, level 'usage'): 1)·2)가 이 나이에 걸리지 않을 때, 확인된 나이가 대상 밖이면만"""
         if any(r["group"] == "PEDIATRIC" and r.get("level") == "ban" and r["form_check"] != "not_matched"
                for r in dur_rows):
             return None
         rows = self._run(Q_LABEL_AGE, candidate=candidate)
-        if not rows or rows[0].get("months") is None:
+        if not rows:
             return None
         x = rows[0]
-        r = {"code": None, "ingredient": None, "drug_name": x["drug_name"], "product_flagged": True,
-             "group": "PEDIATRIC", "group_name": PEDIATRIC_GROUP_NAME, "level": x.get("level") or "ban",
-             "pregnancy_grade": None, "max_age_months": x["months"], "age_unknown": False, "age_bases": None,
-             "reasons": [], "remarks": None, "forms": None,
-             "source": x.get("source") or "식약처 허가정보 (제품 주의사항)", "source_url": x.get("source_url"),
-             "label_evidence": x.get("evidence"), "form_check": "product_label"}
-        r["applies"] = self._applies(r, age, False)
-        r["message"] = label_age_message(x["months"], r["level"], x.get("evidence"))
-        return r
+        base = {"code": None, "ingredient": None, "drug_name": x["drug_name"], "product_flagged": True,
+                "group": "PEDIATRIC", "group_name": PEDIATRIC_GROUP_NAME,
+                "pregnancy_grade": None, "age_unknown": False, "age_bases": None,
+                "reasons": [], "remarks": None, "forms": None, "source_url": x.get("source_url"),
+                "form_check": "product_label"}
+        label = None
+        if x.get("months") is not None:
+            label = {**base, "level": x.get("level") or "ban", "max_age_months": x["months"],
+                     "source": x.get("source") or "식약처 허가정보 (제품 주의사항)", "label_evidence": x.get("evidence")}
+            label["applies"] = self._applies(label, age, False)
+            label["message"] = label_age_message(x["months"], label["level"], x.get("evidence"))
+            if label["applies"] is not False:
+                return label
+        dur_hit = any(r["group"] == "PEDIATRIC" and r.get("applies") and r["form_check"] != "not_matched"
+                      for r in dur_rows)
+        if x.get("usage_months") is not None and age is not None and not dur_hit:
+            usage = {**base, "level": "usage", "max_age_months": x["usage_months"],
+                     "source": x.get("usage_source") or "식약처 허가정보 (제품 용법)",
+                     "label_evidence": x.get("usage_evidence")}
+            usage["applies"] = self._applies(usage, age, False)
+            if usage["applies"]:
+                usage["message"] = label_usage_message(x["usage_months"])
+                return usage
+        return label
 
     @staticmethod
     def _form_check(r: dict) -> str:

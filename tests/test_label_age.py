@@ -48,7 +48,8 @@ def test_highest_age_wins_and_evidence_is_clause():
 
 def test_load_graph_row_clears_when_none():
     assert LG.label_age_row("1", {"sections": {"caution": "보관에 주의"}}) == \
-        {"item_seq": "1", "months": None, "level": None, "evidence": None, "source": None, "rule": None}
+        {"item_seq": "1", "months": None, "level": None, "evidence": None, "source": None, "rule": None,
+         "usage_months": None, "usage_evidence": None, "usage_source": None, "usage_rule": None}
     r = LG.label_age_row("2", {"sections": {"caution": TYLENOL}})
     assert (r["months"], r["level"], r["rule"]) == (144, "ban", A.RULE_VERSION)
     assert "label_age" in LG.LOAD_ORDER and LG.LOAD_ORDER.index("label_age") > LG.LOAD_ORDER.index("drugs")
