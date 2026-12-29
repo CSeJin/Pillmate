@@ -38,6 +38,7 @@ from loguru import logger
 
 load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env", override=True)
 from utils_s3 import list_keys, download_json
+import label_age  # noqa: E402  (#160 허가정보 제품별 연령 금기)
 
 from neo4j import GraphDatabase
 
@@ -244,6 +245,7 @@ def canon_ingredient(name: str | None) -> str:
 class GraphData:
     def __init__(self):
         self.ingredients: dict[str, dict] = {}
+        self.label_ages: dict[str, dict] = {}       # 제품별 허가정보 연령 금기 (#160)
         self.drugs: dict[str, dict] = {}
         self.contains: dict[tuple, dict] = {}
         self.pairs: dict[tuple, dict] = {}
@@ -476,7 +478,28 @@ class GraphData:
             "effects": effects,
             "product_flags": [{"item_seq": seq, "group": grp, "ingr_codes": sorted(codes)}
                               for (seq, grp), codes in self.product_flags.items()],
+            "label_age": list(self.label_ages.values()),
         }
+
+
+LABEL_AGE_SOURCE = {"permit": "식약처 허가정보 (제품 주의사항)", "easy": "식약처 e약은요 (제품 주의사항)"}
+
+
+def label_age_row(seq: str, product: dict, easy_text: str = "") -> dict:
+    """허가정보·e약은요 주의사항의 제품별 연령 금기 (#160, label_age.RULE_VERSION). 없으면 값이 모두 None (다시 적재할 때 지워지게)"""
+    lim = label_age.best_limit((product.get("sections") or {}).get("caution") or "", easy_text)
+    return {"item_seq": seq,
+            "months": lim["months"] if lim else None,
+            "level": lim["level"] if lim else None,
+            "evidence": lim["evidence"] if lim else None,
+            "source": LABEL_AGE_SOURCE[lim["source"]] if lim else None,
+            "rule": label_age.RULE_VERSION if lim else None}
+
+
+def label_age_rows(products: list[dict], easy_docs: list[dict] | None = None) -> list[dict]:
+    easy = {meta(d).get("item_seq"): d.get("text") or "" for d in easy_docs or []}
+    return [label_age_row(meta(p)["item_seq"], p, easy.get(meta(p)["item_seq"], ""))
+            for p in products if meta(p).get("item_seq")]
 
 
 # ─────────────────────────────────────
@@ -505,6 +528,11 @@ Q = {
             d.etc_otc = r.etc_otc, d.is_otc = r.is_otc, d.is_active = r.is_active,
             d.is_finished_drug = r.is_finished_drug, d.atc_code = r.atc_code,
             d.bar_codes = r.bar_codes, d.official_url = r.official_url""",
+    "label_age": """
+        UNWIND $rows AS r
+        MATCH (d:Drug {item_seq: r.item_seq})
+        SET d.label_min_age_months = r.months, d.label_age_level = r.level,
+            d.label_age_evidence = r.evidence, d.label_age_source = r.source, d.label_age_rule = r.rule""",
     "contains": """
         UNWIND $rows AS r
         MATCH (d:Drug {item_seq: r.item_seq})
@@ -581,7 +609,7 @@ Q["label_class"] = f"""
             e.confidence = r.confidence, e.exclude = r.exclude, e.item_seqs = r.item_seqs, e.rule_version = r.rule_version,
             e.source = '{LABEL_SOURCE}', e.source_url = '{LABEL_SOURCE_URL}'"""
 
-LOAD_ORDER = ["ingredients", "drugs", "contains", "pairs", "restrictions", "effects", "product_flags", "label_caution",
+LOAD_ORDER = ["ingredients", "drugs", "label_age", "contains", "pairs", "restrictions", "effects", "product_flags", "label_caution",
               "drug_classes", "member_of", "label_class"]
 
 
@@ -661,6 +689,17 @@ def verify(session):
         WHERE w.name_kor STARTS WITH '와파린'
         RETURN count(DISTINCT i) AS n, collect(DISTINCT i.name_kor)[..5] AS some""").single()
     logger.info(f"  샘플 와파린이 든 계열(항응고제)을 문서에 적은 성분: {dict(sample) if sample else '없음'}")
+    r = session.run("""
+        MATCH (d:Drug) WHERE d.label_min_age_months IS NOT NULL
+        RETURN count(d) AS n, sum(CASE WHEN d.is_otc THEN 1 ELSE 0 END) AS otc,
+               sum(CASE WHEN d.label_age_level = 'ban' THEN 1 ELSE 0 END) AS ban""").single()
+    logger.info(f"  허가정보 연령 금기 제품 {r['n']:,}개 (일반 {r['otc']:,} · 금지 {r['ban']:,})")
+    for name in ("타이레놀정500밀리그람", "어린이타이레놀현탁액"):
+        sample = session.run("""
+            MATCH (d:Drug) WHERE replace(d.name, ' ', '') STARTS WITH $name AND d.is_active
+            RETURN d.name AS name, d.label_min_age_months AS months, d.label_age_level AS level
+            ORDER BY size(d.name) LIMIT 1""", name=name).single()
+        logger.info(f"  샘플 연령 금기 {name}: {dict(sample) if sample else '없음'}")
     logger.info("─" * 60)
 
 
@@ -674,13 +713,20 @@ def main():
                         help="허가정보 병용 주의(INTERACTS_CAUTION)와 약효 계열(DrugClass·MEMBER_OF·INTERACTS_CAUTION_CLASS)만 "
                              "지우고 다시 적재 (나머지 그래프는 그대로)")
     parser.add_argument("--skip-label", action="store_true", help="INTERACTS_CAUTION·약효 계열 적재 안 함")
+    parser.add_argument("--only-label-age", action="store_true",
+                        help="허가정보 제품별 연령 금기(Drug.label_min_age_months 등)만 다시 계산해 적재 (#160)")
     args = parser.parse_args()
 
     logger.info("=" * 50)
     logger.info("[GRAPH 1] Silver → Neo4j 적재 시작")
     logger.info("=" * 50)
 
-    if args.only_label:
+    only = args.only_label or args.only_label_age
+    if args.only_label_age:
+        logger.info("① Silver 로드 (drug_permit·public_drug만, 연령 금기)")
+        rows = {"label_age": label_age_rows(latest_items("silver/drugs/drug_permit/"),
+                                            latest_items("silver/drugs/public_drug/"))}
+    elif args.only_label:
         logger.info("① Silver 로드 (label_interactions만)")
         docs = label_docs()
         rows = {"label_caution": label_caution_rows(docs), **class_rows(docs)}
@@ -698,11 +744,11 @@ def main():
     driver = GraphDatabase.driver(uri, auth=(user, pw))
     try:
         with driver.session() as s:
-            if args.reset and not args.only_label:
+            if args.reset and not only:
                 reset(s)
             for c in CONSTRAINTS:
                 s.run(c).consume()
-            if not args.only_label:
+            if not only:
                 s.run("UNWIND $rows AS r MERGE (g:PatientGroup {code: r.code}) SET g.name = r.name",
                       rows=PATIENT_GROUPS).consume()
             for name in LOAD_ORDER:
@@ -734,6 +780,7 @@ def load_all_rows(skip_label: bool = False) -> dict:
     g.build_dur(by_type)
     g.build_code_map(code_map)
     g.build_permit(products, ingr_rows)
+    g.label_ages = {r["item_seq"]: r for r in label_age_rows(products, latest_items("silver/drugs/public_drug/"))}
     g.build_product_flags(product_dur)
     rows = g.rows()
     for k, v in g.stats.items():

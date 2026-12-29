@@ -166,6 +166,17 @@ _STRENGTH = re.compile(r"\d+(\.\d+)?(밀리그람|밀리그램|마이크로그�
 
 FIND_NAME_WINDOW = 50
 
+PEDIATRIC_GROUP_NAME = "소아·청소년"      # load_graph.PATIENT_GROUPS와 같은 이름
+
+
+def label_age_message(months: int, level: str, evidence: str | None) -> str:
+    """허가정보 연령 금기 문장 (템플릿, #160). 성분이 아니라 이 제품의 금기라 같은 성분 어린이용 제품 안내를 붙인다."""
+    age = f"{months // 12}세 미만" if months % 12 == 0 else f"{months}개월 미만"
+    head = (f"이 제품 주의사항(식약처)에 {age}은 의사·약사와 상의 없이 복용하지 않도록 적혀 있습니다" if level == "caution"
+            else f"이 제품 주의사항(식약처)에 {age}은 복용하지 않도록 적혀 있습니다")
+    quote = f" (\"{evidence.strip()}\")" if evidence else ""
+    return f"{head}{quote}. 같은 성분이라도 어린이용 제품은 연령 기준이 다르니 약사와 상의하세요."
+
 
 def form_rank(name: str | None, brand: str) -> int:
     """브랜드 뒤 나머지로 제형 순위: 0 기본 제형(정·캡슐) / 1 그 밖의 제형(산·시럽·츄어블…) / 2 서방·장용 등 특수 제형"""
@@ -320,6 +331,13 @@ RETURN DISTINCT i.code AS code, i.name_kor AS ingredient, d.name AS drug_name,
        r.age_unknown AS age_unknown, r.age_bases AS age_bases,
        r.reasons AS reasons, r.remarks AS remarks, r.forms AS forms,
        r.source AS source, r.source_url AS source_url
+"""
+
+# 허가정보 제품별 연령 금기 (#160): load_graph가 주의사항에서 뽑아 Drug에 둔 값
+Q_LABEL_AGE = """
+MATCH (d:Drug {item_seq: $candidate}) WHERE d.label_min_age_months IS NOT NULL
+RETURN d.name AS drug_name, d.label_min_age_months AS months, d.label_age_level AS level,
+       d.label_age_evidence AS evidence, d.label_age_source AS source, d.official_url AS source_url
 """
 
 Q_SUB_DRUGS = """
@@ -616,7 +634,29 @@ class DrugGraph:
                 r["applies"] = self._applies(r, age, pregnant)
             r["message"] = "; ".join(r.get("reasons") or []) or DEFAULT_MESSAGE[r["group"]]
             results.append(r)
+        label = self._label_age_row(candidate, results, age)
+        if label:
+            results.append(label)
         return results
+
+    def _label_age_row(self, candidate: str, dur_rows: list[dict], age: float | None) -> dict | None:
+        """허가정보 제품별 연령 금기 → 소아 제한 한 줄 (#160). DUR 소아 금지가 이 제품에 걸리면 DUR만 쓴다."""
+        if any(r["group"] == "PEDIATRIC" and r.get("level") == "ban" and r["form_check"] != "not_matched"
+               for r in dur_rows):
+            return None
+        rows = self._run(Q_LABEL_AGE, candidate=candidate)
+        if not rows or rows[0].get("months") is None:
+            return None
+        x = rows[0]
+        r = {"code": None, "ingredient": None, "drug_name": x["drug_name"], "product_flagged": True,
+             "group": "PEDIATRIC", "group_name": PEDIATRIC_GROUP_NAME, "level": x.get("level") or "ban",
+             "pregnancy_grade": None, "max_age_months": x["months"], "age_unknown": False, "age_bases": None,
+             "reasons": [], "remarks": None, "forms": None,
+             "source": x.get("source") or "식약처 허가정보 (제품 주의사항)", "source_url": x.get("source_url"),
+             "label_evidence": x.get("evidence"), "form_check": "product_label"}
+        r["applies"] = self._applies(r, age, False)
+        r["message"] = label_age_message(x["months"], r["level"], x.get("evidence"))
+        return r
 
     @staticmethod
     def _form_check(r: dict) -> str:
@@ -786,6 +826,10 @@ class DrugGraph:
                 continue
             p["type"] = "restriction"
             result["findings"].append(p)
+            if p["applies"] is None and p["form_check"] == "product_label":
+                # 제품 연령 금기는 일반의약품 43%에 있다(대부분 '만 2세 미만'). 나이를 모르면 '해당되면' 참고로만 두고
+                # 판정을 올리지 않는다 — 올리면 나이를 말하지 않은 성인 추천에서 이런 제품이 모두 뒤로 밀림 (#160)
+                continue
             if p["applies"] is None:
                 raise_to("CAUTION")
                 result["notes"].append(f"{p['group_name']} 관련 제한이 있어 나이 확인이 필요합니다.")
