@@ -35,7 +35,8 @@
 사용법 (de/scripts/etl 에서)
   python etl_label_interaction.py                         # CSV만 생성 (S3 쓰기 없음)
   python etl_label_interaction.py --subject 이부프로펜     # 특정 주어 성분만 (규칙 점검용)
-  python etl_label_interaction.py --min-support 3 --min-ratio 0.2 --upload
+  python etl_label_interaction.py --min-support 3 --min-ratio 0.2 --review reviews.csv --upload
+  검수 기록 reviews.csv와 검수 화면·빠른 그래프 반영은 docs/REVIEW.md (#145)
 
 규칙 버전
   v6: '영향은 없었다·변화가 없었다·차이가 없었다'형 부정문 제외 (#137, 전후 차이는 ../checks/check_label_negation.py)
