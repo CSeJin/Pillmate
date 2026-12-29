@@ -789,7 +789,9 @@ def _de_products(config, target: str, limit: int = 3) -> List[Any]:
         if graph.backend == DataBackend.DISABLED:
             return []
         rows = graph.find_drug(target, limit=10) or []
-        rows.sort(key=lambda r: (not (r.get("is_otc") and r.get("is_active", True)), len(r.get("name") or "")))
+        # 허가 유효 일반의약품만 앞으로 (안정 정렬). 같은 등급 안에서는 find_drug 순서(이름 일치 → 괄호·제형 뗀 이름 일치 …)를
+        # 지킨다: 이름 길이로 다시 정렬하면 '게보린' → 게보린소프트연질캡슐이 게보린정(수출명:…)보다 앞이 됨 (#146)
+        rows.sort(key=lambda r: not (r.get("is_otc") and r.get("is_active", True)))
         try:
             vector = create_vector_client(config)
         except Exception:
@@ -902,6 +904,18 @@ def _same_drug(name: str, ingredient: str) -> bool:
 # 성분 중복 근거: 겹치는 성분을 모두 넣어 한 줄로 (#107). 문장은 템플릿, LLM은 성분 이름을 쓰지 않는다
 DUPLICATE_MESSAGE = "{subject} 중복됩니다. 함께 먹으면 과다 복용 위험이 있습니다."
 _SALT_FORM = re.compile(r"\s+|[\(\[][^\)\]]*[\)\]]")
+
+
+def _cited_products(current_products: List[Dict[str, str]], graph_target: Optional[Dict[str, str]],
+                    products: List[Any]) -> List[Dict[str, str]]:
+    """출처/그래프 전달용 제품: 약물마다 대표 제품 1개. 복용약은 Neo4j 매핑, 대상 약은 판정에 쓴 제품
+    (그래프 조회를 했으면 그 제품, 아니면 카탈로그 1순위) — 판정 성분과 출처 제품이 어긋나지 않게 (#146)"""
+    out = [{"item_seq": c["item_seq"], "name": c["name"], "role": "current"} for c in current_products]
+    if graph_target and graph_target.get("item_seq"):
+        out.append({"item_seq": graph_target["item_seq"], "name": graph_target.get("name") or "", "role": "target"})
+    elif products:
+        out.append({"item_seq": products[0].drug_id, "name": products[0].name_ko, "role": "target"})
+    return out
 
 
 LABEL_TYPES = ("label_caution", "class_caution")     # 허가정보 사용상의 주의사항 근거 (직접 성분 / 계열 경유 #143)
@@ -1184,10 +1198,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         no_meds=no_meds, no_conditions=no_conditions, age=age, products=products, evid=evid,
         unrecognized=unrecognized)
     lines.append("")
-    # 출처/그래프 전달용 제품: 약물마다 대표 제품 1개 (복용약은 Neo4j 매핑, 대상 약은 카탈로그 1순위)
-    cited_products = [{"item_seq": c["item_seq"], "name": c["name"], "role": "current"} for c in current_products]
-    if products:
-        cited_products.append({"item_seq": products[0].drug_id, "name": products[0].name_ko, "role": "target"})
+    cited_products = _cited_products(current_products, graph_target, products)
     src = [f"{c['name']} (품목기준코드 {c['item_seq']}, 식약처 의약품 허가정보)" for c in cited_products]
     unresolved = [c for c in current if c not in {x["query"] for x in current_products}]
     if unresolved:
