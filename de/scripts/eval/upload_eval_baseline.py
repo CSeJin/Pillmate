@@ -1,6 +1,6 @@
 """평가셋과 기준점 결과를 S3 gold/eval/<버전>/에 올린다 (#45, #84).
 
-사용:  PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md [--version eval-v3]
+사용:  PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md [--version eval-v4]
 
 평가셋·정답 파일은 태그 뒤 고치지 않으므로 이미 있으면 건너뛰고, 결과 파일이 이미 있을 때만 멈춘다 (#136).
 """
@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-VERSIONS = ("eval-v1", "eval-v2", "eval-v3")
-DEFAULT_VERSION = "eval-v3"
+VERSIONS = ("eval-v1", "eval-v2", "eval-v3", "eval-v4")
+DEFAULT_VERSION = "eval-v4"
 
 
 def plan(result_md: Path, version: str = DEFAULT_VERSION) -> list[tuple[Path, str]]:

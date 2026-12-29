@@ -29,7 +29,7 @@ PILLMATE_ENV=local python -m evaluation.run --modes rules llm --repeat 3
 PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/results/<날짜-시각>.md
 ```
 
-업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v3/`이다(`--version eval-v2`면 eval-v2). 평가셋·정답 파일이 이미 있으면 건너뛰고, 결과 파일이 이미 있으면 `--force` 없이는 올리지 않는다(#136).
+업로드 위치는 `s3://$S3_BUCKET/gold/eval/eval-v4/`이다(`--version eval-v3`면 eval-v3). 평가셋·정답 파일이 이미 있으면 건너뛰고, 결과 파일이 이미 있으면 `--force` 없이는 올리지 않는다(#136).
 
 ### v0.1 → eval-v1
 
@@ -65,6 +65,24 @@ PILLMATE_ENV=local python de/scripts/eval/upload_eval_baseline.py evaluation/res
 
 - 정답은 v2에서 세 문항만 다시 만들었다(`label_symptom_candidates.py --base evaluation/qrels-v2.json --only sym-18,sym-24,sym-39`). 다른 문항은 DB가 바뀌어도 v2와 같고, 정답은 늘기만 했다(테스트 `EvalV3Tests`).
 - 외용제 판단(`allow_topical`)은 제품 이름으로 하던 방식을 유지한다. 허가정보 대조(`check_expected_labels.py`)에서 유효 일반의약품 케토프로펜(53개)·록소프로펜(21개) 제품은 소화성 궤양 언급 0건, 디클로페낙(46개)은 외용제 "신중히 사용" 1건뿐이고 금기 목록에는 없었다. 먹는 이부프로펜·덱시부프로펜·나프록센·아스피린·아세트아미노펜은 금기 목록에 있다.
+
+### eval-v3 → eval-v4 (#149)
+
+4단계에서 바뀐 판정 원칙에 맞춰 기대값 3문항, 근거 품목 5문항을 고치고 4단계 판정 경로 6문항을 더했다(160 → 166문항). 정답(qrels-v4)은 v3와 같다. 이후 단계(5 FE·6 자동화)는 평가셋을 바꾸지 않으므로 이 버전이 자동화 회귀 기준이다.
+
+| 문항 | 변경 | 근거 |
+| --- | --- | --- |
+| int-40 타크로리무스+세인트존스워트 | BAN → CAUTION 높음 | 근거 문장("면역억제제와 병용시 … 이식거부를 초래할 수도")은 금지 표현 없는 설명형. 조항 위치만으로 금지로 보지 않음(#138), 서비스 BAN은 DUR 병용금기만 |
+| ctx-08·09 임신+이부프로펜 | 판정 기대 없음 → BAN (+임부 그대로) | 확인된 환자군 금지(DUR 임부금기)는 위험도 금기 (#162) |
+| int-05·06·07·24·28 | evidence_seq를 현재 판정 근거 제품으로 | 근거 문장 순위(#139)·전문의약품 대조(#140, `docs/rx_permit.md`). 기대 판정·심각도는 그대로 |
+| int-46 플루옥세틴+수마트립탄 (새) | CAUTION, 그래프 근거 | 수마트립탄 허가정보의 'SSRI' 계열 경고 → 플루옥세틴 소속 (계열 경유, #141~#143) |
+| int-47 타이레놀+게보린 (새) | CAUTION | 대표 제품 타이레놀정500(기본 제형, #159)·게보린정(#146), 아세트아미노펜 중복 |
+| ctx-11 7세+타이레놀 (새) | BAN +소아 | 제품 주의사항 "12세 미만의 소아는 이 약을 복용하지 마십시오"(e약은요, #160) |
+| ctx-12 7세+어린이타이레놀현탁액 (새) | OK | 같은 성분 어린이용 제품, 연령 금기 없음 (#160) |
+| ctx-13 7세+타이레놀8시간이알서방정 (새) | BAN +소아 | DUR 특정연령대금기 서방형 제품 지정, 붙여 쓴 제형 이름 유지 (#159) |
+| ctx-14 타이레놀 (나이 모름, 새) | OK, 확인 안 된 제한 없음 | 나이를 모르면 제품 연령 금기로 판정을 올리지 않음 (#160) |
+
+- 범주별 문항: interaction 45 → 47, context 10 → 14 (그 밖은 그대로). 고정 평가셋 테스트 `EvalV4Tests`.
 
 ## 지표 (#44)
 

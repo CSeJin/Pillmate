@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
 
 from evaluation.scoring import CaseResult, retrieval_scores, score_case, summarize  # noqa: E402
 
-CASES_PATH = Path(__file__).with_name("eval-v3.json")   # 4단계 #136. 이전 버전은 --cases evaluation/eval-v2.json
+CASES_PATH = Path(__file__).with_name("eval-v4.json")   # 4단계 끝 #149. 이전 버전은 --cases evaluation/eval-v3.json
 RESULTS_DIR = Path(__file__).with_name("results")
 MODES = {
     "rules": {"USE_LLM": "false", "USE_LLM_ORCHESTRATOR": "false"},
@@ -390,7 +390,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--repeat", type=int, default=1, help="같은 문항을 N번 실행해 일관성 기록")
     ap.add_argument("--compare", type=Path, help="이전 결과 json. 통과 여부가 바뀐 문항만 표로")
     ap.add_argument("--out", type=Path, default=RESULTS_DIR)
-    ap.add_argument("--cases", type=Path, default=CASES_PATH, help="평가셋 파일 (기본 eval-v3.json)")
+    ap.add_argument("--cases", type=Path, default=CASES_PATH, help="평가셋 파일 (기본 eval-v4.json)")
     ap.add_argument("--trace", action="store_true", help="문항마다 턴별 질문·답변·단계 요약 출력 (원인 진단용)")
     args = ap.parse_args(argv)
 
