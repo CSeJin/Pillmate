@@ -387,7 +387,7 @@ LIMIT 5;
 
 | 구분 | 이름 | 개수 | 주요 속성 |
 |---|---|---|---|
-| 노드 | `Drug` | 42,746 | `item_seq`, `name`, `etc_otc`, `is_otc`, `is_active`, 바코드, 식약처 링크 |
+| 노드 | `Drug` | 42,746 | `item_seq`, `name`, `etc_otc`, `is_otc`, `is_active`, 바코드, 식약처 링크, 제품별 연령 금기 `label_min_age_months`·`label_age_level`(ban·caution)·`label_age_evidence`·`label_age_source`(허가정보·e약은요 중 높은 나이, label-age-v1, #160) |
 | 노드 | `Ingredient` | 5,626 | `code`(D코드), `name_kor`, `name_eng`, 1일 최대투여량, 최대투여기간 |
 | 노드 | `PatientGroup` | 3 | 임부, 소아·청소년, 노인 |
 | 노드 | `EffectGroup` | 9 | 효능군 |
@@ -402,6 +402,7 @@ LIMIT 5;
 
 - 유효 완제 일반의약품 8,566개 중 8,510개(99.3%)가 성분까지 연결되어 금기 검사가 가능합니다. 나머지는 `UNKNOWN`으로 판정됩니다.
 - 금기 판정은 반드시 `assess()`로 합니다. 벡터 검색 결과로 판정하지 않습니다.
+- 허가정보 제품별 연령 금기(#160): 성분 DUR에 없는 함량·제형별 금기(타이레놀정500 '12세 미만 복용 금지'). 허가정보와 e약은요 주의사항 중 더 높은 나이를 쓰고(타이레놀정500의 문장은 e약은요에만 있음), `check_profile`이 소아 제한 한 줄(출처 "식약처 허가정보·e약은요 (제품 주의사항)")로 넣고, 같은 제품에 DUR 소아 금지가 걸리면 DUR만 씁니다. 추출 규칙 `de/scripts/label_age.py`, 점검 `docs/label_age.md`.
 - 계열 경유 병용 주의(`class_caution`, #143): 두 성분 사이에 직접 관계(병용금기·병용 주의)가 없을 때만, 한쪽 문서의 계열 경고(`INTERACTS_CAUTION_CLASS`, consult만인 관계 제외)와 다른 쪽의 `MEMBER_OF`로 CAUTION. BAN으로 올리지 않고, 심각도는 간선 그대로 표시하되 추천 제외는 직접 관계만.
 
 ---
