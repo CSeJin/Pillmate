@@ -96,6 +96,9 @@ def test_assess_bans_child():
     g.check_interactions = lambda cur, cand: []
     assert g.assess([], "202106092", age=7)["verdict"] == "BAN"
     assert g.assess([], "202106092", age=30)["verdict"] == "OK"
+    unknown = g.assess([], "202106092", age=None)          # 나이 모름: 판정은 OK, 제한은 참고로 남음
+    assert unknown["verdict"] == "OK"
+    assert [f["applies"] for f in unknown["findings"] if f["type"] == "restriction"] == [None]
 
 
 def test_caution_message():

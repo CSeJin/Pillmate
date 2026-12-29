@@ -826,6 +826,10 @@ class DrugGraph:
                 continue
             p["type"] = "restriction"
             result["findings"].append(p)
+            if p["applies"] is None and p["form_check"] == "product_label":
+                # 제품 연령 금기는 일반의약품 43%에 있다(대부분 '만 2세 미만'). 나이를 모르면 '해당되면' 참고로만 두고
+                # 판정을 올리지 않는다 — 올리면 나이를 말하지 않은 성인 추천에서 이런 제품이 모두 뒤로 밀림 (#160)
+                continue
             if p["applies"] is None:
                 raise_to("CAUTION")
                 result["notes"].append(f"{p['group_name']} 관련 제한이 있어 나이 확인이 필요합니다.")
