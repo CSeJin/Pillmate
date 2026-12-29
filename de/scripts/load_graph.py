@@ -182,7 +182,8 @@ def drug_class_rows() -> tuple[list[dict], list[dict]]:
     """silver/drug_classes (etl_label_interaction.py --upload가 data/drug_classes.json을 올림) → 계열 노드, MEMBER_OF 행"""
     classes = latest_items("silver/drug_classes/")
     nodes = [{"name": c["name"], "aliases": c.get("aliases", []), "atc": c.get("atc", []), "exclude_atc": c.get("exclude", []),
-              "basis": c.get("basis", ""), "n_members": len(c.get("members", []))} for c in classes]
+              "basis": c.get("basis", ""), "n_members": len(c.get("members", [])),
+              "judge": c.get("judge", True)} for c in classes]
     members = [{"code": m["code"], "cls": c["name"], "atc": m.get("atc", ""), "by": m.get("by", "atc")}
                for c in classes for m in c.get("members", [])]
     logger.info(f"  DrugClass {len(nodes):,}개, MEMBER_OF {len(members):,}개")
@@ -549,6 +550,7 @@ Q["drug_classes"] = """
         UNWIND $rows AS r
         MERGE (c:DrugClass {name: r.name})
         SET c.aliases = r.aliases, c.atc = r.atc, c.exclude_atc = r.exclude_atc, c.basis = r.basis, c.n_members = r.n_members,
+            c.judge = r.judge,
             c.source = 'WHO ATC + 식약처 허가정보 ATC_CODE (data/drug_classes.json)'"""
 Q["member_of"] = """
         UNWIND $rows AS r

@@ -145,6 +145,11 @@ CLASSES: list[dict] = [
          basis="ATC 분류 없음. 성분 이름에 감초·글리시리진이 든 성분 (위알도스테론증·저칼륨혈증 경고의 대상)"),
 ]
 
+# 계열 경유 판정(#143)에 쓰지 않는 넓은 계열: 성분이 많고 계열 안에서 상호작용이 갈려, 계열 경고를 모든 소속 성분에 옮기면
+# 오탐이 많다 (#142 새 쌍: 항생제 48,316·항암제 18,511·혈압강하제 9,005). 좁은 하위 계열(테트라사이클린계·SSRI 등)은 씀
+JUDGE_OFF = {"항생제", "항암제", "진통제", "혈압강하제", "항혈전제", "항바이러스제", "항진균제", "마취제", "조영제",
+             "혈관확장제", "키나아제 억제제", "근이완제", "항우울제"}
+
 TOKEN_RE = re.compile(r"[가-힣A-Za-z0-9α-ωΑ-ΩⅠ-Ⅻ\-]+")
 TERM_RE = re.compile(r"(?:[A-Za-z0-9α-ωΑ-Ω]+-?)?[가-힣]{2,12}(?:제|약)")   # etl unlinked 모양 + 'β-차단제'·'H2차단제' (낱말 전체)
 # 앞말 없이는 계열이 아닌 끝말: 앞 낱말과 이어서 하나의 표현으로 ('CYP3A4 억제제', 'HIV 프로테아제 억제제')
@@ -337,7 +342,8 @@ def write(classes, members, t_otc, t_rx, cls_docs, keys, top_n: int, generated: 
     DATA_PATH.write_text(json.dumps({
         "version": VERSION, "generated_at": generated, "source": ATC_SOURCE,
         "classes": [{"name": c["name"], "aliases": c["aliases"], "atc": c["atc"], "exclude": c.get("exclude", []),
-                     "name_contains": c.get("name_contains", []), "basis": c["basis"], "members": members[c["name"]]} for c in classes]},
+                     "name_contains": c.get("name_contains", []), "basis": c["basis"],
+                     "judge": c["name"] not in JUDGE_OFF, "members": members[c["name"]]} for c in classes]},
         ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     cov = {n: coverage(t_otc, t_rx, keys, n) for n in (30, 50, top_n)}
     lines = [f"# 약효 계열 사전 ({VERSION}, #141)", "",
