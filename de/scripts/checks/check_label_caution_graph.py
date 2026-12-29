@@ -74,7 +74,39 @@ def test_no_manifest_returns_empty(monkeypatch):
 def test_query_skips_pairs_with_dur_edge():
     q = load_graph.Q["label_caution"]
     assert "NOT (a)-[:CONTRAINDICATED_WITH]-(b)" in q and "INTERACTS_CAUTION" in q
-    assert load_graph.LOAD_ORDER[-1] == "label_caution"
+    order = load_graph.LOAD_ORDER
+    assert order.index("pairs") < order.index("label_caution")      # DUR 간선 뒤에 적재해야 DUR 쌍을 뺄 수 있음
+    assert order.index("drug_classes") < order.index("member_of") < order.index("label_class")
+
+
+# ── 약효 계열 (#142) ─────────────────────────────
+def test_class_rows_split_from_pairs(monkeypatch):
+    docs = [_doc("D_IBU", "D_WAR"),
+            _doc("D_IBU", "C:항응고제", evidence="항응고제와 병용 시 출혈 위험이 증가한다."),
+            _doc("D_IBU", "C:항응고제", relation="consult", severity="moderate", support=20),
+            _doc("D_APAP", "C:NSAIDs", relation="caution", severity="moderate", candidate=False)]
+    docs[1]["metadata"]["exclude_codes"] = ["D_ASA"]
+    _fake_s3(monkeypatch, docs)
+    pairs = load_graph.label_caution_rows()
+    assert [(r["lo"], r["hi"]) for r in pairs] == [("D_IBU", "D_WAR")]          # 계열 행은 성분 쌍에 섞이지 않음
+    cls = load_graph.label_class_rows()
+    assert len(cls) == 1
+    r = cls[0]
+    assert (r["code"], r["cls"], r["relations"], r["severity"], r["exclude"]) == \
+        ("D_IBU", "항응고제", ["caution", "consult"], "high", ["D_ASA"])
+    assert r["support"] == 112 and r["evidence"][0].startswith("항응고제")
+
+
+def test_drug_class_rows_from_silver(monkeypatch):
+    files = {"silver/drug_classes/2026-12-29/drug_classes.json": {"items": [
+        {"name": "항응고제", "aliases": ["항응고제"], "atc": ["B01AA"], "basis": "B01AA",
+         "members": [{"code": "D_WAR", "name": "와파린", "atc": "B01AA03", "by": "atc"}]}]}}
+    monkeypatch.setattr(load_graph, "list_keys", lambda prefix: [k for k in files if k.startswith(prefix)])
+    monkeypatch.setattr(load_graph, "download_json", lambda k: files.get(k))
+    nodes, members = load_graph.drug_class_rows()
+    assert nodes[0]["name"] == "항응고제" and nodes[0]["n_members"] == 1
+    assert members == [{"code": "D_WAR", "cls": "항응고제", "atc": "B01AA03", "by": "atc"}]
+    assert "MERGE (i)-[e:INTERACTS_CAUTION_CLASS]->(c)" in load_graph.Q["label_class"]
 
 
 # ── graph_tools 조회 ─────────────────────────────

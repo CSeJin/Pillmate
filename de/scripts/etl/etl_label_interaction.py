@@ -41,9 +41,13 @@
   v6: '영향은 없었다·변화가 없었다·차이가 없었다'형 부정문 제외 (#137, 전후 차이는 ../checks/check_label_negation.py)
   v7: '복용하지 말 것' 조항의 설명형 문장(금지 표현 없이 기전·결과만)은 caution, 심각도는 문장 내용으로 (#138, ../checks/check_label_contra_form.py)
   v8: 근거 문장 선택 — 주장 없는 문장('일관된 증거는 없다') 뒤로, 결과·위험 표현과 주어 성분이 함께 있는 문장 우선 (#139, ../checks/check_label_evidence.py). 판정 변화 없음
+  v9: 계열 표현('항응고제'·'비스테로이드성 소염진통제')을 data/drug_classes.json 별칭으로 계열 코드(C:계열)에 연결 (#142,
+      ../checks/check_class_pairs.py). '(… 제외)' 괄호 속 성분은 계열의 제외 성분. 상호작용 표현 없는 상담 권고 목록은
+      계열만 relation=consult로. 직접 성분 관계는 변화 없음. --upload 때 계열 사전도 silver/drug_classes에 올림
 """
 import argparse
 import csv
+import json
 import re
 import sys
 from collections import Counter, defaultdict
@@ -57,7 +61,7 @@ from utils_s3 import silver_key, upload_json  # noqa: E402
 
 SOURCE = "식약처 의약품 제품 허가정보 사용상의 주의사항 (규칙 추출)"
 SOURCE_URL = "https://www.data.go.kr/data/15095677/openapi.do"
-RULE_VERSION = "label-rules-v8"
+RULE_VERSION = "label-rules-v9"
 
 # ─────────────────────────────────────
 # 1. 조항 / 항목 분리
@@ -254,6 +258,60 @@ def link_terms(text: str, index: dict[str, set]) -> dict[str, set]:
     return found
 
 
+# ─────────────────────────────────────
+# 계열 표현 (label-rules-v9, #142): '항응고제(와파린 등)'의 '항응고제' → 계열 C:항응고제
+# ─────────────────────────────────────
+CLASS_PATH = Path(__file__).resolve().parents[3] / "data" / "drug_classes.json"
+CLASS_PREFIX = "C:"
+CLASS_LINKING = True           # check_class_pairs.py가 v8 결과(계열 없음)를 내려고 끔
+_class_data: dict | None = None
+
+
+def class_data() -> dict:
+    """data/drug_classes.json (build_drug_classes.py 결과). 없으면 계열 인식 안 함"""
+    global _class_data
+    if _class_data is None:
+        _class_data = json.loads(CLASS_PATH.read_text(encoding="utf-8")) if CLASS_PATH.is_file() else {"classes": []}
+        if not _class_data["classes"]:
+            logger.warning(f"  계열 사전 없음({CLASS_PATH}) → 계열 표현을 인식하지 않음")
+    return _class_data
+
+
+def class_aliases(classes: list[dict]) -> list[tuple[str, str]]:
+    """(공백 지운 소문자 별칭, 계열 코드), 긴 별칭 먼저 (build_drug_classes.alias_keys와 같은 정규화)"""
+    keys = [(re.sub(r"\s+", "", normalize_spelling(a)).lower(), CLASS_PREFIX + c["name"]) for c in classes for a in c["aliases"]]
+    return sorted({k for k in keys if k[0]}, key=lambda x: -len(x[0]))
+
+
+_alias_cache: list | None = None
+
+
+def class_terms(text: str, aliases: list[tuple[str, str]] | None = None) -> dict[str, set]:
+    """문장 → {별칭: {계열 코드}}. 공백을 지운 문장에서 긴 별칭부터, 이미 잡힌 자리와 겹치지 않게
+    ('티아지드계 이뇨제'는 티아지드계만, '경구용 항응고제'는 항응고제)"""
+    global _alias_cache
+    if aliases is None:
+        if _alias_cache is None:
+            _alias_cache = class_aliases(class_data()["classes"])
+        aliases = _alias_cache
+    flat = re.sub(r"\s+", "", normalize_spelling(text)).lower()
+    taken = [False] * len(flat)
+    found: dict[str, set] = {}
+    for alias, code in aliases:
+        start = flat.find(alias)
+        while start >= 0:
+            end = start + len(alias)
+            if not any(taken[start:end]):
+                taken[start:end] = [True] * len(alias)
+                found.setdefault(alias, set()).add(code)
+            start = flat.find(alias, end)
+    return found
+
+
+def is_class(code: str) -> bool:
+    return code.startswith(CLASS_PREFIX)
+
+
 # '…등과의 시험에서 임상적으로 유의한 약물상호작용은 발견되지 않았다' 처럼 상호작용이 '없다'고 확인된 약 목록
 NEGATION_RE = re.compile(
     r"상호\s*작용[은이을]?\s*(?:[가-힣]{0,6}\s*)?(?:없|발견되지\s*않|관찰되지\s*않|나타나지\s*않|보이지\s*않|밝혀진\s*바가?\s*없|확인되지\s*않)"
@@ -336,8 +394,9 @@ def evidence_around(sentence: str, term: str, width: int = 250) -> str:
     return ("…" if lo else "") + s[lo: lo + width] + ("…" if lo + width < len(s) else "")
 
 
-def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, str, str]], int]:
-    """항목 → ({단어: (성분 코드들, 근거 문장, 금지 조항 문장 모양)}, 부정문으로 제외한 단어 수)"""
+def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, str, str, set]], int]:
+    """항목 → ({단어: (성분·계열 코드들, 근거 문장, 금지 조항 문장 모양, 제외 성분)}, 부정문으로 제외한 단어 수)
+    계열('항응고제' → C:항응고제)의 제외 성분은 같은 문장의 '(… 제외)' 괄호 속 성분 ('비스테로이드소염제(아세틸살리실산 제외)')"""
     found: dict[str, tuple[set, str]] = {}
     negated = 0
     prev_negated = False
@@ -346,14 +405,27 @@ def link_item(item: str, index: dict[str, set]) -> tuple[dict[str, tuple[set, st
         is_neg = bool(kind) or (prev_negated and bool(LIST_START_RE.match(sent)))
         prev_negated = is_neg and kind != "v6"      # v6 부정은 다음 목록 항목(① 항응고제 …)으로 넘기지 않음
         # '(… 제외)' 안의 약과 검사 용어로 쓰인 성분명('트롬빈 잠재성')은 상대에서 뺌
-        terms = link_terms(CONTEXT_STOP_RE.sub(" ", EXCLUDE_PAREN_RE.sub(" ", sent)), index)
+        clean = CONTEXT_STOP_RE.sub(" ", EXCLUDE_PAREN_RE.sub(" ", sent))
+        terms = link_terms(clean, index)
+        n_direct = len(terms)                       # 금기 표·목록 판단(contra_form)은 v8과 같게 성분 수로만
+        excluded: set = set()
+        if CLASS_LINKING:
+            cls = class_terms(clean)
+            if cls:
+                # 계열 키는 'C:별칭' → 같은 말이 성분 이름이기도 할 때('리튬'·'인슐린') 다른 문장의 성분 관계를 가리지 않음
+                terms = {**terms, **{CLASS_PREFIX + k: v for k, v in cls.items() if k not in terms}}
+                for inner in EXCLUDE_PAREN_RE.findall(sent):
+                    for codes in link_terms(inner, index).values():
+                        excluded |= codes
         if not terms:
             continue
         if is_neg:
             negated += len(terms)
             continue
         for t, codes in terms.items():
-            found.setdefault(t, (codes, evidence_around(sent, t), contra_form(sent, len(terms))))
+            ex = excluded if any(is_class(c) for c in codes) else set()
+            shown = t[len(CLASS_PREFIX):] if is_class(t) else t
+            found.setdefault(t, (codes, evidence_around(sent, shown), contra_form(sent, max(n_direct, 1)), ex))
     return found, negated
 
 
@@ -414,7 +486,9 @@ def extract(products: list[dict], g: GraphData, index: dict[str, set], include_i
                 has_cue = bool(INTERACTION_CUE.search(item))
                 if kind == "contra" and not TAKING_CUE.search(item):
                     continue
-                if kind in ("consult", "other", "untitled") and not has_cue:
+                # 상호작용 표현 없는 상담 권고 목록('항응고제 등 다른 약물을 투여 받고 있는 사람')은 계열만, 관계 consult (#142)
+                class_only = kind in ("consult", "other", "untitled") and not has_cue
+                if class_only and not (CLASS_LINKING and TAKING_CUE.search(item)):
                     continue
                 if item not in term_cache:
                     term_cache[item] = link_item(item, index)
@@ -422,16 +496,20 @@ def extract(products: list[dict], g: GraphData, index: dict[str, set], include_i
                 # 복합제에서 항목이 주어 성분을 직접 부르는지 (예: '아세트아미노펜을 장기간 복용시 와파린과…')
                 named = {c for cs, *_ in found.values() for c in cs & subjects}
                 stats["부정문으로 제외한 언급"] += negated
-                linked = {t: (cs - subjects, ev, form) for t, (cs, ev, form) in found.items()}
+                linked = {t: (cs - subjects, ev, form, ex) for t, (cs, ev, form, ex) in found.items()}
+                if class_only:
+                    linked = {t: ({c for c in v[0] if is_class(c)}, *v[1:]) for t, v in linked.items()}
                 linked = {t: v for t, v in linked.items() if v[0]}
                 if not linked:
-                    if has_cue:
+                    if has_cue and not class_only:
                         for w in re.findall(r"[가-힣]{2,12}(?:제|약)(?=[\s,.(·)]|$)", item):
                             unlinked[w] += 1
                     continue
-                for term, (partner_codes, evidence, form) in linked.items():
+                for term, (partner_codes, evidence, form, excluded) in linked.items():
                     # 금지 조항이라도 설명형 문장(금지 표현 없이 기전·결과만)은 주의로 (#138)
                     relation = "contra" if kind == "contra" and not (CONTRA_FORM_ENABLED and form == "explain") else "caution"
+                    if class_only:
+                        relation = "consult"
                     if kind == "contra" and relation == "caution":
                         stats["금지 조항 설명형 → 주의"] += 1
                     # 심각도·효과는 그 약이 나온 문장 기준 (긴 표에서 다른 약의 '출혈'이 옮겨붙지 않게)
@@ -446,7 +524,12 @@ def extract(products: list[dict], g: GraphData, index: dict[str, set], include_i
                                 "named_severity": "moderate", "evidence_seq": {},
                                 "named_evidence": Counter(), "terms": Counter(), "evidence": Counter(),
                                 "effects": Counter(), "severity": "moderate", "articles": Counter(),
+                                "excluded": Counter(), "mentions": 0,
                             })
+                            if is_class(partner):
+                                e["mentions"] += 1
+                                e["excluded"].update(excluded)
+                                stats["계열 언급"] += 1
                             (e["single"] if single else e["combo"]).add(seq)
                             if single:
                                 e["single_by"][label].add(seq)
@@ -557,7 +640,9 @@ def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -
             for label in ("otc", "rx"))
         cand = cand or combo_cand
         lo, hi = sorted([subj, partner])
-        name = lambda c: g.ingredients.get(c, {}).get("name_kor", "") or c  # noqa: E731
+        name = lambda c: c[len(CLASS_PREFIX):] if is_class(c) else (g.ingredients.get(c, {}).get("name_kor", "") or c)  # noqa: E731
+        # 계열의 제외 성분: 그 계열을 언급한 문장 중 절반 이상에서 '(… 제외)'로 뺀 성분
+        excl = sorted(c for c, n in e.get("excluded", Counter()).items() if n * 2 >= max(e.get("mentions", 0), 1))
         rows.append({
             "subject_code": subj, "subject": name(subj),
             "partner_code": partner, "partner": name(partner),
@@ -578,6 +663,7 @@ def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -
             "evidence_seq": e["evidence_seq"].get(ev, ""),
             "item_seqs": sorted(e["single"] or e["combo_named"] or e["combo"])[:20],
             "review": "", "reviewed": "",
+            "is_class": is_class(partner), "exclude_codes": excl,
         })
     rows.sort(key=lambda r: (not r["candidate"], -r["support"], -r["combo_support"]))
     return rows
@@ -588,7 +674,7 @@ def summarize(pairs, totals, g: GraphData, min_support: int, min_ratio: float) -
 # ─────────────────────────────────────
 CSV_FIELDS = ["review", "reviewed", "candidate", "subject", "partner", "relation", "severity", "effects", "support", "total",
               "ratio", "otc", "rx", "combo_support", "combo_named", "in_dur_contra", "terms", "articles", "evidence", "evidence_seq", "subject_code",
-              "partner_code", "item_seqs"]
+              "partner_code", "item_seqs", "is_class", "exclude_codes"]
 
 
 def apply_review(rows: list[dict], path: str) -> None:
@@ -617,7 +703,7 @@ def write_csv(rows: list[dict], path: str):
         w = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
         w.writeheader()
         for r in rows:
-            w.writerow({**r, "item_seqs": " ".join(r["item_seqs"])})
+            w.writerow({**r, "item_seqs": " ".join(r["item_seqs"]), "exclude_codes": " ".join(r.get("exclude_codes") or [])})
     logger.info(f"검수 CSV: {path} ({len(rows):,}행, candidate {sum(r['candidate'] for r in rows):,})")
 
 
@@ -663,6 +749,12 @@ def upload(rows: list[dict], batch_size: int = 500):
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }, silver_key("label_interactions", "_manifest.json"))
     logger.info(f"silver/label_interactions 업로드: {len(docs):,}건, batch {len(batches)}개 + _manifest.json")
+    classes = class_data()
+    if classes["classes"]:
+        # 그래프 적재(load_graph, tools 컨테이너에는 data/ 마운트가 없음)가 같은 사전을 쓰도록 silver에 함께 올림
+        _put_with_retry({"count": len(classes["classes"]), "version": classes.get("version"), "items": classes["classes"]},
+                        silver_key("drug_classes", "drug_classes.json"))
+        logger.info(f"silver/drug_classes 업로드: {classes.get('version')} 계열 {len(classes['classes'])}개")
 
 
 def load_inputs():

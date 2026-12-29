@@ -95,7 +95,9 @@ def test_rx_interaction_article(tmp_path):
 
 def test_false_positives_excluded(tmp_path):
     rows = run(tmp_path)
-    assert all("P4" not in r["item_seqs"] for r in rows.values())     # 상담 권고 목록(P4)에서는 관계 없음
+    # 상담 권고 목록(P4)에서는 성분 관계 없음. 계열만 consult로 (#142)
+    assert all("P4" not in r["item_seqs"] for r in rows.values() if r["is_class"] != "True")
+    assert all(r["relation"] == "consult" for r in rows.values() if "P4" in r["item_seqs"])
     assert ("이부프로펜", "이부프로펜", "caution") not in rows             # 자기 성분
     assert all("알코올" not in k[1] for k in rows)                      # 일반 단어
     assert ("이부프로펜", "이부프로펜", "contra") not in rows
@@ -228,7 +230,7 @@ def test_link_item_drops_partner_of_no_effect_sentence():
     # v6 부정은 다음 목록 항목으로 이어지지 않음 (v5의 '다음 약물과는 … 없었다. : 목록'과 다름)
     found, _ = E.link_item(APIX_FAMO + " ① 항응고제 : 와파린을 투여하는 환자에게 이 약을 추가하는 경우, INR을 모니터링해야 한다.",
                            {"파모티딘": {"D2"}, "와파린": {"D3"}})
-    assert set(found) == {"와파린"}
+    assert {t for t in found if not E.is_class(t)} == {"와파린"}
 
 
 def test_check_label_negation_diff():
@@ -334,3 +336,73 @@ def test_high_cue_bleeding_warnings():
         assert E.HIGH_CUE.search(s), s
     for s in ["그에 따른 출혈의 위험도 증가될 수 있다.", "INR 증가 보고가 있으므로 정기적으로 평가한다."]:
         assert not E.HIGH_CUE.search(s), s
+
+
+ALIASES = [("비스테로이드성소염진통제", "C:NSAIDs"), ("비스테로이드소염제", "C:NSAIDs"), ("티아지드계이뇨제", "C:티아지드계 이뇨제"),
+           ("이뇨제", "C:이뇨제"), ("항응고제", "C:항응고제")]
+
+
+def test_class_terms_longest_without_overlap():
+    got = E.class_terms("경구용 항응고제, 티아지드계 이뇨제 및 다른 비스테로이드성 소염진통제와 병용", ALIASES)
+    assert got == {"항응고제": {"C:항응고제"}, "티아지드계이뇨제": {"C:티아지드계 이뇨제"}, "비스테로이드성소염진통제": {"C:NSAIDs"}}
+
+
+def test_class_exclusion_paren_and_direct_kept(monkeypatch):
+    monkeypatch.setattr(E, "_alias_cache", ALIASES)
+    found, _ = E.link_item("비스테로이드소염제(아세틸살리실산 제외)와 병용 시 출혈 위험이 증가한다. 와파린과 병용 시 주의",
+                           {E.normalize_spelling("아세틸살리실산"): {"D9"}, "와파린": {"D3"}})
+    codes, _, _, excluded = found["C:비스테로이드소염제"]
+    assert codes == {"C:NSAIDs"} and excluded == {"D9"}          # 괄호 속 '제외' 성분은 계열의 제외 성분
+    assert E.normalize_spelling("아세틸살리실산") not in found and found["와파린"][3] == set()
+
+
+def test_class_linking_off_is_v8(monkeypatch):
+    monkeypatch.setattr(E, "CLASS_LINKING", False)
+    found, _ = E.link_item("항응고제(와파린 등)와 병용 시 주의", {"와파린": {"D3"}})
+    assert set(found) == {"와파린"}
+
+
+def test_class_rows_in_summary(tmp_path):
+    rows = run(tmp_path)
+    cls = {k: r for k, r in rows.items() if r["is_class"] == "True"}
+    assert cls and all(k[1] in {c["name"] for c in E.class_data()["classes"]} for k in cls)
+    assert ("아세트아미노펜", "항응고제", "consult") in cls          # P4 상담 권고 목록
+
+
+def test_check_class_pairs_end_to_end(tmp_path):
+    import argparse
+    sys.path.insert(0, str(HERE.parent / "checks"))
+    import check_class_pairs as C
+    E.latest_items = fake_latest
+    products, g, index = E.load_inputs()
+    args = argparse.Namespace(include_inactive=False, min_support=2, min_ratio=0.2, review=None)
+    old, new = C.run_rules(products, g, index, False, args), C.run_rules(products, g, index, True, args)
+    assert C.direct_diff(old, new) == []                          # 계열 인식은 직접 성분 관계를 바꾸지 않음
+    assert not any(r["is_class"] for r in old) and any(r["is_class"] for r in new)
+    edges = C.class_edges(new)
+    members = {"항응고제": {"Dwar", "Dx"}}
+    pairs = C.new_pairs({k: v for k, v in edges.items() if k[1] == "항응고제"}, members, set(), g)
+    assert all(len(p) == 2 for p in pairs)
+    C.write_md([], edges, new, pairs, set(), g, tmp_path / "label_class.md")
+    assert "계열 경유로 새로 판단 가능해진 성분 쌍" in (tmp_path / "label_class.md").read_text(encoding="utf-8")
+
+
+def test_class_terms_do_not_change_direct_contra_form(monkeypatch):
+    # 금기 표 판단(약 5개 이상 = list)은 성분 수로만: 계열 4개가 더 적혀도 설명형(explain)은 그대로 (v8과 같음)
+    monkeypatch.setattr(E, "_alias_cache", ALIASES + [("항혈소판제", "C:항혈소판제"), ("혈전용해제", "C:혈전용해제")])
+    sent = "와파린, 항응고제, 항혈소판제, 혈전용해제, 이뇨제와 병용 시 출혈 위험이 증가할 수 있다."
+    found, _ = E.link_item(sent, {"와파린": {"D3"}})
+    monkeypatch.setattr(E, "CLASS_LINKING", False)
+    v8, _ = E.link_item(sent, {"와파린": {"D3"}})
+    assert found["와파린"][2] == v8["와파린"][2]
+    assert len(found) == 5
+
+
+def test_class_alias_same_as_ingredient_term_keeps_direct(monkeypatch):
+    # 앞 문장에선 '휴먼인슐린'의 '인슐린'이 계열로, 뒤 문장에선 '인슐린'이 성분으로 → 성분 관계가 남아야 함 (v8과 같음)
+    monkeypatch.setattr(E, "_alias_cache", [("인슐린", "C:인슐린")])
+    item = "휴먼인슐린과 병용 시 주의한다. 인슐린과 병용 시 저혈당이 나타날 수 있다."
+    found, _ = E.link_item(item, {"인슐린": {"D7"}})
+    monkeypatch.setattr(E, "CLASS_LINKING", False)
+    v8, _ = E.link_item(item, {"인슐린": {"D7"}})
+    assert found["인슐린"] == v8["인슐린"] and "C:인슐린" in found
