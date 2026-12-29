@@ -1139,6 +1139,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                                     else f.get("source") or "Neo4j"),
                          "evidence_seq": f.get("evidence_seq"), "evidence_product": f.get("evidence_product"),
                          "effects": f.get("effects") or [], "reviewed": f.get("reviewed"),
+                         "confidence": f.get("confidence"),     # 간선 신뢰도 (#144): reviewed·high·medium·low
                          "ingredient": f.get("candidate_ingredient")})
     findings = _merge_duplicate_findings(findings)
     # 복용약이 있는데 그래프를 못 봤으면 판정은 '확인 불가' (#24-2)

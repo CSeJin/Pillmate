@@ -282,7 +282,8 @@ def test_check_label_contra_form_end_to_end():
     assert not d["사라진 쌍"] and not d["새 쌍"] and E.CONTRA_FORM_ENABLED
 
 
-def test_evidence_prefers_sentence_with_caution_content(tmp_path):
+def test_evidence_prefers_sentence_with_caution_content(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "V10_ENABLED", False)        # v8 근거 선택만 비교 (v10은 주장 없는 문장을 아예 지지로 세지 않음)
     asa = run(tmp_path)[("클로닉신", "아스피린", "caution")]
     assert "출혈의 위험이 증가" in asa["evidence"] and asa["evidence_seq"] == "K3"
     E.EVIDENCE_RANKING = False                       # v7: 가장 많이 나온 문장
@@ -314,7 +315,8 @@ def test_pick_evidence_order():
     assert E.pick_evidence(Counter({"와파린": 3, content: 1})) == content      # 짧은 조각보다 문장
 
 
-def test_check_label_evidence_end_to_end(tmp_path):
+def test_check_label_evidence_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "V10_ENABLED", False)        # v8 근거 선택만 비교 (v10은 주장 없는 문장을 아예 지지로 세지 않음)
     import argparse
     sys.path.insert(0, str(HERE.parent / "checks"))
     import check_label_evidence as C
@@ -406,3 +408,90 @@ def test_class_alias_same_as_ingredient_term_keeps_direct(monkeypatch):
     monkeypatch.setattr(E, "CLASS_LINKING", False)
     v8, _ = E.link_item(item, {"인슐린": {"D7"}})
     assert found["인슐린"] == v8["인슐린"] and "C:인슐린" in found
+
+
+def test_v10_no_claim_sentences_are_negated():
+    for s in ["아스피린과의 병용이 혈전반응의 위험을 감소시킬 수 있다는 일관된 증거는 없다.",
+              "임상시험시에 함께 처방되었던 약물로는 갑상선 호르몬, 비스테로이드성 소염제 등이 있다.",
+              "이뇨제를 병용하는 환자에서 이 약의 투여량 조절은 필요 하지 않다.",
+              "기타 중추신경억제제와의 병용투여에 대해서는 평가 분석되지 않았다."]:
+        assert E.negation_kind(s) == "v10", s
+    assert E.negation_kind("근거는 부족하지만 와파린과 병용 시 출혈 위험이 증가할 수 있다.") is None   # 대조 뒤 위험
+    assert E.negation_kind("와파린과 병용 시 출혈 위험이 증가할 수 있다.") is None
+
+
+def test_v10_high_cue_and_ban_cue(monkeypatch):
+    assert E.high_cue("병용 시 근육병증 또는 횡문근융해의 위험이 증가할 수 있다")
+    assert E.high_cue("QTc 간격 연장 및 토르사드 드 포인트가 나타날 수 있다")
+    assert E.contra_form("세인트존스워트를 함유하는 식품을 섭취하지 않는다") == "ban"
+    monkeypatch.setattr(E, "V10_ENABLED", False)
+    assert not E.high_cue("병용 시 근육병증 또는 횡문근융해의 위험이 증가할 수 있다")
+    assert E.negation_kind("투여량 조절은 필요하지 않다.") is None
+
+
+def test_check_label_v10_end_to_end(tmp_path):
+    import argparse
+    sys.path.insert(0, str(HERE.parent / "checks"))
+    import check_label_v10 as C
+    E.latest_items = fake_latest
+    products, g, index = E.load_inputs()
+    args = argparse.Namespace(include_inactive=False, min_support=2, min_ratio=0.2, review=None)
+    old, new = C.run_rules(products, g, index, False, args), C.run_rules(products, g, index, True, args)
+    c = C.compare(old, new)
+    C.write_md(c, old, new, tmp_path / "v10.md")
+    assert "label-rules-v9" in (tmp_path / "v10.md").read_text(encoding="utf-8")
+
+
+def test_v10_keeps_claims_lists_and_tables():
+    # 걸린 표현 뒤에 금지·위험 표현 / '…복용하는 환자' 목록의 '확립되지 않았다' / 상호작용 표(↔↑↓)는 부정 아님
+    for s in ["CYP2D6 다형성은 일반적으로 알려져 있지 않기 때문에 이 약은 강한 CYP3A4 억제제와 함께 투여해서는 안된다.",
+              "유기 질산염 제제를 정기적으로 혹은 간헐적으로 복용하는 환자 : 이 약 복용 후 질산염 제제를 투여해도 안전한 시기는 확립되지 않았다.",
+              "아미트립틸린 ↔ 노르트립틸린 대사체의 AUC 20% 증가 NS : 혈장농도에 영향 없음 … 평가 분석되지 않았다"]:
+        assert E.negation_kind(s) is None, s
+    assert E.negation_kind("란소프라졸과 병용 시 혈청 농도가 경미하게 상승한다는 보고가 있었으나, 결과를 뒷받침할만한 자료는 없다.") == "v10"
+    assert E.negation_kind("푸시딘산: 로수바스타틴과 푸시딘산의 상호작용 연구는 수행된 바 없다.") == "v10"
+    assert E.negation_kind("상호작용 시험은 실시되지 않았으나 병용 시 출혈 위험이 증가할 수 있다.") is None
+
+
+def test_v11_more_negations(monkeypatch):
+    for s in ["다른 유도제(예, 카바마제핀, 페니토인)와의 임상적으로 관련된 영향은 예상되지 않는다.",
+              "다파글리플로진의 약동학은 메트포르민, 시타글립틴, 글리메피리드에 의해 변하지 않았다.",
+              "칼슘채널차단제 ① 펠로디핀, 니페디핀, 딜티아젬 : 연구된바 없다.",
+              "온단세트론과 병용투여하는 것은 이 약의 약동학에 유의성 있는 영향을 나타내지 않았다.",
+              "미코나졸과의 병용투여는 노출을 약간 증가시킬 수 있으나 임상적으로 유의하지는 않다.",
+              "에리스로마이신과 같은 약동학적 약물상호작용을 하는 것으로 생각되지 않는다.",
+              "약물-약물 상호작용들에 대한 가능성이 임상적으로 평가된 적은 없다.",
+              "와파린, 디곡신, 히드로클로로티아지드와의 상호작용에 대한 임상시험이 있었다."]:
+        assert E.negation_kind(s) in ("v10", "v5", "v6"), s
+    monkeypatch.setattr(E, "V11_ENABLED", False)
+    assert E.negation_kind("다른 유도제와의 임상적으로 관련된 영향은 예상되지 않는다.") is None
+
+
+def test_v11_skip_self(monkeypatch):
+    g = E.GraphData()
+    for c, n in (("D1", "수크랄페이트수화물"), ("M1", "수크랄페이트"), ("D2", "피페라실린나트륨·타조박탐나트륨(8:1)"),
+                 ("D3", "피페라실린수화물"), ("D4", "로사르탄"), ("D5", "이부프로펜"), ("D6", "덱시부프로펜")):
+        g.ingredients[c] = {"name_kor": n, "aliases": []}
+    assert E.skip_self(g, "D1", "M1", "") and E.skip_self(g, "D2", "D3", "")
+    assert not E.skip_self(g, "D5", "D6", "")                    # 이부프로펜 ≠ 덱시부프로펜
+    monkeypatch.setattr(E, "_class_members", {"C:안지오텐신 수용체 차단제": {"D4"}, "C:NSAIDs": {"D5"}})
+    assert E.skip_self(g, "D4", "C:안지오텐신 수용체 차단제", "로사르탄 등 안지오텐신Ⅱ수용체 차단제를 병용투여하는 경우")
+    assert not E.skip_self(g, "D5", "C:NSAIDs", "다른 비스테로이드성 소염진통제와 병용하지 않는다")   # '다른 …'은 유지
+    monkeypatch.setattr(E, "_class_members", {"C:중추신경억제제": {"D5"}})
+    assert not E.skip_self(g, "D5", "C:중추신경억제제", "가바펜틴과 마약류를 포함한 중추신경계 억제제의 병용투여")   # 묶음 계열
+
+
+def test_v11_context_stop_words():
+    found, _ = E.link_item("알라닌 아미노전이효소(ALT)가 증가하면 투여를 중단한다. 병용 시 주의", {"알라닌": {"D8"}})
+    assert "알라닌" not in found
+
+
+def test_apply_review_reads_several_files(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    a.write_text("subject_code,partner_code,claude,review\nD1,D2,O,\nD1,D3,O,\n", encoding="utf-8-sig")
+    b.write_text("subject_code,partner_code,claude,review\nD3,D1,O,x\n", encoding="utf-8-sig")   # 뒤 파일·사람 판정 우선
+    rows = [{"subject_code": "D1", "partner_code": "D2", "candidate": True, "reviewed": ""},
+            {"subject_code": "D1", "partner_code": "D3", "candidate": True, "reviewed": ""}]
+    E.apply_review(rows, f"{a},{b}")
+    assert (rows[0]["reviewed"], rows[0]["candidate"]) == ("O", True)
+    assert (rows[1]["reviewed"], rows[1]["candidate"]) == ("X", False)
