@@ -54,7 +54,17 @@ def korean_names(text: str, path: Optional[str] = None) -> Tuple[str, List[Tuple
 def ingredients_of_name(name: str, path: Optional[str] = None) -> List[str]:
     """별칭 → 그래프 성분명. 성분 별칭을 제품 별칭보다 먼저 본다."""
     lex = load_lexicon(path)
-    return lex["ingredients"].get(name) or lex["products"].get(name) or []
+    found = lex["ingredients"].get(name) or lex["products"].get(name)
+    if found:
+        return found
+    # '타이레놀8시간이알서방정'처럼 서방·장용 제형을 붙여 쓴 이름만 (#159): 사전에 있는 가장 긴 앞부분
+    if not re.search(r"서방|이알|장용|지속|\d+시간", name or ""):
+        return []
+    for i in range(len(name) - 1, 1, -1):
+        found = lex["ingredients"].get(name[:i]) or lex["products"].get(name[:i])
+        if found:
+            return found
+    return []
 
 
 def names_in_text(text: str, path: Optional[str] = None) -> List[Tuple[str, int]]:

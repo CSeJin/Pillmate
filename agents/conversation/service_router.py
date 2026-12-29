@@ -68,6 +68,13 @@ def build_drug_lexicon(drugs: Iterable) -> List[str]:
     return _lexicon_cache
 
 
+# 사전은 함량·제형을 뗀 브랜드명이라 '타이레놀8시간이알서방정'이 '타이레놀'로 잡힌다.
+# 붙여 쓴 서방·장용 제형은 이름에 남긴다: 특수 제형은 DUR 금기(소아 서방형 등)가 따로 있다 (#159)
+_RELEASE_TAIL = re.compile(
+    r"(?:\s(?=서방|이알|장용|지속))?[0-9A-Za-z가-힣.]{0,10}?(?:서방|이알|장용|지속|\d+시간|ER|SR|XR|CR)[0-9A-Za-z가-힣]{0,6}?"
+    r"(?:필름코팅정|정|캡슐|과립|산|시럽|액)")
+
+
 def find_drug_mentions(text: str, lexicon: List[str]) -> List[Tuple[str, int]]:
     """(약물명, 위치) 목록. 긴 이름이 먼저 매칭되면 그 안쪽의 짧은 이름은 무시."""
     found: List[Tuple[str, int]] = []
@@ -79,8 +86,11 @@ def find_drug_mentions(text: str, lexicon: List[str]) -> List[Tuple[str, int]]:
             s, e = m.span()
             if any(s < te and e > ts for ts, te in taken):
                 continue
+            tail = _RELEASE_TAIL.match(text, e)
+            if tail:
+                e = tail.end()
             taken.append((s, e))
-            found.append((name, s))
+            found.append((text[s:e], s))
     found.sort(key=lambda x: x[1])
     return found
 

@@ -426,9 +426,23 @@ class DrugGraph:
                     return (1, form_rank(r.get("name"), name))   # 브랜드만 말하면 기본 제형 먼저 (#159)
                 return (2, 0)
             rows.sort(key=tier)
+        if name and not rows:
+            rows = self._release_fallback(name, window)
         if otc_only:
             rows = [r for r in rows if r.get("is_otc") and r.get("is_active")]
         return rows[:limit]
+
+    def _release_fallback(self, name: str, window: int) -> list[dict]:
+        """'타이레놀서방정'처럼 정확한 제품명이 아닌 특수 제형 → 같은 브랜드의 특수 제형 제품 (#159).
+        기본 제형으로 대신하지 않는다: 서방형 금기가 빠진 판정이 되므로 못 찾으면 빈 목록."""
+        m = _SPECIAL_RELEASE.search(name)
+        brand = re.sub(r"[\d.]+$", "", name[:m.start()]) if m else ""
+        if len(brand) < 2:
+            return []
+        rows = self._cached(("find", None, None, brand, window),
+                            lambda: self._run(Q_FIND, barcode=None, seq=None, name=brand, limit=window))
+        return [r for r in rows if form_rank(r.get("name"), brand) == 2
+                and brand in (base_product_name(r.get("name"), keep_form=True), base_product_name(r.get("name")))]
 
     # ── 2. 성분 정보 유무 ──────────────────
     def check_status(self, item_seq: str) -> dict:
