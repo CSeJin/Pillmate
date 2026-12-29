@@ -58,7 +58,8 @@ def verdict_from(data_sources: Optional[dict[str, Any]], reply: str) -> Verdict:
     common = dict(findings=findings, target=check.get("target"), current=list(check.get("current") or []),
                   reply=reply, layout=layout, restrictions=list(check.get("restrictions") or []),
                   products=list(check.get("cited_products") or []))
-    if any(f.get("level") == "ban" for f in findings):
+    if any(f.get("level") == "ban" for f in findings) \
+            or any(r.get("level") == "ban" for r in common["restrictions"]):   # 확인된 환자군 금지도 BAN (#162)
         return Verdict("BAN", "high", **common)
     if check.get("verdict_available") is False:   # 그래프 미확인 → OK로 세지 않는다 (#24-2)
         return Verdict("UNKNOWN", **common)

@@ -940,6 +940,26 @@ def _merge_duplicate_findings(findings: List[Dict[str, Any]]) -> List[Dict[str, 
     return out
 
 
+def _group_ban_who(group_ban: List[Dict[str, Any]], age: Optional[int]) -> str:
+    """환자군 금지 판정 문장의 대상 (템플릿, #162): '7세에게는' / '임신 중에는' / '이 연령에는'"""
+    codes = {r.get("code") for r in group_ban}
+    who = []
+    if "PREGNANT" in codes:
+        who.append("임신 중에는")
+    if "PEDIATRIC" in codes:
+        who.append(f"{age}세에게는" if age else "이 연령에는")
+    return " · ".join(who) or "이 환자군에는"
+
+
+def _group_ban_alt(group_ban: List[Dict[str, Any]]) -> str:
+    codes = {r.get("code") for r in group_ban}
+    if "PEDIATRIC" in codes and "PREGNANT" not in codes:
+        return "나이에 맞는 어린이용 제품이 있는지 약사와 상의하세요."
+    if "PREGNANT" in codes:
+        return "임신 중 쓸 수 있는 약을 의사·약사와 상의하세요."
+    return "다른 약을 약사와 상의하세요."
+
+
 def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, conditional, allergy_flag,
                          graph_unchecked, no_meds, no_conditions, age, products, evid,
                          unrecognized: Optional[List[str]] = None,
@@ -953,7 +973,10 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
     lines: List[str] = []
 
     # 판정 문장
-    if risk_key == "ban":
+    group_ban = [r for r in restrictions if r.get("level") == "ban"]
+    if risk_key == "ban" and not key:          # 환자군 금지만 (#162): 병용금기 문장과 구분
+        head = f"{_josa(main, '은는')} {_group_ban_who(group_ban, age)} 복용하지 않는 약입니다."
+    elif risk_key == "ban":
         head = (f"{_josa(others, '과와')} {_josa(main, '은는')} 식약처 DUR 병용금기 조합입니다."
                 + (f" 함께 복용하면 {effect}." if effect else ""))
     elif risk_key == "unknown" and unrecognized:
@@ -1007,7 +1030,10 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
     # 대신 이렇게 하세요
     lines.append("")
     lines.append("**대신 이렇게 하세요**")
-    if risk_key in ("ban", "high"):
+    if risk_key == "ban" and not key:
+        lines.append(f"- {_josa(main, '을를')} 복용하지 말고, {_group_ban_alt(group_ban)}")
+        lines.append("- 이미 복용했다면 평소와 다른 증상이 있는지 살피고, 나타나면 바로 진료를 받으세요.")
+    elif risk_key in ("ban", "high"):
         lines.append(f"- {others + ' ' if others else ''}처방 의사나 약사에게 함께 써도 되는 약을 먼저 확인하세요.")
         lines.append(f"- {aftercare or '이미 복용했다면 평소와 다른 증상이 있는지 살피고, 나타나면 바로 진료를 받으세요.'}")
     elif risk_key == "unknown":
@@ -1189,7 +1215,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     )
 
     # --- 답변 생성: 하나의 형식 (#25) — 판정 문장 → 판단 근거 → 대신 이렇게 하세요 → 참고 → 관련 주의사항 → 출처 ---
-    is_ban = any(f.get("level") == "ban" for f in findings)
+    # 조건이 확인된 환자군 금지(임부금기·특정연령대금기·제품 연령 금기)도 병용금기와 같은 '금기' (#162)
+    is_ban = any(f.get("level") == "ban" for f in findings) or any(r.get("level") == "ban" for r in restrictions)
     risk_key = "ban" if is_ban else risk
     lines = _compose_drug_answer(
         main=main, current=current, risk_key=risk_key, findings=findings, restrictions=restrictions,

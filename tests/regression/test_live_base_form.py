@@ -26,5 +26,5 @@ def test_child_with_brand_name_uses_basic_form(ask):
 
 def test_child_with_extended_release_is_banned(ask):
     v = ask("7살 아이한테 타이레놀8시간이알서방정 먹여도 돼?")
-    assert "서방" in target(v), v.describe()
+    assert "서방" in target(v) and v.kind == "BAN", v.describe()     # 확인된 환자군 금지 → 금기 (#162)
     assert any("DUR" in (r.get("source") or "") for r in pediatric_ban(v)), v.describe()   # DUR이 허가정보보다 먼저
