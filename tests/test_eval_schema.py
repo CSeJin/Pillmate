@@ -228,3 +228,43 @@ class EvalV3Tests(unittest.TestCase):
         self.assertLessEqual({k for k in q3 if q3[k] != q2[k]}, {"sym-18", "sym-24", "sym-39"})
         for k in q3:   # 정답을 늘리기만 한다
             self.assertLessEqual(set(q2[k]), set(q3[k]))
+
+
+class EvalV4Tests(unittest.TestCase):
+    """eval-v4 (#149): v3에서 기대 판정 3문항·근거 품목 5문항이 바뀌고, 4단계 판정 경로 6문항이 늘어난다."""
+
+    CHANGED = {"int-40", "ctx-08", "ctx-09", "int-05", "int-06", "int-07", "int-24", "int-28"}
+    ADDED = ["int-46", "int-47", "ctx-11", "ctx-12", "ctx-13", "ctx-14"]
+
+    def setUp(self):
+        self.v3 = {c["id"]: c for c in json.loads((ROOT / "evaluation/eval-v3.json").read_text(encoding="utf-8"))["cases"]}
+        spec = json.loads((ROOT / "evaluation/eval-v4.json").read_text(encoding="utf-8"))
+        self.spec, self.v4 = spec, {c["id"]: c for c in spec["cases"]}
+
+    def test_valid_and_cases(self):
+        self.assertEqual(validate_spec(self.spec), [])
+        self.assertEqual(self.spec["version"], "4.0")
+        self.assertEqual(len(self.v4), 166)
+        self.assertEqual(set(self.v4) - set(self.v3), set(self.ADDED))
+        self.assertLessEqual(set(self.v3), set(self.v4))
+
+    def test_only_listed_cases_change(self):
+        changed = {k for k in self.v3 if self.v4[k] != self.v3[k]}
+        self.assertEqual(changed, self.CHANGED)
+        for k in changed:   # 메시지·범주는 그대로
+            self.assertEqual((self.v4[k]["messages"], self.v4[k]["category"]), (self.v3[k]["messages"], self.v3[k]["category"]))
+
+    def test_changed_verdicts(self):
+        self.assertEqual(self.v4["int-40"]["expect"]["verdict"]["kind"], "CAUTION")
+        self.assertEqual(self.v4["int-40"]["expect"]["verdict"]["severity"], "high")
+        for cid in ("ctx-08", "ctx-09"):
+            self.assertEqual(self.v4[cid]["expect"]["verdict"]["kind"], "BAN")
+            self.assertEqual(self.v4[cid]["expect"]["restriction"], "임부")
+        for cid in ("int-05", "int-06", "int-07", "int-24", "int-28"):
+            self.assertEqual(self.v4[cid]["expect"], self.v3[cid]["expect"])
+            self.assertEqual(len(self.v4[cid]["evidence_seq"]), 1)
+
+    def test_qrels_same_as_v3(self):
+        q3 = json.loads((ROOT / "evaluation/qrels-v3.json").read_text(encoding="utf-8"))
+        q4 = json.loads((ROOT / "evaluation/qrels-v4.json").read_text(encoding="utf-8"))
+        self.assertEqual(q3, q4)

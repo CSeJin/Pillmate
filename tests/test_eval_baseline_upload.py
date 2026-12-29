@@ -12,7 +12,7 @@ def test_plan_keys():
     assert keys == ["gold/eval/eval-v1/eval-v1.json", "gold/eval/eval-v1/qrels-v1.json",
                     "gold/eval/eval-v1/results/x.md", "gold/eval/eval-v1/results/x.json"]
     assert [key for _, key in upload.plan(Path("evaluation/results/x.md"))][:2] == [
-        "gold/eval/eval-v3/eval-v3.json", "gold/eval/eval-v3/qrels-v3.json"]
+        "gold/eval/eval-v4/eval-v4.json", "gold/eval/eval-v4/qrels-v4.json"]
 
 
 def test_existing_dataset_is_skipped_but_result_is_refused(tmp_path, monkeypatch, capsys):
@@ -22,13 +22,13 @@ def test_existing_dataset_is_skipped_but_result_is_refused(tmp_path, monkeypatch
     md = tmp_path / "r.md"
     md.write_text("# 결과\n커밋 `abc1234`\n", encoding="utf-8")
     md.with_suffix(".json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(upload, "plan", lambda m, v: [(md, f"gold/eval/{v}/eval-v3.json"), (md, f"gold/eval/{v}/results/r.md")])
-    put, existing = [], {"gold/eval/eval-v3/eval-v3.json"}
+    monkeypatch.setattr(upload, "plan", lambda m, v: [(md, f"gold/eval/{v}/eval-v4.json"), (md, f"gold/eval/{v}/results/r.md")])
+    put, existing = [], {"gold/eval/eval-v4/eval-v4.json"}
     client = types.SimpleNamespace(put_object=lambda **kw: put.append(kw["Key"]))
     monkeypatch.setitem(sys.modules, "utils_s3", types.SimpleNamespace(
         BUCKET="b", get_s3_client=lambda: client, key_exists=lambda k: k in existing))
-    assert upload.main([str(md)]) == 0 and put == ["gold/eval/eval-v3/results/r.md"]
-    existing.add("gold/eval/eval-v3/results/r.md")
+    assert upload.main([str(md)]) == 0 and put == ["gold/eval/eval-v4/results/r.md"]
+    existing.add("gold/eval/eval-v4/results/r.md")
     assert upload.main([str(md)]) == 1 and "이미 있어" in capsys.readouterr().out
 
 
