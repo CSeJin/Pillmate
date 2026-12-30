@@ -36,10 +36,8 @@ describe("Sidebar", () => {
 
   it("로그인 전에는 로그인·회원가입 링크", () => {
     render(<Sidebar />);
-    expect(screen.getByRole("link", { name: "로그인 · 회원가입" })).toHaveAttribute(
-      "href",
-      "/login",
-    );
+    expect(screen.getByRole("link", { name: "로그인" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "회원가입" })).toHaveAttribute("href", "/signup");
   });
 
   it("로그인 뒤에는 이메일과 로그아웃", async () => {

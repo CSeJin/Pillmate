@@ -83,9 +83,15 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             </button>
           </>
         ) : (
-          <Link href="/login" className={styles.login} onClick={onNavigate}>
-            로그인 · 회원가입
-          </Link>
+          <div className={styles.authLinks}>
+            <Link href="/login" className={styles.login} onClick={onNavigate}>
+              로그인
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link href="/signup" className={styles.login} onClick={onNavigate}>
+              회원가입
+            </Link>
+          </div>
         )}
       </div>
 

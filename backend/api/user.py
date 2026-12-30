@@ -20,6 +20,10 @@ class ProfileUpdate(BaseModel):
     medication_status: Literal['unknown', 'none', 'known']
     allergies: list[str] = Field(default_factory=list, max_length=50)
     medications: list[Medication] = Field(default_factory=list, max_length=50)
+    # 임신 여부·기저질환 (#171): 상담을 시작할 때 엔진 conditions에 넣는다
+    pregnancy_status: Literal['unknown', 'no', 'yes'] = 'unknown'
+    condition_status: Literal['unknown', 'none', 'known'] = 'unknown'
+    conditions: list[str] = Field(default_factory=list, max_length=20)
     version: int = Field(ge=1)
 
     @model_validator(mode='after')
@@ -31,7 +35,15 @@ class ProfileUpdate(BaseModel):
             raise ValueError('중복 알레르기를 제거해주세요.')
         if len({m.drug_id for m in self.medications}) != len(self.medications):
             raise ValueError('중복 복용약을 제거해주세요.')
-        for status, values in [(self.allergy_status, self.allergies), (self.medication_status, self.medications)]:
+        self.conditions = [name.strip() for name in self.conditions]
+        if any(not name or len(name) > 200 for name in self.conditions):
+            raise ValueError('기저질환은 빈 값 없이 항목당 200자까지 입력해주세요.')
+        if len(set(x.casefold() for x in self.conditions)) != len(self.conditions):
+            raise ValueError('중복 기저질환을 제거해주세요.')
+        if self.pregnancy_status == 'yes' and self.gender == 'male':
+            raise ValueError('성별이 남성이면 임신 여부를 \'예\'로 저장할 수 없습니다.')
+        for status, values in [(self.allergy_status, self.allergies), (self.medication_status, self.medications),
+                               (self.condition_status, self.conditions)]:
             if (status == 'known') != bool(values):
                 raise ValueError('항목이 있으면 있음, 비어 있으면 없음 또는 미입력을 선택해주세요.')
         return self

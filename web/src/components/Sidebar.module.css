@@ -209,3 +209,10 @@
     opacity: 1;
   }
 }
+
+.authLinks {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--color-muted);
+}

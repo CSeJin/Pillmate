@@ -1,5 +1,10 @@
-import { PagePlaceholder } from "@/components/PagePlaceholder";
+import { Suspense } from "react";
+import { ProfileScreen } from "@/components/profile/ProfileScreen";
 
 export default function ProfilePage() {
-  return <PagePlaceholder title="건강 프로필" issue="#171" />;
+  return (
+    <Suspense>
+      <ProfileScreen />
+    </Suspense>
+  );
 }

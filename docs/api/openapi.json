@@ -1333,6 +1333,24 @@
             "title": "Allergy Status",
             "type": "string"
           },
+          "condition_status": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "none",
+              "known"
+            ],
+            "title": "Condition Status",
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Conditions",
+            "type": "array"
+          },
           "gender": {
             "default": "unspecified",
             "enum": [
@@ -1360,6 +1378,16 @@
             "maxItems": 50,
             "title": "Medications",
             "type": "array"
+          },
+          "pregnancy_status": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "no",
+              "yes"
+            ],
+            "title": "Pregnancy Status",
+            "type": "string"
           },
           "version": {
             "minimum": 1.0,
