@@ -109,6 +109,8 @@ services:
       - ./de:/work/de:ro
       - ./docker/local:/work/docker/local:ro
       - ./.cache/dumps:/cache
+      - ./data:/work/data                       # 약 이름 사전(export_drug_lexicon) 등 결과를 호스트에 남김
+      - ./evaluation:/work/evaluation:ro        # 사전 점검용 eval-v1.json
     depends_on:
       postgres: { condition: service_healthy }
       neo4j: { condition: service_healthy }
