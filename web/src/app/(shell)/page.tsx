@@ -10,10 +10,11 @@ export default function Home() {
         <div className={styles.copy}>
           <h1 className={styles.title}>
             <Image
+              unoptimized
               src="/brand/wordmark.png"
               alt="Pillmate"
-              width={1200}
-              height={183}
+              width={1865}
+              height={284}
               priority
               className={styles.wordmark}
             />
@@ -33,9 +34,10 @@ export default function Home() {
         </div>
         <div className={styles.art}>
           <Image
+            unoptimized
             src="/brand/capsule.png"
             alt=""
-            width={444}
+            width={443}
             height={965}
             className={styles.capsule}
             priority

@@ -47,7 +47,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     <div className={styles.panel}>
       <Link href="/" className={styles.brand} onClick={onNavigate} aria-label="Pillmate 처음 화면">
         {/* eslint-disable-next-line @next/next/no-img-element -- 작은 로고는 원본 그대로 */}
-        <img src="/brand/wordmark.png" alt="" width={140} height={21} />
+        <img src="/brand/wordmark.png" alt="" width={140} height={21} decoding="async" />
       </Link>
 
       <div className={styles.account}>

@@ -10,7 +10,14 @@ export default function LoginPage() {
       <div className={styles.card}>
         <h1 className={styles.logo}>
           <Link href="/" aria-label="Pillmate 처음 화면">
-            <Image src="/brand/wordmark.png" alt="Pillmate" width={1200} height={183} priority />
+            <Image
+              unoptimized
+              src="/brand/wordmark.png"
+              alt="Pillmate"
+              width={1865}
+              height={284}
+              priority
+            />
           </Link>
         </h1>
         <p className={styles.lead}>

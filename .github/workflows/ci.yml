@@ -82,3 +82,26 @@ jobs:
 
       - name: Test
         run: python -m pytest -q tests/integration
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: 생성 타입이 openapi.json과 같은지 확인
+        run: npm run gen:api && git diff --exit-code src/api/pillmate-api.d.ts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm run test
+      - run: npm run build

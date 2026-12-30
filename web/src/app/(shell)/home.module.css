@@ -2,7 +2,7 @@
   max-width: 1120px;
   margin: 0 auto;
   min-height: 100dvh;
-  padding: var(--space-6) var(--space-6) var(--space-6) 80px;
+  padding: var(--space-6) var(--space-6) var(--space-6) 72px;
   display: grid;
   grid-template-rows: 1fr auto;
   gap: var(--space-6);
