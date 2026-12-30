@@ -1,5 +1,10 @@
-import { PagePlaceholder } from "@/components/PagePlaceholder";
+import { Suspense } from "react";
+import { GraphScreen } from "@/components/graph/GraphScreen";
 
 export default function GraphPage() {
-  return <PagePlaceholder title="상호작용 그래프 조회" issue="#169" />;
+  return (
+    <Suspense>
+      <GraphScreen />
+    </Suspense>
+  );
 }

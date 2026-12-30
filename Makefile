@@ -42,11 +42,10 @@ dev:  ## 백엔드를 호스트에서 실행 (DB는 make up-db, 설정은 config
 web:  ## DB + 백엔드(8001) + 웹(3000) 한 번에 띄우기 (Ctrl+C로 함께 종료)
 	$(COMPOSE) up -d --wait postgres neo4j
 	@[ -d web/node_modules ] || (cd web && npm install)
-	@echo "백엔드 http://127.0.0.1:8001 · 웹 http://localhost:3000 (첫 질문 전 엔진 예열 약 1분)"
+	@echo "backend http://127.0.0.1:8001 / web http://localhost:3000"
 	@trap 'kill 0' INT TERM EXIT; \
-	PILLMATE_ENV=local python run_local.py & \
 	(cd web && npm run dev) & \
-	wait
+	PILLMATE_ENV=local python run_local.py
 
 test:  ## 단위 테스트
 	python -m pytest -q
