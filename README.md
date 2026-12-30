@@ -39,6 +39,7 @@ curl http://localhost:8000/           # 백엔드 확인
 | --- | --- |
 | `make up` / `make down` | 전체 기동 / 중지 (데이터 유지) |
 | `make up-db` + `make dev` | DB만 Docker로 띄우고 백엔드는 호스트에서 실행 (`config/.env.local.example` → `config/.env.local`) |
+| `make web` | DB(Docker) + 백엔드(호스트, http://127.0.0.1:8001) + 웹(http://localhost:3000)을 한 번에. Ctrl+C로 함께 종료 |
 | `make restore` | S3 `gold/pgvector_dump/` 최신 덤프 → 로컬 pgvector. 같은 덤프면 건너뜀, `ARGS=--force`로 다시 |
 | `make graph` | S3 최신 silver → 로컬 Neo4j 재적재 |
 | `make app-db` | 로컬 회원 DB(`drug_app`) 생성·migration |
