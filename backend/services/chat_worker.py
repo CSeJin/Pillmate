@@ -32,7 +32,10 @@ def _run(pipe, state, content):
         bundle, _ = create_chat(replace(load_config(), show_reasoning=False, enable_agent_trace=False))
         bundle.session = dict_to_session(state)
         bundle.agent._last_pipeline_result = decode(state.get('_pipeline_result'))
-        updated, reply, debug, sources, trace = send_message(bundle, content)
+        from agents.core import progress
+        with progress.use_sink(lambda event: pipe.send({'progress': event})):   # 진행 표시 (#168)
+            progress.stage('start')
+            updated, reply, debug, sources, trace = send_message(bundle, content)
         updated.session.has_recommendation = updated.agent._last_pipeline_result is not None
         saved_state = session_to_dict(updated.session)
         saved_state['_pipeline_result'] = encode(updated.agent._last_pipeline_result)
@@ -49,7 +52,8 @@ def _run(pipe, state, content):
         pipe.close()
 
 
-def run_turn(state, content, timeout=120):
+def run_turn(state, content, timeout=120, on_progress=None):
+    """엔진을 별도 프로세스에서 돌린다. on_progress는 진행 이벤트(agents.core.progress)를 받는다."""
     if not _capacity.acquire(blocking=False):
         raise HTTPException(503, {'code': 'failed', 'message': '상담 서버가 사용 중입니다. 잠시 후 다시 실행해주세요.'})
     ctx = multiprocessing.get_context('spawn')
@@ -61,10 +65,18 @@ def run_turn(state, content, timeout=120):
         process.start()
         started = True
         send.close()
-        if not receive.poll(max(0, deadline-time.monotonic())):
-            logging.getLogger(__name__).warning('Diagnosis worker timeout: limit=%ss', timeout)
-            raise HTTPException(504, {'code': 'failed', 'message': f'{timeout}초 안에 상담을 완료하지 못했습니다. 다시 실행해주세요.'})
-        result = receive.recv()
+        while True:
+            if not receive.poll(max(0, deadline-time.monotonic())):
+                logging.getLogger(__name__).warning('Diagnosis worker timeout: limit=%ss', timeout)
+                raise HTTPException(504, {'code': 'failed', 'message': f'{timeout}초 안에 상담을 완료하지 못했습니다. 다시 실행해주세요.'})
+            result = receive.recv()
+            if 'progress' not in result:
+                break
+            if on_progress:
+                try:
+                    on_progress(result['progress'])
+                except Exception:
+                    pass
         if result.get('error'):
             raise HTTPException(502, {'code': 'failed', 'message': '상담 응답 생성에 실패했습니다.'})
         return result

@@ -284,6 +284,20 @@
             "title": "Message Id",
             "type": "string"
           },
+          "progress": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressEvent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
           "reasoning_trace": {
             "anyOf": [
               {
@@ -1361,6 +1375,112 @@
         "title": "ProfileUpdate",
         "type": "object"
       },
+      "ProgressEvent": {
+        "additionalProperties": true,
+        "description": "답변을 만드는 동안의 진행 이벤트 (#168, agents/core/progress.py)",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "type": {
+            "enum": [
+              "stage",
+              "step"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "elapsed_ms"
+        ],
+        "title": "ProgressEvent",
+        "type": "object"
+      },
       "Recommendation": {
         "additionalProperties": true,
         "properties": {
@@ -2011,6 +2131,56 @@
           }
         },
         "summary": "Predict Symptom"
+      }
+    },
+    "/api/diagnosis/progress/{client_request_id}": {
+      "get": {
+        "description": "답변을 만드는 동안의 진행 이벤트 (#168). 같은 API 프로세스에서 처리 중인 요청만 보인다.",
+        "operationId": "diagnosis_progress_api_diagnosis_progress__client_request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diagnosis Progress"
       }
     },
     "/api/diagnosis/{chat_id}": {

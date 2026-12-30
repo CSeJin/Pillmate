@@ -45,14 +45,20 @@ export async function loadAllMessages(chatId: string): Promise<StoredMessage[]> 
   return out;
 }
 
-export function replyFromMetadata(content: string, metadata?: Record<string, unknown> | null) {
+export function replyFromMetadata(
+  content: string,
+  metadata?: Record<string, unknown> | null,
+): ReplyView {
   const meta = (metadata ?? {}) as Partial<ReplyView>;
   return {
     content,
     data_sources: meta.data_sources ?? null,
     action: meta.action ?? null,
     data_version: meta.data_version ?? null,
-  } satisfies ReplyView;
+    reasoning_trace: meta.reasoning_trace ?? null,
+    details_omitted: meta.details_omitted ?? null,
+    progress: meta.progress ?? null,
+  };
 }
 
 export function toUiMessages(rows: StoredMessage[]): UiMessage[] {
@@ -69,6 +75,9 @@ export function replyFromResponse(res: ChatReply): ReplyView {
     data_sources: res.data_sources ?? null,
     action: res.action ?? null,
     data_version: res.data_version ?? null,
+    reasoning_trace: res.reasoning_trace ?? null,
+    details_omitted: res.details_omitted ?? null,
+    progress: res.progress ?? null,
   };
 }
 

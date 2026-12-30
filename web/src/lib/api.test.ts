@@ -85,13 +85,25 @@ describe("request", () => {
     expect((await errorOf(request("/api/x"))).kind).toBe("timeout");
   });
 
-  it("본문 없는 5xx는 기본 문장", async () => {
-    fetchMock.mockResolvedValue(new Response("oops", { status: 502 }));
-    const error = await errorOf(request("/api/x"));
+  it("JSON이 아닌 5xx는 백엔드 연결 실패(Next 프록시 ECONNREFUSED)", async () => {
+    fetchMock.mockResolvedValue(new Response("Internal Server Error", { status: 500 }));
+    const error = await errorOf(request("/api/auth/login"));
     expect([error.kind, error.message]).toEqual([
-      "server",
-      "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+      "unreachable",
+      "백엔드 서버에 연결할 수 없습니다. 백엔드가 켜져 있는지 확인해 주세요.",
     ]);
+  });
+
+  it("백엔드가 JSON으로 답한 500은 server", async () => {
+    fetchMock.mockResolvedValue(
+      json(500, {
+        detail: {
+          code: "server_error",
+          message: "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+        },
+      }),
+    );
+    expect((await errorOf(request("/api/x"))).kind).toBe("server");
   });
 
   it("연결 실패는 network", async () => {

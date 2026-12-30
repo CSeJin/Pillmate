@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from typing import Callable, List, Optional
 
+from agents.core import progress
 from agents.core.agent_trace import AgentStep, format_agent_trace
 from agents.conversation.clarification_agent import generate_clarifying_questions
 from agents.core.config import AppConfig, load_config
@@ -263,6 +264,7 @@ def run_enhanced_pipeline_core(
         )
 
     # --- Retrieval Agent ---
+    progress.stage("retrieval")
     _t0 = time.perf_counter()
     retrieved, retrieval_backend, retrieval_notes = retrieve_candidates(
         user_input,
@@ -327,6 +329,7 @@ def run_enhanced_pipeline_core(
     )
 
     # --- Reranker ---
+    progress.stage("rerank")
     _t0 = time.perf_counter()
 
     def _rerank(batch):
@@ -374,6 +377,7 @@ def run_enhanced_pipeline_core(
     )
 
     # --- Recommendation Agent ---
+    progress.stage("recommend")
     _t0 = time.perf_counter()
     decision = decide_recommendations(reranked, max_recommendations=top_k)
     recommendation_ms = int((time.perf_counter() - _t0) * 1000)

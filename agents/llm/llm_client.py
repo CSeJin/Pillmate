@@ -10,6 +10,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from agents.core import progress
 from agents.core.config import load_project_env
 from agents.llm.prompts import CONVERSATION_SYSTEM_PROMPT
 
@@ -140,6 +141,7 @@ def chat_completion(purpose: str, **kwargs):
     """OpenAI chat.completions.create 공용 호출. 성공·실패를 기록하고, 실패는 다시 던진다."""
     kwargs["model"] = kwargs.get("model") or llm_model()
     _adapt_params(kwargs)
+    progress.stage(f"llm:{purpose}")   # 채팅 화면 진행 표시 (#168)
     t0 = time.perf_counter()
     try:
         try:

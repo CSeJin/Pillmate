@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from agents.core.config import load_project_env
@@ -50,6 +51,14 @@ async def lifespan(app):
 
 
 app = FastAPI(title="의약품 통합 헬스케어 서버", lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """처리하지 못한 오류도 JSON으로 (#168). 웹은 JSON이 아닌 5xx를 '백엔드에 연결할 수 없음'(프록시 실패)으로 본다."""
+    logging.getLogger("pillmate.api").exception("Unhandled error: %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": {"code": "server_error",
+                                                             "message": "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."}})
 
 
 @app.middleware('http')

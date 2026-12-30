@@ -210,6 +210,20 @@ class ChatAction(Loose):
     cited_products: List[CitedProduct] = []
 
 
+class ProgressEvent(Loose):
+    """답변을 만드는 동안의 진행 이벤트 (#168, agents/core/progress.py)"""
+    type: Literal["stage", "step"]
+    seq: int
+    elapsed_ms: int
+    stage: Optional[str] = None
+    label: Optional[str] = None
+    step_id: Optional[str] = None
+    agent: Optional[str] = None
+    status: Optional[str] = None
+    summary: Optional[str] = None
+    duration_ms: Optional[int] = None
+
+
 class ChatReply(Loose):
     role: Literal["ai"]
     content: str = Field(description="마크다운 답변. 구조화 필드가 없는 응답도 이것만으로 보여 줄 수 있다")
@@ -221,3 +235,4 @@ class ChatReply(Loose):
     debug_trace: Optional[str] = None
     reasoning_trace: Optional[Dict[str, Any]] = None
     details_omitted: Optional[bool] = None
+    progress: Optional[List[ProgressEvent]] = None

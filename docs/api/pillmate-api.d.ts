@@ -158,6 +158,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/diagnosis/progress/{client_request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnosis Progress
+         * @description 답변을 만드는 동안의 진행 이벤트 (#168). 같은 API 프로세스에서 처리 중인 요청만 보인다.
+         */
+        get: operations["diagnosis_progress_api_diagnosis_progress__client_request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/diagnosis/{chat_id}": {
         parameters: {
             query?: never;
@@ -461,6 +481,8 @@ export interface components {
             details_omitted?: boolean | null;
             /** Message Id */
             message_id: string;
+            /** Progress */
+            progress?: components["schemas"]["ProgressEvent"][] | null;
             /** Reasoning Trace */
             reasoning_trace?: {
                 [key: string]: unknown;
@@ -906,6 +928,37 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * ProgressEvent
+         * @description 답변을 만드는 동안의 진행 이벤트 (#168, agents/core/progress.py)
+         */
+        ProgressEvent: {
+            /** Agent */
+            agent?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Label */
+            label?: string | null;
+            /** Seq */
+            seq: number;
+            /** Stage */
+            stage?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Step Id */
+            step_id?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "stage" | "step";
+        } & {
+            [key: string]: unknown;
+        };
         /** Recommendation */
         Recommendation: {
             /**
@@ -1293,6 +1346,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatReply"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnosis_progress_api_diagnosis_progress__client_request_id__get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                client_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -9,6 +9,8 @@ import type { components } from "@/api/pillmate-api";
 export type ChatReply = components["schemas"]["ChatReply"];
 export type ChatRequest = components["schemas"]["ChatRequest"];
 export type Member = { id: string; email: string; csrf_token: string };
+export type ProgressEvent = components["schemas"]["ProgressEvent"];
+export type ProgressState = { known: boolean; done: boolean; events: ProgressEvent[] };
 
 export type ApiErrorKind =
   | "unauthorized" // 401: 로그인 필요·만료
@@ -19,6 +21,7 @@ export type ApiErrorKind =
   | "rate_limited" // 429
   | "bad_request" // 400·404·422
   | "network" // 연결 실패
+  | "unreachable" // 웹 서버가 백엔드에 닿지 못함 (프록시 실패: JSON이 아닌 5xx)
   | "server"; // 그 밖의 5xx
 
 export const DEFAULT_MESSAGES: Record<ApiErrorKind, string> = {
@@ -30,6 +33,7 @@ export const DEFAULT_MESSAGES: Record<ApiErrorKind, string> = {
   rate_limited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   bad_request: "입력 내용을 확인해 주세요.",
   network: "서버에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.",
+  unreachable: "백엔드 서버에 연결할 수 없습니다. 백엔드가 켜져 있는지 확인해 주세요.",
   server: "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
 
@@ -123,6 +127,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   try {
     detail = ((await response.json()) as { detail?: Detail }).detail;
   } catch {
+    // 백엔드는 처리 못 한 오류도 JSON으로 답한다. JSON이 아닌 5xx는 Next 프록시가 백엔드에 닿지 못한 것
+    if (response.status >= 500) {
+      throw new ApiError("unreachable", response.status, DEFAULT_MESSAGES.unreachable);
+    }
     detail = undefined;
   }
   const { message, code } = parseDetail(detail);
@@ -142,4 +150,10 @@ export const api = {
       timeoutMs: DIAGNOSIS_TIMEOUT_MS,
       signal,
     }),
+  /** 답변을 만드는 동안의 진행 이벤트 (after 이후만) */
+  progress: (clientRequestId: string, after = 0, signal?: AbortSignal) =>
+    request<ProgressState>(
+      `/api/diagnosis/progress/${encodeURIComponent(clientRequestId)}?after=${after}`,
+      { timeoutMs: 5_000, signal },
+    ),
 };

@@ -1,0 +1,154 @@
+.panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: min(400px, 100vw);
+  overflow-y: auto;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  box-shadow: -4px 0 16px rgb(0 0 0 / 8%);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.head button {
+  border: none;
+  background: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.panel h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 0.95rem;
+}
+
+.timeline,
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.timeline li {
+  display: grid;
+  grid-template-columns: 1.2em 1fr auto;
+  gap: var(--space-2);
+  font-size: 0.9rem;
+}
+
+.stage .what {
+  font-weight: 600;
+}
+
+.icon {
+  color: var(--color-primary);
+  text-align: center;
+}
+
+[aria-current="step"] .icon {
+  display: inline-block;
+  animation: spin 1.2s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.time,
+.muted {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.steps li {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+}
+
+.steps summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.stepName {
+  font-weight: 600;
+}
+
+.stepSummary {
+  flex-basis: 100%;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.status {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  background: var(--risk-ok-bg);
+  color: var(--risk-ok-fg);
+}
+
+.status-warning {
+  background: var(--risk-moderate-bg);
+  color: var(--risk-moderate-fg);
+}
+
+.status-failed {
+  background: var(--risk-high-bg);
+  color: var(--risk-high-fg);
+}
+
+.status-skipped {
+  background: var(--risk-unknown-bg);
+  color: var(--risk-unknown-fg);
+}
+
+.detail {
+  margin-top: var(--space-2);
+}
+
+.detailLabel {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.detail pre {
+  margin: 2px 0 0;
+  padding: var(--space-2);
+  max-height: 240px;
+  overflow: auto;
+  background: var(--color-bg);
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.disclaimer {
+  margin-top: var(--space-4);
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}

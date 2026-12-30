@@ -56,7 +56,7 @@ def test_value_sets_are_fixed():
 def test_field_names_are_fixed():
     assert set(S.ChatReply.model_fields) == {"role", "content", "message_id", "user_message_id", "data_version",
                                              "data_sources", "action", "debug_trace", "reasoning_trace",
-                                             "details_omitted"}
+                                             "details_omitted", "progress"}
     assert set(S.DataSources.model_fields) >= {"drug_check", "recommendation", "emergency", "navigation",
                                                "pharmacy_search"}
     assert set(S.Recommendation.model_fields) == {"layout", "status", "symptoms", "candidates", "limit_notice",

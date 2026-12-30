@@ -20,6 +20,10 @@ export type ReplyView = {
   data_sources?: DataSources | null;
   action?: ChatAction | null;
   data_version?: string | null;
+  /** 동작 과정 (#168): Reasoning Trace와 진행 이벤트. 길면 서버가 trace를 빼고 details_omitted */
+  reasoning_trace?: Record<string, unknown> | null;
+  details_omitted?: boolean | null;
+  progress?: S["ProgressEvent"][] | null;
 };
 
 /** 식약처 의약품안전나라 제품 상세 */

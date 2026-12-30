@@ -17,6 +17,7 @@
 | `data_sources` | object \| null | 응답 종류별 구조화 필드 (아래 표) |
 | `action` | object \| 없음 | 화면 이동 (「6. 화면 이동」) |
 | `debug_trace` · `reasoning_trace` | | 디버그용. 응답이 16,000자를 넘으면 빠지고 `details_omitted: true` |
+| `progress` | object[] \| 없음 | 답변을 만드는 동안의 진행 이벤트 (#168). `type`(`stage`·`step`), `seq`, `elapsed_ms`, stage면 `stage`·`label`, step이면 `step_id`·`agent`·`status`·`summary`·`duration_ms`. 처리 중에는 `GET /api/diagnosis/progress/{client_request_id}?after=<seq>` → {`known`, `done`, `events`} (같은 API 프로세스만) |
 
 `data_sources`에 어떤 키가 있는지로 응답 종류를 고른다.
 

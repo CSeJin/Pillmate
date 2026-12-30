@@ -16,6 +16,7 @@ from agents.pipeline.drug_typo import unrecognized_operands
 from agents.pipeline.evidence_text import tidy_evidence, window
 from agents.conversation.followup import followup_unrecognized
 from agents.conversation.response_payload import emergency_payload
+from agents.core import progress
 from agents.core.reasoning_trace import ReasoningTraceCollector
 from agents.conversation.service_router import (
     EmergencySignal,
@@ -1191,6 +1192,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     age_flag = bool(age is not None and (age >= 65 or age < 19))   # 노인·소아 제한 (#56)
     pregnant_flag = any(_PREGNANT_RE.search(c or "") for c in conditions)   # 임부 제한도 복용약 없이 조회한다 (#55)
     if current or age_flag or pregnant_flag:
+        progress.stage("interaction")
         gstatus, gfind, grestr, gnote, current_products, graph_target = _graph_check(config, current, main, age, pregnant=pregnant_flag)
     else:
         gstatus, gfind, grestr, gnote, current_products, graph_target = "skipped", [], [], "복용 중인 약 없음", [], None

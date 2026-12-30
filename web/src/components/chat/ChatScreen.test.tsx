@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HIGH, ds } from "./fixtures";
@@ -27,9 +27,13 @@ const answer = (extra: Record<string, unknown> = {}) =>
     ...extra,
   });
 
-function route(diagnosis: () => Promise<Response> | Response) {
+function route(
+  diagnosis: () => Promise<Response> | Response,
+  progress: (path: string) => Response = () => json(200, { known: false, done: false, events: [] }),
+) {
   fetchMock.mockImplementation(async (input, init) => {
     const path = String(input);
+    if (path.startsWith("/api/diagnosis/progress/")) return progress(path);
     if (path === "/api/chats" && init?.method === "POST")
       return json(201, { id: "c1", title: "t" });
     if (path.startsWith("/api/chats?") || path === "/api/chats")
@@ -99,7 +103,7 @@ describe("채팅 화면", () => {
     route(() => new Promise<Response>((resolve) => (release = resolve)));
     render(<ChatScreen />);
     await send("두통");
-    expect(await screen.findByRole("status")).toHaveTextContent("답변을 만드는 중");
+    expect(await screen.findByRole("status")).toHaveTextContent("답변을 준비하는 중");
     expect(screen.getByRole("button", { name: "보내기" })).toBeDisabled();
     await act(async () => release(await answer()));
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
@@ -130,5 +134,68 @@ describe("채팅 화면", () => {
         timeout: AUTO_NAVIGATE_DELAY_MS + 1000,
       },
     );
+  });
+
+  it("진행 한 줄이 지금 하는 일을 보여 주고, 누르면 오른쪽 패널, 답변 뒤에는 Reasoning Trace", async () => {
+    let release: (r: Response) => void = () => {};
+    const events = [
+      { type: "stage", stage: "start", label: "질문을 이해하는 중", seq: 1, elapsed_ms: 10 },
+      {
+        type: "step",
+        step_id: "query_analysis",
+        agent: "Query Agent",
+        status: "success",
+        summary: "약 이름 2개",
+        duration_ms: 5,
+        seq: 2,
+        elapsed_ms: 40,
+      },
+      {
+        type: "stage",
+        stage: "interaction",
+        label: "약물 상호작용·환자군 제한을 확인하는 중",
+        seq: 3,
+        elapsed_ms: 60,
+      },
+    ];
+    route(
+      () => new Promise<Response>((resolve) => (release = resolve)),
+      (path) =>
+        json(200, { known: true, done: false, events: path.endsWith("after=0") ? events : [] }),
+    );
+    render(<ChatScreen />);
+    await send("와파린 먹는데 이부프로펜 먹어도 돼요?");
+    const line = await screen.findByRole("status");
+    await waitFor(() => expect(line).toHaveTextContent("약물 상호작용·환자군 제한을 확인하는 중"));
+    await userEvent.click(within(line).getByRole("button"));
+    const panel = screen.getByRole("complementary", { name: "동작 과정" });
+    expect(panel).toHaveTextContent("질문 분석");
+    expect(panel).toHaveTextContent("약 이름 2개");
+
+    const trace = {
+      duration_ms: 3200,
+      disclaimer: "본 Trace는 시스템이 실제 수행한 검색·판정·검증 단계를 기록합니다.",
+      steps: [
+        {
+          step_id: "safety_agent",
+          agent: "Interaction / Safety",
+          status: "warning",
+          summary: "상호작용 1건 → 위험도 high",
+          duration_ms: 120,
+          decision: { risk_level: "high" },
+        },
+      ],
+    };
+    await act(async () => release(await answer({ reasoning_trace: trace, progress: events })));
+    // 패널은 방금 답변의 과정으로 바뀐다
+    const done = await screen.findByRole("region", { name: "Reasoning Trace" });
+    expect(done).toHaveTextContent("안전성·응급 신호 확인");
+    expect(done).toHaveTextContent("상호작용 1건 → 위험도 high");
+    expect(done).toHaveTextContent("실제 수행한");
+    const toggle = screen.getByRole("button", { name: /동작 과정 보기\s*· 1단계 · 3.2초/ });
+    await userEvent.click(toggle);
+    expect(screen.queryByRole("complementary", { name: "동작 과정" })).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByRole("complementary", { name: "동작 과정" })).toBeVisible();
   });
 });

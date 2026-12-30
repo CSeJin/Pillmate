@@ -61,7 +61,7 @@ def claim(cursor, chat, client_id, payload_hash):
 def display_metadata(metadata):
     """Drop only optional trace fields as whole objects, never truncate JSON/text."""
     result = dict(metadata)
-    for optional in ('debug_trace', 'reasoning_trace'):
+    for optional in ('debug_trace', 'reasoning_trace', 'progress'):
         if len(json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False)) <= 16000:
             break
         if optional in result:

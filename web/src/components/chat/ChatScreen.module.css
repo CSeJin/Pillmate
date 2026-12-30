@@ -190,3 +190,50 @@
     max-width: 85%;
   }
 }
+
+/* 동작 과정 한 줄 (#168): 누르면 오른쪽 패널 */
+.activity {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.activity:hover,
+.activity[aria-expanded="true"] {
+  background: var(--color-secondary);
+  color: var(--color-text);
+}
+
+.running {
+  color: var(--color-text);
+}
+
+.spinner {
+  display: inline-block;
+  animation: spin 1.2s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.activityMeta {
+  color: var(--color-muted);
+}
+
+@media (min-width: 769px) {
+  .withPanel {
+    padding-right: calc(400px + var(--space-4));
+  }
+}
