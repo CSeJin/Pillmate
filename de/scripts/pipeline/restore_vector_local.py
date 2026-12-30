@@ -22,7 +22,7 @@ config/.env의 PG_*가 EC2를 가리키는 상태로 잘못 실행해도 공용 
 사용:
   python pipeline/restore_vector_local.py                 # 최신 덤프
   python pipeline/restore_vector_local.py --dry-run       # 고른 덤프·접속만 확인
-  python pipeline/restore_vector_local.py --dump-key gold/pgvector_dump/2026-10-22/drug_rag_v3.dump --force
+  python pipeline/restore_vector_local.py --dump-key gold/pgvector_dump/YYYY-MM-DD/파일이름.dump --force
   python pipeline/restore_vector_local.py --dump-file /cache/drug_rag_v3.dump
 """
 from __future__ import annotations
@@ -182,6 +182,18 @@ def download(dump_key: str, cache_dir: Path) -> Path:
     return path
 
 
+def resolve_dump_key(dump_key: str | None, keys: list[str] | None = None) -> str:
+    """dump_key가 비어 있으면 S3 최신 덤프 (publish_vector.py·drug_rag_publish DAG가 함께 씀, #166)."""
+    if (dump_key or "").strip():
+        return dump_key.strip()
+    if keys is not None:
+        key = pick_latest_dump(keys)
+        if not key:
+            raise SystemExit(f"S3에 덤프가 없습니다: {DUMP_PREFIX}YYYY-MM-DD/*.dump")
+        return key
+    return latest_dump_key()
+
+
 def latest_dump_key() -> str:
     from utils_s3 import list_keys
     key = pick_latest_dump(list_keys(DUMP_PREFIX))
@@ -193,7 +205,7 @@ def latest_dump_key() -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="S3 gold 덤프 → 로컬 pgvector 복원")
     src = ap.add_mutually_exclusive_group()
-    src.add_argument("--dump-key", help="예: gold/pgvector_dump/2026-10-22/drug_rag_v3.dump (기본: 최신)")
+    src.add_argument("--dump-key", help="예: gold/pgvector_dump/YYYY-MM-DD/파일이름.dump (기본: 최신)")
     src.add_argument("--dump-file", type=Path, help="이미 받은 덤프 파일 (S3 접속 안 함)")
     ap.add_argument("--cache-dir", type=Path, default=Path(os.getenv("DUMP_CACHE_DIR", ".cache/dumps")))
     ap.add_argument("--min-total", type=int, default=200_000)

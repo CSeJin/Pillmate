@@ -1,12 +1,12 @@
 """
 [PIPELINE] 공용 벡터 서버(EC2) 교체: S3 덤프 → PostgreSQL 15 + pgvector
 =====
-2026-10-22에 손으로 했던 교체 절차를 그대로 자동화합니다.
+처음 손으로 했던 교체 절차를 그대로 자동화합니다.
 
-  1. S3 덤프 확인 + 1시간짜리 다운로드 링크 생성 (EC2에는 AWS 키를 두지 않음)
+  1. 덤프 고르기(--dump-key, 비우면 S3 최신) + 1시간짜리 다운로드 링크 생성 (EC2에는 AWS 키를 두지 않음)
   2. SSH 접속 → 디스크 여유 확인 → 덤프 다운로드 → 덤프에 drug_documents_v2가 있는지 확인
   3. 기존 drug_documents_v2 삭제 → pg_restore (이 동안 약 10분 검색 중단)
-  4. 소유자 airflow, 조회 권한 drug_reader, ANALYZE
+  4. 소유자 airflow, 조회 권한 drug_reader, ANALYZE, 테이블 주석에 덤프 키 기록 (API 응답 data_version)
   5. doc_type별 건수 확인 → 덤프 파일 삭제
 
 필요한 환경변수 (config/.env)
@@ -15,8 +15,8 @@
   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / S3_BUCKET
 
 사용:
-  python pipeline/publish_vector.py --dump-key gold/pgvector_dump/2026-10-22/drug_rag_v3.dump --dry-run
-  python pipeline/publish_vector.py --dump-key gold/pgvector_dump/2026-10-22/drug_rag_v3.dump
+  python pipeline/publish_vector.py --dry-run                 # S3 최신 덤프로 확인만
+  python pipeline/publish_vector.py --dump-key gold/pgvector_dump/YYYY-MM-DD/파일이름.dump
 """
 import argparse
 import os
@@ -30,6 +30,8 @@ import paramiko
 from loguru import logger
 from utils_s3 import get_s3_client, BUCKET  # noqa: E402
 from vector_tools import PERMIT_OTC_INDEX_SQL  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from restore_vector_local import COMMENT_PREFIX, resolve_dump_key  # noqa: E402
 
 TABLE = "drug_documents_v2"
 DOC_TYPES = {"drug_caution", "drug_efficacy", "drug_permit", "drug_side_effect", "drug_usage",
@@ -62,9 +64,21 @@ class Remote:
         self.c.close()
 
 
+def comment_sql(dump_key: str) -> str:
+    """테이블 주석에 덤프 키를 남긴다 (restore_vector_local.py와 같은 형식)."""
+    literal = "'" + (COMMENT_PREFIX + dump_key).replace("'", "''") + "'"
+    return f"COMMENT ON TABLE {TABLE} IS {literal};"
+
+
+def current_comment(r, port: int) -> str:
+    if r.psql(port, f"SELECT to_regclass('public.{TABLE}') IS NOT NULL").strip() != "t":
+        return ""
+    return r.psql(port, f"SELECT coalesce(obj_description('public.{TABLE}'::regclass, 'pg_class'), '')").strip()
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dump-key", required=True, help="예: gold/pgvector_dump/2026-10-22/drug_rag_v3.dump")
+    ap.add_argument("--dump-key", default="", help="gold/pgvector_dump/YYYY-MM-DD/파일이름.dump (비우면 S3 최신)")
     ap.add_argument("--host", default=os.getenv("EC2_HOST"))
     ap.add_argument("--user", default=os.getenv("EC2_USER", "ubuntu"))
     ap.add_argument("--key", default=os.getenv("EC2_SSH_KEY_PATH"))
@@ -78,7 +92,10 @@ def main():
     if not Path(args.key).exists():
         sys.exit(f"SSH 키 파일이 없습니다: {args.key} → config/ec2.pem 으로 복사하세요")
 
-    # 1. 덤프 확인 + 다운로드 링크
+    # 1. 덤프 고르기 + 확인 + 다운로드 링크
+    picked = not args.dump_key.strip()
+    args.dump_key = resolve_dump_key(args.dump_key)
+    logger.info(f"덤프 키: {args.dump_key}" + (" (dump_key 비어 있음 → S3 최신)" if picked else ""))
     s3 = get_s3_client()
     size = s3.head_object(Bucket=BUCKET, Key=args.dump_key)["ContentLength"]
     url = s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": args.dump_key}, ExpiresIn=3600)
@@ -94,7 +111,7 @@ def main():
             raise RuntimeError("디스크 여유가 부족합니다 → 볼륨을 늘리거나 v1 테이블(drug_documents)을 정리하세요")
         before = r.psql(args.port, f"SELECT count(*) FROM {TABLE}") if r.psql(
             args.port, f"SELECT to_regclass('public.{TABLE}') IS NOT NULL").strip() == "t" else "0"
-        logger.info(f"  현재 {TABLE}: {int(before):,}건")
+        logger.info(f"  현재 {TABLE}: {int(before):,}건, 주석: {current_comment(r, args.port) or '없음'}")
         if args.dry_run:
             logger.info("🔎 dry-run: 접속·디스크·덤프 확인 완료 (교체하지 않음)")
             return
@@ -117,6 +134,7 @@ def main():
         # 덤프에 없는 검색용 부분 인덱스 (#90). 9.8천 행이라 수십 초
         r.psql(args.port, f"SET maintenance_work_mem = '256MB'; {PERMIT_OTC_INDEX_SQL};", timeout=1800)
         r.psql(args.port, f"ANALYZE {TABLE};")
+        r.psql(args.port, comment_sql(args.dump_key))   # API 응답 data_version의 근거 (#166)
         logger.info(f"  ✅ 교체 완료 ({(time.time() - t0) / 60:.1f}분)")
 
         # 5. 확인

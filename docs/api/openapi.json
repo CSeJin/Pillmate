@@ -1,0 +1,2404 @@
+{
+  "components": {
+    "schemas": {
+      "Candidate": {
+        "additionalProperties": true,
+        "properties": {
+          "caution_causes": {
+            "default": [],
+            "items": {
+              "enum": [
+                "current_drug",
+                "condition",
+                "allergy"
+              ],
+              "type": "string"
+            },
+            "title": "Caution Causes",
+            "type": "array"
+          },
+          "discussed_overlap": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DiscussedOverlap"
+            },
+            "title": "Discussed Overlap",
+            "type": "array"
+          },
+          "dosage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dosage"
+          },
+          "indications": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indications"
+          },
+          "ingredients": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "item_seq": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Seq"
+          },
+          "matched_symptoms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Symptoms",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "risk_level": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "warnings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warnings"
+          }
+        },
+        "required": [
+          "rank",
+          "name",
+          "risk_level"
+        ],
+        "title": "Candidate",
+        "type": "object"
+      },
+      "ChatAction": {
+        "additionalProperties": true,
+        "properties": {
+          "auto_navigate": {
+            "default": false,
+            "title": "Auto Navigate",
+            "type": "boolean"
+          },
+          "auto_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Search"
+          },
+          "cited_products": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CitedProduct"
+            },
+            "title": "Cited Products",
+            "type": "array"
+          },
+          "fallback_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Query"
+          },
+          "kind": {
+            "enum": [
+              "pharmacies",
+              "interactions"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "search_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current_location",
+                  "query"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Mode"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "const": "graph",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ChatAction",
+        "type": "object"
+      },
+      "ChatReply": {
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "content": {
+            "description": "마크다운 답변. 구조화 필드가 없는 응답도 이것만으로 보여 줄 수 있다",
+            "title": "Content",
+            "type": "string"
+          },
+          "data_sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "data_version": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "공개본 데이터 기준일. 모르면 null",
+            "title": "Data Version"
+          },
+          "debug_trace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debug Trace"
+          },
+          "details_omitted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details Omitted"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "reasoning_trace": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Trace"
+          },
+          "role": {
+            "const": "ai",
+            "title": "Role",
+            "type": "string"
+          },
+          "user_message_id": {
+            "title": "User Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "content",
+          "message_id",
+          "user_message_id"
+        ],
+        "title": "ChatReply",
+        "type": "object"
+      },
+      "ChatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "chat_id": {
+            "format": "uuid",
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "client_request_id": {
+            "format": "uuid",
+            "title": "Client Request Id",
+            "type": "string"
+          },
+          "confirm_profile": {
+            "default": false,
+            "title": "Confirm Profile",
+            "type": "boolean"
+          },
+          "content": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "chat_id",
+          "client_request_id"
+        ],
+        "title": "ChatRequest",
+        "type": "object"
+      },
+      "CitedProduct": {
+        "additionalProperties": true,
+        "properties": {
+          "item_seq": {
+            "title": "Item Seq",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "target"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "item_seq",
+          "name"
+        ],
+        "title": "CitedProduct",
+        "type": "object"
+      },
+      "ConsentUpdate": {
+        "properties": {
+          "consents": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Consents",
+            "type": "object"
+          }
+        },
+        "required": [
+          "consents"
+        ],
+        "title": "ConsentUpdate",
+        "type": "object"
+      },
+      "Credentials": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "Credentials",
+        "type": "object"
+      },
+      "DataSources": {
+        "additionalProperties": true,
+        "properties": {
+          "drug_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DrugCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "emergency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Emergency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "navigation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Navigation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "pharmacy_search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PharmacySearch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Recommendation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval"
+          },
+          "retrieval_hit_sources": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Retrieval Hit Sources",
+            "type": "array"
+          },
+          "safety": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety"
+          },
+          "safety_backends": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Safety Backends",
+            "type": "array"
+          }
+        },
+        "title": "DataSources",
+        "type": "object"
+      },
+      "DeleteAccount": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "DeleteAccount",
+        "type": "object"
+      },
+      "DiscussedOverlap": {
+        "additionalProperties": true,
+        "properties": {
+          "drug": {
+            "title": "Drug",
+            "type": "string"
+          },
+          "ingredients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          }
+        },
+        "required": [
+          "drug",
+          "ingredients"
+        ],
+        "title": "DiscussedOverlap",
+        "type": "object"
+      },
+      "DrugCheck": {
+        "additionalProperties": true,
+        "properties": {
+          "cited_products": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CitedProduct"
+            },
+            "title": "Cited Products",
+            "type": "array"
+          },
+          "conditional_restrictions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Restriction"
+            },
+            "title": "Conditional Restrictions",
+            "type": "array"
+          },
+          "current": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "current_stated": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Current Stated",
+            "type": "array"
+          },
+          "drug_names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Drug Names",
+            "type": "array"
+          },
+          "evidence": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LabelEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "findings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "graph_status": {
+            "enum": [
+              "success",
+              "failed",
+              "warning",
+              "skipped"
+            ],
+            "title": "Graph Status",
+            "type": "string"
+          },
+          "interaction_only": {
+            "default": false,
+            "title": "Interaction Only",
+            "type": "boolean"
+          },
+          "layout": {
+            "const": "verdict",
+            "title": "Layout",
+            "type": "string"
+          },
+          "products": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ProductRef"
+            },
+            "title": "Products",
+            "type": "array"
+          },
+          "restrictions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Restriction"
+            },
+            "title": "Restrictions",
+            "type": "array"
+          },
+          "risk_label": {
+            "enum": [
+              "금기",
+              "높음",
+              "보통",
+              "확인 불가",
+              "OK"
+            ],
+            "title": "Risk Label",
+            "type": "string"
+          },
+          "risk_level": {
+            "enum": [
+              "high",
+              "moderate",
+              "unknown",
+              "low"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "unrecognized": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unrecognized",
+            "type": "array"
+          },
+          "verdict_available": {
+            "title": "Verdict Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "layout",
+          "risk_level",
+          "risk_label",
+          "verdict_available",
+          "graph_status",
+          "target"
+        ],
+        "title": "DrugCheck",
+        "type": "object"
+      },
+      "DrugInteractionGraphRequest": {
+        "properties": {
+          "age": {
+            "anyOf": [
+              {
+                "maximum": 150.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "drug_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Drug Ids",
+            "type": "array"
+          },
+          "drug_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Drug Names",
+            "type": "array"
+          },
+          "dur_only_subgraph": {
+            "default": false,
+            "title": "Dur Only Subgraph",
+            "type": "boolean"
+          },
+          "include_ingredient_nodes": {
+            "default": true,
+            "title": "Include Ingredient Nodes",
+            "type": "boolean"
+          },
+          "pregnant": {
+            "default": false,
+            "title": "Pregnant",
+            "type": "boolean"
+          }
+        },
+        "title": "DrugInteractionGraphRequest",
+        "type": "object"
+      },
+      "Emergency": {
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "actions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "drug_recommendation": {
+            "const": "blocked",
+            "title": "Drug Recommendation",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "critical",
+                  "urgent",
+                  "caution"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "signals": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Signals",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "router",
+              "followup",
+              "pipeline"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "drug_recommendation",
+          "source"
+        ],
+        "title": "Emergency",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": true,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reviewed",
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "effects": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "evidence_product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Product"
+          },
+          "evidence_seq": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Seq"
+          },
+          "ingredient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient"
+          },
+          "level": {
+            "enum": [
+              "ban",
+              "caution"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "pair": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pair",
+            "type": "array"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed"
+          },
+          "severity": {
+            "enum": [
+              "high",
+              "moderate"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "class_caution",
+                  "contraindication",
+                  "duplicate_ingredient",
+                  "effect_duplicate",
+                  "label_caution"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "pair",
+          "level",
+          "severity"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LabelEvidence": {
+        "additionalProperties": true,
+        "properties": {
+          "item_seq": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Seq"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "LabelEvidence",
+        "type": "object"
+      },
+      "Medication": {
+        "additionalProperties": false,
+        "properties": {
+          "drug_id": {
+            "pattern": "^[0-9]{9}$",
+            "title": "Drug Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "drug_id"
+        ],
+        "title": "Medication",
+        "type": "object"
+      },
+      "Navigation": {
+        "additionalProperties": true,
+        "properties": {
+          "drug_names": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Drug Names",
+            "type": "array"
+          },
+          "search_mode": {
+            "anyOf": [
+              {
+                "const": "current_location",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Mode"
+          },
+          "target": {
+            "enum": [
+              "pharmacy_page",
+              "interaction_graph_page"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "Navigation",
+        "type": "object"
+      },
+      "NewChat": {
+        "properties": {
+          "title": {
+            "default": "새 상담",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "NewChat",
+        "type": "object"
+      },
+      "PharmacyAnchor": {
+        "additionalProperties": true,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lng": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lng"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PharmacyAnchor",
+        "type": "object"
+      },
+      "PharmacyItem": {
+        "additionalProperties": true,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "distance_m": {
+            "title": "Distance M",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "place_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Url"
+          }
+        },
+        "required": [
+          "name",
+          "distance_m"
+        ],
+        "title": "PharmacyItem",
+        "type": "object"
+      },
+      "PharmacySearch": {
+        "additionalProperties": true,
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/PharmacyAnchor"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PharmacyItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "provider": {
+            "const": "kakao_local",
+            "title": "Provider",
+            "type": "string"
+          },
+          "radius_m": {
+            "title": "Radius M",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "anchor",
+          "radius_m"
+        ],
+        "title": "PharmacySearch",
+        "type": "object"
+      },
+      "ProductRef": {
+        "additionalProperties": true,
+        "properties": {
+          "item_seq": {
+            "title": "Item Seq",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_seq",
+          "name"
+        ],
+        "title": "ProductRef",
+        "type": "object"
+      },
+      "ProfileUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "age": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "allergies": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Allergies",
+            "type": "array"
+          },
+          "allergy_status": {
+            "enum": [
+              "unknown",
+              "none",
+              "known"
+            ],
+            "title": "Allergy Status",
+            "type": "string"
+          },
+          "gender": {
+            "default": "unspecified",
+            "enum": [
+              "male",
+              "female",
+              "other",
+              "unspecified"
+            ],
+            "title": "Gender",
+            "type": "string"
+          },
+          "medication_status": {
+            "enum": [
+              "unknown",
+              "none",
+              "known"
+            ],
+            "title": "Medication Status",
+            "type": "string"
+          },
+          "medications": {
+            "items": {
+              "$ref": "#/components/schemas/Medication"
+            },
+            "maxItems": 50,
+            "title": "Medications",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allergy_status",
+          "medication_status",
+          "version"
+        ],
+        "title": "ProfileUpdate",
+        "type": "object"
+      },
+      "Recommendation": {
+        "additionalProperties": true,
+        "properties": {
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Candidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "discussed_drugs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Discussed Drugs",
+            "type": "array"
+          },
+          "discussed_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discussed Notice"
+          },
+          "layout": {
+            "const": "recommendation",
+            "title": "Layout",
+            "type": "string"
+          },
+          "limit_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Notice"
+          },
+          "rule_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Notice"
+          },
+          "status": {
+            "enum": [
+              "recommended",
+              "no_candidate",
+              "safety_unavailable",
+              "emergency"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symptoms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Symptoms",
+            "type": "array"
+          },
+          "unverified_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unverified Notice"
+          },
+          "unverified_slots": {
+            "default": [],
+            "items": {
+              "enum": [
+                "current_meds",
+                "allergies"
+              ],
+              "type": "string"
+            },
+            "title": "Unverified Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "layout",
+          "status"
+        ],
+        "title": "Recommendation",
+        "type": "object"
+      },
+      "Restriction": {
+        "additionalProperties": true,
+        "properties": {
+          "applies": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "ingredient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ban",
+                  "caution",
+                  "usage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "title": "Restriction",
+        "type": "object"
+      },
+      "Signup": {
+        "additionalProperties": false,
+        "properties": {
+          "consents": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Consents",
+            "type": "object"
+          },
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 10,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "consents"
+        ],
+        "title": "Signup",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "의약품 통합 헬스케어 서버",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "read_root__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Root"
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login_api_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout"
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "operationId": "me_api_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me"
+      }
+    },
+    "/api/auth/policies": {
+      "get": {
+        "operationId": "policies_api_auth_policies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Policies"
+      }
+    },
+    "/api/auth/signup": {
+      "post": {
+        "operationId": "signup_api_auth_signup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Signup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Signup"
+      }
+    },
+    "/api/chats": {
+      "get": {
+        "operationId": "list_chats_api_chats_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Chats"
+      },
+      "post": {
+        "operationId": "create_chat_api_chats_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewChat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Chat"
+      }
+    },
+    "/api/chats/{chat_id}/messages": {
+      "get": {
+        "operationId": "get_messages_api_chats__chat_id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chat Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Cursor",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Messages"
+      }
+    },
+    "/api/diagnosis": {
+      "post": {
+        "operationId": "predict_symptom_api_diagnosis_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Predict Symptom"
+      }
+    },
+    "/api/diagnosis/{chat_id}": {
+      "delete": {
+        "operationId": "delete_diagnosis_api_diagnosis__chat_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Chat Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Diagnosis"
+      }
+    },
+    "/api/drug-interaction-graph": {
+      "post": {
+        "operationId": "post_drug_interaction_graph_api_drug_interaction_graph_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrugInteractionGraphRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Drug Interaction Graph"
+      }
+    },
+    "/api/locations": {
+      "get": {
+        "operationId": "locations_api_locations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Query",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Locations",
+        "tags": [
+          "pharmacies"
+        ]
+      }
+    },
+    "/api/medicines": {
+      "get": {
+        "operationId": "get_medicines_api_medicines_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Medicines"
+      }
+    },
+    "/api/medicines/{item_seq}": {
+      "get": {
+        "operationId": "get_medicine_api_medicines__item_seq__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_seq",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{9}$",
+              "title": "Item Seq",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Medicine"
+      }
+    },
+    "/api/pharmacies": {
+      "get": {
+        "operationId": "pharmacies_api_pharmacies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lat",
+            "required": true,
+            "schema": {
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Lat",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lng",
+            "required": true,
+            "schema": {
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Lng",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "title": "Radius",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 45,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pharmacies",
+        "tags": [
+          "pharmacies"
+        ]
+      }
+    },
+    "/api/user/setting": {
+      "post": {
+        "operationId": "legacy_setting_api_user_setting_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Legacy Setting"
+      }
+    },
+    "/api/user/setting/{user_id}": {
+      "get": {
+        "operationId": "legacy_setting_api_user_setting__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Legacy Setting"
+      }
+    },
+    "/api/users/me": {
+      "delete": {
+        "operationId": "delete_account_api_users_me_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Account"
+      }
+    },
+    "/api/users/me/consents": {
+      "post": {
+        "operationId": "renew_consents_api_users_me_consents_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Renew Consents"
+      }
+    },
+    "/api/users/me/medications/search": {
+      "get": {
+        "operationId": "medications_search_api_users_me_medications_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Medications Search"
+      }
+    },
+    "/api/users/me/profile": {
+      "get": {
+        "operationId": "get_profile_api_users_me_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Profile"
+      },
+      "put": {
+        "operationId": "put_profile_api_users_me_profile_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Profile"
+      }
+    }
+  }
+}

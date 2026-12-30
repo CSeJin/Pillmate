@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.services.auth import current_member, member_transaction
 from backend.services.chats import send
 from backend.repositories.chats import owned_chat
+from backend.schemas.chat import ChatReply
 
 router = APIRouter(prefix='/api')
 
@@ -21,7 +22,7 @@ class ChatRequest(BaseModel):
             raise ValueError('메시지를 입력해주세요.')
         return value
 
-@router.post('/diagnosis')
+@router.post('/diagnosis', response_model=ChatReply, response_model_exclude_unset=True)
 def predict_symptom(body: ChatRequest, member=Depends(current_member)):
     return send(member, str(body.chat_id), body.content, str(body.client_request_id), body.confirm_profile)
 

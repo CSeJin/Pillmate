@@ -287,7 +287,7 @@ class DiagnosisApiCompatibilityTests(unittest.TestCase):
         from backend.services.auth import current_member, Identity
         app.dependency_overrides[current_member] = lambda: Identity('user', 'session', 'hash', 'test@example.invalid')
         with patch('backend.api.diagnosis.send') as send:
-            send.return_value = {'role': 'ai', 'content': '테스트 답변', 'debug_trace': None,
+            send.return_value = {'role': 'ai', 'content': '테스트 답변', 'debug_trace': None, 'message_id': 'm', 'user_message_id': 'u',
                 'data_sources': {'retrieval': 'legacy_json', 'safety': 'legacy_json', 'notes': []}}
             client = TestClient(app)
             resp = client.post(

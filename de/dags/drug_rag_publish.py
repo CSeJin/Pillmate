@@ -5,7 +5,7 @@ Colab 임베딩과 로컬 검색 품질 확인이 끝난 뒤, 팀원에게 공�
 교체 중에는 그래프(수 분)와 벡터 검색(약 10분)이 중단됩니다.
 
 실행 옵션 (Trigger 화면의 JSON)
-  dump_key       : 교체할 벡터 DB 덤프 (S3 키)
+  dump_key       : 교체할 벡터 DB 덤프 (S3 키). 비우면 S3 gold/pgvector_dump/ 아래 최신 덤프 (confirm_gate 로그에 남김)
   expected_total : 덤프 전체 조각 수 (Colab 11번 셀 합계). 0이면 최소 기준만 확인
   publish_graph  : AuraDB 교체 여부 (최신 silver로 load_graph.py --reset)
   publish_vector : 공용 벡터 서버 교체 여부
@@ -17,6 +17,8 @@ Colab 임베딩과 로컬 검색 품질 확인이 끝난 뒤, 팀원에게 공�
   - config/.env 에 EC2_HOST=43.200.194.39 (EC2_USER 기본 ubuntu, EC2_PG_PORT 기본 5433)
   - EC2 보안 그룹 22번(SSH)에 Airflow가 도는 PC의 IP가 열려 있어야 함
 """
+import os
+import sys
 from datetime import datetime, timedelta
 
 from airflow import DAG
@@ -25,7 +27,8 @@ from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
 from airflow.operators.python import PythonOperator
 
-ENV = {"RUN_DATE": "{{ params.dump_key.split('/')[2] }}"}   # gold/pgvector_dump/<날짜>/… → 보고서 폴더
+DUMP_KEY = "{{ ti.xcom_pull(task_ids='confirm_gate') }}"     # confirm_gate가 고른 덤프 키
+ENV = {"RUN_DATE": "{{ ti.xcom_pull(task_ids='confirm_gate').split('/')[2] }}"}   # gold/pgvector_dump/<날짜>/… → 보고서 폴더
 
 
 def py(script: str, args: str = "") -> str:
@@ -33,8 +36,15 @@ def py(script: str, args: str = "") -> str:
 
 
 def confirm_gate(**context):
+    """옵션 확인 + 덤프 키 결정. 반환값(XCom)을 뒤 태스크가 dump_key·RUN_DATE로 쓴다."""
     p = context["params"]
-    parts = p["dump_key"].split("/")
+    sys.path.insert(0, os.path.join(os.environ["SCRIPTS_DIR"], "pipeline"))
+    from restore_vector_local import resolve_dump_key   # dump_key가 비면 S3 최신 (#166)
+    try:
+        dump_key = resolve_dump_key(p["dump_key"])
+    except SystemExit as exc:   # S3에 덤프 없음
+        raise AirflowFailException(str(exc)) from None
+    parts = dump_key.split("/")
     if len(parts) != 4 or parts[0] != "gold" or parts[1] != "pgvector_dump" or not parts[3].endswith(".dump"):
         raise AirflowFailException("dump_key 형식: gold/pgvector_dump/YYYY-MM-DD/파일이름.dump")
     if not (p["publish_graph"] or p["publish_vector"]):
@@ -43,7 +53,9 @@ def confirm_gate(**context):
         print("dry_run: 교체 없이 확인만 합니다")
     elif p["confirm"] != "PUBLISH":
         raise AirflowFailException('실제 교체하려면 confirm에 "PUBLISH"를 입력하세요 (팀원 공지 후)')
-    print(f"대상: graph={p['publish_graph']} vector={p['publish_vector']} dump={p['dump_key']}")
+    picked = "" if p["dump_key"].strip() else " (dump_key 비어 있음 → S3 최신)"
+    print(f"대상: graph={p['publish_graph']} vector={p['publish_vector']} dump={dump_key}{picked}")
+    return dump_key
 
 
 with DAG(
@@ -56,7 +68,7 @@ with DAG(
     default_args={"owner": "de", "retries": 0},
     tags=["drug-rag", "de", "publish"],
     params={
-        "dump_key": Param("gold/pgvector_dump/2026-10-22/drug_rag_v3.dump", type="string"),
+        "dump_key": Param("", type="string", description="비우면 S3 최신 덤프"),
         "expected_total": Param(0, type="integer", minimum=0),
         "publish_graph": Param(True, type="boolean"),
         "publish_vector": Param(True, type="boolean"),
@@ -91,7 +103,8 @@ with DAG(
         execution_timeout=timedelta(hours=3),
         bash_command=("{% if params.publish_vector %}"
                       + py("pipeline/publish_vector.py",
-                           "--dump-key '{{ params.dump_key }}' --expected-total {{ params.expected_total }}"
+                           f"--dump-key '{DUMP_KEY}' --expected-total "
+                           "{{ params.expected_total }}"
                            "{% if params.dry_run %} --dry-run{% endif %}") +
                       "{% else %}echo '건너뜀 (publish_vector=false)'; exit 99{% endif %}"))
 

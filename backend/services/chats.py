@@ -12,6 +12,7 @@ from backend.repositories.users import profile
 from backend.services.auth import member_transaction, digest
 from backend.services.chat_actions import chat_action
 from backend.services.chat_worker import run_turn
+from backend.services.data_version import current_data_version
 
 
 def create(member, title):
@@ -62,7 +63,7 @@ def send(member, chat_id, content, client_id, confirm_profile=False):
     if 'error' in claimed:
         raise HTTPException(409, claimed['error'])
     if 'result' in claimed:
-        return claimed['result']
+        return {**claimed['result'], 'data_version': current_data_version()}
     try:
         output = run_turn(state, content)
         action = chat_action(content, state, output["metadata"].get("data_sources"))
@@ -90,7 +91,8 @@ def send(member, chat_id, content, client_id, confirm_profile=False):
             message_id = repo.add_message(cursor, chat_id, seq+1, 'assistant', output['content'], output['metadata'], claimed['request_id'])
             cursor.execute('UPDATE app.chats SET session_state=%s,revision=revision+1,next_sequence=%s WHERE id=%s',
                 (Json(saved_state), seq+2, chat_id))
-        return {'role': 'ai', 'content': output['content'], 'debug_trace': None, **output['metadata'], 'message_id': message_id, 'user_message_id': user_id}
+        return {'role': 'ai', 'content': output['content'], 'debug_trace': None, **output['metadata'], 'message_id': message_id, 'user_message_id': user_id,
+                'data_version': current_data_version()}
     except Exception:
         # A deleted request stays deleted; never INSERT or upsert on failure.
         try:

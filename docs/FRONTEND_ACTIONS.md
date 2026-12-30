@@ -4,22 +4,7 @@
 
 ## 1. action 형식
 
-```jsonc
-// "주변 약국 찾아줘", "현 위치(건국대학교 서울캠퍼스) 주변 약국 찾아줘"
-{ "kind": "pharmacies", "query": "건국대학교 서울캠퍼스",
-  "auto_navigate": true,          // 버튼 없이 바로 약국 조회 페이지로 이동
-  "auto_search": true,            // 이동 직후 검색 실행
-  "search_mode": "current_location", // "current_location" | "query"
-  "fallback_query": "건국대학교 서울캠퍼스" } // 위치 권한 거부 시 이 검색어로 검색 (빈 문자열일 수 있음)
-
-// "강남역에 있는 약국 찾아줘" → 장소를 직접 말한 경우
-{ "kind": "pharmacies", "query": "강남역", "auto_navigate": true, "auto_search": true,
-  "search_mode": "query", "fallback_query": "강남역" }
-
-// AI가 약물 상호작용 확인 답변을 생성한 경우
-{ "kind": "interactions", "auto_navigate": true, "view": "graph",
-  "cited_products": [{ "item_seq": "123456789", "name": "예시 제품" }] }
-```
+필드 정의와 예시 JSON은 [`docs/RESPONSE_SCHEMA.md`](RESPONSE_SCHEMA.md) 「6. 화면 이동」과 「7. 예시」로 옮겼습니다 (#166). 아래는 프런트 구현 예시만 둡니다.
 
 ## 2. 채팅 화면: 새 답변을 받으면 자동 이동
 

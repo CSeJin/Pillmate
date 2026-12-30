@@ -2,7 +2,9 @@
 
 AI 파트와 WEB 파트가 DE 데이터를 쓰기 위한 데이터 구조, 종류, 태그, 접속 정보를 정리한 문서입니다.
 
-- **데이터 기준일: 2026-10-22** (전체 재수집본, S3 날짜 폴더 `2026-10-22`)
+- **데이터 기준일: 현재 공개본 기준일**. 확인 방법
+  - S3 `gold/pgvector_dump/` 아래 가장 최근 날짜 폴더 (공개 DAG `drug_rag_publish`가 `dump_key`를 비우면 이 덤프를 씀)
+  - 채팅 응답 최상위 `data_version` (`YYYY-MM-DD`, 벡터 테이블 주석 `restored from <덤프 키>`에서 읽음. 모르면 `null`)
 - 비밀번호·API 키는 이 문서에 적지 않습니다. `config/.env`로 DE 파트가 개별 전달합니다.
 - 사용법·Agent 흐름·검색 규칙의 자세한 설명은 노션 **「팀원 공유용 정리본」** 참고
 - 환경변수 파일 위치: 저장소 루트 `config/.env` (템플릿 `config/.env.example`)
@@ -208,7 +210,7 @@ LIMIT 5;
   "doc_type": "drug_efficacy",
   "section": "efficacy",
   "parent_doc_id": "public_202106092",
-  "etl_at": "2026-10-22T…"
+  "etl_at": "YYYY-MM-DDT…"
 }
 ```
 
@@ -468,10 +470,10 @@ s3://drug-rag-datalake-331145994962/
 └── gold/
     ├── vector_{RUN_ID}/parts/                ← 임베딩 체크포인트 (parquet)
     └── pgvector_dump/
-        └── 2026-10-22/
-            └── drug_rag_v3.dump              ← 현재 벡터 DB 덤프 (PostgreSQL 15 형식)
+        └── YYYY-MM-DD/
+            └── drug_rag_v3.dump              ← 벡터 DB 덤프 (PostgreSQL 15 형식). 가장 최근 날짜가 공개본
 ```
 
-- 각 경로 아래에 `YYYY-MM-DD` 날짜 폴더가 있습니다. 현재 기준은 `2026-10-22`이며, ETL은 실행 날짜(`RUN_DATE`) 폴더만 읽습니다.
+- 각 경로 아래에 `YYYY-MM-DD` 날짜 폴더가 있습니다. 현재 기준은 위 「데이터 기준일」 확인 방법을 따르며, ETL은 실행 날짜(`RUN_DATE`) 폴더만 읽습니다.
 - 약학정보원(`health_kr`)은 2026-09-01 수집본을 그대로 사용합니다.
 - S3 데이터는 서비스 개발에 필요하지 않습니다. 필요하면 DE 파트에 다운로드 링크를 요청하세요.

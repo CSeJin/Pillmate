@@ -56,6 +56,7 @@ from agents.llm.llm_orchestrator import (
 from agents.core.models import UserInput
 from agents.pipeline.enhanced_pipeline import run_enhanced_pipeline_core
 from agents.integrations.types import provenance_to_dict
+from agents.conversation.response_payload import emergency_payload, recommendation_payload
 from agents.conversation.intent_detector import UserIntent, detect_intent
 from agents.core.models import (
     ConversationPhase,
@@ -588,6 +589,7 @@ class ConversationalAgent:
         )
         self._last_pipeline_result = result
 
+        unverified: List[str] = []
         if result.is_emergency:
             session.phase = ConversationPhase.EMERGENCY
             message = result.emergency_message
@@ -617,7 +619,12 @@ class ConversationalAgent:
             if self.config.enable_agent_trace
             else None
         )
-        data_sources = provenance_to_dict(result.data_provenance)
+        data_sources = dict(provenance_to_dict(result.data_provenance) or {})
+        data_sources["recommendation"] = recommendation_payload(   # 구조화 필드 (#166)
+            result, unverified=unverified, discussed=discussed, rule_text=rule_notice(review_input))
+        if result.is_emergency:
+            data_sources["emergency"] = emergency_payload(
+                level=None, signals=[], reasons=[], actions=[], source="pipeline")
         reasoning_trace = (
             result.reasoning_trace
             if self.config.enable_reasoning_trace
