@@ -468,3 +468,44 @@ class InteractionGraphDedupTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class InteractionGraphConfidenceTests(unittest.TestCase):
+    """병용 주의 간선에 신뢰도를 싣는다 (#144 → 그래프 화면 배지 #169)"""
+
+    def tearDown(self):
+        reset_vector_e5_cache()
+
+    def test_label_and_class_caution_carry_confidence(self):
+        def interaction_fn(current, candidate):
+            if current != ["A"]:
+                return []
+            return [
+                {"type": "label_caution", "level": "caution", "severity": "high", "confidence": "low",
+                 "current_code": "D1", "candidate_code": "D2", "message": "출혈 위험", "source": "허가정보"},
+                {"type": "class_caution", "level": "caution", "severity": "moderate", "confidence": "medium",
+                 "drug_classes": ["항응고제"], "current_code": "D3", "candidate_code": "D2",
+                 "message": "계열 경고", "source": "허가정보 (계열 경고)"},
+            ]
+        g = MockGraphClient(status_map={"A": "CHECKABLE", "B": "CHECKABLE"}, interaction_fn=interaction_fn)
+        out = build_interaction_graph(drug_ids=["A", "B"], drug_names=[], catalog=[], graph=g,
+                                      include_ingredient_nodes=False)
+        inter = {e["type"]: e for e in out["edges"] if e.get("kind") == "interaction"}
+        self.assertEqual(inter["label_caution"]["confidence"], "low")
+        self.assertEqual(inter["class_caution"]["confidence"], "medium")
+        self.assertEqual(inter["class_caution"]["drug_classes"], ["항응고제"])
+
+    def test_ingredient_node_uses_graph_name(self):
+        """check_status(Q_STATUS)는 성분 이름을 name으로 준다: 노드 이름이 코드가 되지 않게 (#169)"""
+        def interaction_fn(current, candidate):
+            if current == ["A"]:
+                return [{"type": "contraindication", "level": "ban", "current_code": "D1", "candidate_code": "D2",
+                         "message": "금기", "source": "DUR"}]
+            return []
+        g = MockGraphClient(status_map={"A": "CHECKABLE", "B": "CHECKABLE"}, interaction_fn=interaction_fn)
+        names = {"A": [{"code": "D1", "name": "와파린나트륨", "in_dur": True}],
+                 "B": [{"code": "D2", "name": "이부프로펜", "in_dur": True}]}
+        g.check_status = lambda seq: {"item_seq": seq, "status": "CHECKABLE", "ingredients": names[seq]}
+        out = build_interaction_graph(drug_ids=["A", "B"], drug_names=[], catalog=[], graph=g)
+        labels = {n["code"]: n["label"] for n in out["nodes"] if n["type"] == "Ingredient"}
+        self.assertEqual(labels, {"D1": "와파린나트륨", "D2": "이부프로펜"})

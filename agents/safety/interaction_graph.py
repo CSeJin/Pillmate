@@ -407,6 +407,8 @@ def build_interaction_graph(
                 "mapping_status": "RESOLVED",
                 "highlight": False,
             }
+        elif label and node_index[iid]["label"] == code:   # 병용금기 간선이 먼저 만든 노드에 이름을 채운다
+            node_index[iid]["label"] = label
         return iid
 
     pairs: List[Tuple[str, str]] = []
@@ -492,6 +494,7 @@ def build_interaction_graph(
                     "ingredient_pair": [ca, cb] if ca or cb else [],
                     "assessment_status": "interaction_found",
                     **({"severity": f.get("severity"), "reviewed": bool(f.get("reviewed")),
+                        "confidence": f.get("confidence"),   # 간선 신뢰도 (#144), 그래프 화면 배지 (#169)
                         "effects": f.get("effects") or []} if ftype in ("label_caution", "class_caution") else {}),
                     **({"drug_classes": f.get("drug_classes") or []} if ftype == "class_caution" else {}),
                     **evidence,
@@ -537,7 +540,7 @@ def build_interaction_graph(
                     in_dur = bool(ing.get("in_dur"))
                     if not in_dur and code not in flagged_ingredient_codes:
                         continue
-                iid = ensure_ingredient_node(code, ing.get("name_kor") or code)
+                iid = ensure_ingredient_node(code, ing.get("name") or ing.get("name_kor") or code)   # Q_STATUS는 name (#169)
                 if code in flagged_ingredient_codes and iid in node_index:
                     node_index[iid]["highlight"] = True
                 add_edge(
