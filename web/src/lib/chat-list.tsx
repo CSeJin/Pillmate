@@ -16,6 +16,8 @@ type ChatListValue = {
   error: string | null;
   setActiveId: (id: string | null) => void;
   upsert: (chat: ChatSummary) => void;
+  /** 서버에서 지우고 목록에서 뺀다. 실패하면 ApiError를 던진다 */
+  remove: (id: string) => Promise<void>;
   refresh: () => void;
 };
 
@@ -26,6 +28,7 @@ const EMPTY: ChatListValue = {
   error: null,
   setActiveId: noop,
   upsert: noop,
+  remove: async () => {},
   refresh: noop,
 };
 
@@ -57,6 +60,10 @@ export function ChatListProvider({ children }: { children: React.ReactNode }) {
   const upsert = useCallback((chat: ChatSummary) => {
     setChats((list) => [chat, ...list.filter((c) => c.id !== chat.id)]);
   }, []);
+  const remove = useCallback(async (id: string) => {
+    await chatApi.remove(id);
+    setChats((list) => list.filter((c) => c.id !== id));
+  }, []);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
   const value = useMemo(
@@ -66,9 +73,10 @@ export function ChatListProvider({ children }: { children: React.ReactNode }) {
       error,
       setActiveId,
       upsert,
+      remove,
       refresh,
     }),
-    [status, chats, activeId, error, upsert, refresh],
+    [status, chats, activeId, error, upsert, remove, refresh],
   );
   return <ChatListContext.Provider value={value}>{children}</ChatListContext.Provider>;
 }

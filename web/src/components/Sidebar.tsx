@@ -36,7 +36,28 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(true);
-  const { chats, activeId } = useChatList();
+  const { chats, activeId, remove } = useChatList();
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function onDelete(id: string, title: string) {
+    if (
+      !window.confirm(
+        `'${title}' 상담을 삭제할까요?\n대화 기록도 함께 지워지며 되돌릴 수 없습니다.`,
+      )
+    )
+      return;
+    setDeleting(id);
+    setDeleteError(null);
+    try {
+      await remove(id);
+      if (id === activeId) router.push("/chat");
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "삭제하지 못했습니다.");
+    } finally {
+      setDeleting(null);
+    }
+  }
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   async function onLogout() {
@@ -100,7 +121,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   {chats.map((c) => {
                     const current = pathname === "/chat" && c.id === activeId;
                     return (
-                      <li key={c.id}>
+                      <li key={c.id} className={styles.chatRow}>
                         <Link
                           href={`/chat?id=${encodeURIComponent(c.id)}`}
                           className={
@@ -112,10 +133,25 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                         >
                           {c.title}
                         </Link>
+                        <button
+                          type="button"
+                          className={styles.deleteChat}
+                          aria-label={`'${c.title}' 상담 삭제`}
+                          title="상담 삭제"
+                          disabled={deleting === c.id}
+                          onClick={() => void onDelete(c.id, c.title)}
+                        >
+                          <span aria-hidden="true">×</span>
+                        </button>
                       </li>
                     );
                   })}
                 </ul>
+              )}
+              {deleteError && (
+                <p role="alert" className={styles.muted}>
+                  {deleteError}
+                </p>
               )}
             </div>
           )}

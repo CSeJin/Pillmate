@@ -30,6 +30,9 @@ export const chatApi = {
   messages: (chatId: string, cursor = 0) =>
     request<MessagePage>(`/api/chats/${encodeURIComponent(chatId)}/messages?cursor=${cursor}`),
   send: (body: ChatRequest, signal?: AbortSignal) => api.diagnosis(body, signal),
+  /** 상담과 그 대화 기록 삭제 (되돌릴 수 없음) */
+  remove: (chatId: string) =>
+    request<void>(`/api/diagnosis/${encodeURIComponent(chatId)}`, { method: "DELETE" }),
 };
 
 /** 대화 기록 전체 (100개씩 이어 받음) */
