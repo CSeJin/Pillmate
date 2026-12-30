@@ -59,13 +59,15 @@ def test_store_and_endpoint():
 def test_worker_streams_progress(monkeypatch):
     from agents.core.models import ConversationSession
     from agents.core.persistence import session_to_dict
-    from backend.services.chat_worker import run_turn
-    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'SHOW_REASONING']:
+    from backend.services.chat_worker import run_turn, shutdown
+    for key in ['USE_LLM', 'USE_DE_GRAPH', 'USE_DE_VECTOR', 'SHOW_REASONING', 'WARMUP_ON_START']:
         monkeypatch.setenv(key, 'false')
+    shutdown()
     events = []
     result = run_turn(session_to_dict(ConversationSession()), '안녕하세요', timeout=60, on_progress=events.append)
     assert result['content'] and 'progress' not in result
     assert events and events[0]["stage"] == "start"
+    shutdown()
 
 
 def test_unhandled_error_is_json():

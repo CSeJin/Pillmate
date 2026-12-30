@@ -38,10 +38,13 @@ async def lifespan(app):
     from agents.llm.llm_client import log_llm_startup_check
     configure_app_logging()
     app.state.LLM_STATUS = log_llm_startup_check()
-    # E5 모델·약 이름 사전·DB 캐시를 백그라운드로 올린다. 첫 질문이 콜드 스타트를 기다리지 않게 (#90)
-    from agents.integrations.warmup import start_background_warmup
-    start_background_warmup()
+    # 상담 엔진 프로세스를 미리 띄워 E5 모델·약 이름 사전·DB 캐시를 그 안에서 올린다 (#90, #168).
+    # 엔진은 별도 프로세스에서 돌므로 API 프로세스에서 예열해도 쓰이지 않는다
+    from backend.services import chat_worker
+    if os.getenv("WARMUP_ON_START", "true").lower() in {"1", "true", "yes"}:
+        chat_worker.prestart()
     yield
+    chat_worker.shutdown()
     close_pool()
     try:   # 그래프 드라이버는 프로세스에서 함께 쓴다 (#90)
         from agents.integrations.de_import import load_de_module
