@@ -1,0 +1,34 @@
+"use client";
+
+import { useState } from "react";
+import { Sidebar } from "./Sidebar";
+import styles from "./AppShell.module.css";
+
+/** 왼쪽 메뉴바(기본 닫힘) + 본문. 경계선의 둥근 버튼으로 열고 닫는다 */
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+
+  const toggle = () => setOpen((value) => !value);
+
+  return (
+    <div className={open ? `${styles.shell} ${styles.open}` : styles.shell}>
+      <aside id="sidebar" className={styles.sidebar} aria-label="메뉴" hidden={!open}>
+        <Sidebar
+          onNavigate={() => window.matchMedia?.("(max-width: 768px)").matches && setOpen(false)}
+        />
+      </aside>
+      {open && <div className={styles.backdrop} onClick={toggle} aria-hidden="true" />}
+      <button
+        type="button"
+        className={styles.toggle}
+        onClick={toggle}
+        aria-controls="sidebar"
+        aria-expanded={open}
+        aria-label={open ? "메뉴 닫기" : "메뉴 열기"}
+      >
+        <span aria-hidden="true" className={styles.plus} />
+      </button>
+      <main className={styles.main}>{children}</main>
+    </div>
+  );
+}

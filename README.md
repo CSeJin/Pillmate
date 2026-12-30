@@ -20,6 +20,7 @@
 | [de/](de/) | 데이터 수집·정제·적재(`scripts/`), Airflow DAG(`dags/`), Docker(`docker/`), Colab 임베딩(`colab/`), 회원 DB 마이그레이션(`db/app/`) |
 | [data/](data/) | 증상 데이터(`symptoms.json`), 약 이름 사전(`drug_lexicon.json`, Neo4j에서 export). 약 정보·판정 근거는 Neo4j·PostgreSQL |
 | [tests/](tests/) | 단위 테스트(루트), `regression/`, `integration/`(실DB, 명시적으로 켤 때만), `manual/`(수동 실행 스크립트) |
+| [web/](web/) | 새 프런트 (Next.js + TypeScript). 실행·배포는 `web/README.md` |
 | [docs/](docs/) | 데이터 명세(`DATA.md`), 아키텍처 그림, 프론트 연동 문서, 폴더 구조(`STRUCTURE.md`) |
 | [config/](config/) | 환경변수 템플릿 `.env.example`. 실제 값은 `config/.env` 하나에 둡니다 (git 제외) |
 | [requirements/](requirements/) | 로컬·웹·테스트용 의존성. 루트 `requirements.txt`는 임베딩 모델까지 포함한 서버용입니다 |

@@ -1,0 +1,5 @@
+.next
+node_modules
+src/api/pillmate-api.d.ts
+package-lock.json
+AGENTS.md

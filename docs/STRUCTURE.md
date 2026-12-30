@@ -7,7 +7,9 @@ Pillmate/
 ├── backend/                 # WEB (FastAPI)
 │   ├── main.py              #   앱 진입점: uvicorn backend.main:app
 │   ├── api/  services/  repositories/
+│   ├── schemas/             #   응답 모델 (chat.py: POST /api/diagnosis, docs/RESPONSE_SCHEMA.md)
 │   └── db.py                #   회원 DB 연결 풀 (구 database/app_connection.py)
+├── web/                     # 새 프런트 (Next.js App Router + TypeScript, 5단계). web/README.md
 ├── agents/                  # AI (상담 에이전트)
 │   ├── chat_main.py         #   터미널 대화: python -m agents.chat_main
 │   ├── core/                #   공용 모델·설정·세션 저장(persistence)·추적
@@ -30,7 +32,7 @@ Pillmate/
 │   ├── regression/          #   0단계 회귀 테스트 위치
 │   ├── integration/         #   실DB 필요 (RUN_MEMBER_DB_TESTS=1)
 │   └── manual/              #   사람이 직접 돌리는 E2E 스크립트
-├── docs/                    # DATA.md, architecture/, FRONTEND_ACTIONS.md, safety_rules_evidence.md(추천 제외 규칙 근거)
+├── docs/                    # DATA.md, RESPONSE_SCHEMA.md, api/(openapi.json·TS 타입), architecture/, FRONTEND_ACTIONS.md, safety_rules_evidence.md(추천 제외 규칙 근거)
 ├── compose.yaml  Makefile   # 로컬 재현 환경 (postgres+pgvector, neo4j, backend, tools)
 ├── docker/                  # backend·tools Dockerfile, local/app-db.sh
 ├── config/.env.example      # 유일한 환경변수 템플릿 → config/.env  (.env.local.example: make dev용 로컬 접속 정보)
@@ -47,6 +49,7 @@ Pillmate/
 - **로컬 재현 환경은 운영 주소에 붙지 않습니다.** compose가 DB 접속 정보를 로컬 값으로 덮어쓰고, 복원 스크립트는 로컬 주소가 아니면 실행을 거부합니다.
 - **비밀 파일**(`config/.env`, `config/ec2.pem`)과 **산출물**(`de/eval_results/`), **보고서·발표 원본**(`de/docs/`)은 커밋하지 않습니다.
 - 새 점검 스크립트는 `de/scripts/checks/`, 새 회귀 테스트는 `tests/regression/`에 둡니다.
+- **프런트(`web/`)는 백엔드를 같은 출처 `/api/*`로만 부릅니다.** Next.js rewrites가 `BACKEND_URL`로 넘기므로 로그인 쿠키가 웹 주소의 쿠키가 됩니다. 응답 타입은 `docs/api/openapi.json`에서 만들고(`npm run gen:api`), 응답 모델을 바꾸면 같은 PR에서 다시 만듭니다.
 
 ## 남은 정리 (해당 단계에서)
 

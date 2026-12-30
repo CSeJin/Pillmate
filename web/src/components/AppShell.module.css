@@ -1,0 +1,111 @@
+.shell {
+  --sidebar-w: 0px;
+  min-height: 100dvh;
+}
+
+.open {
+  --sidebar-w: 260px;
+}
+
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: 260px;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+
+.main {
+  min-height: 100dvh;
+  margin-left: var(--sidebar-w);
+  border-left: 1px solid var(--color-border);
+  transition: margin-left 0.2s ease;
+}
+
+.toggle {
+  position: fixed;
+  z-index: 40;
+  top: 120px;
+  left: calc(var(--sidebar-w) - 24px);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgb(45 49 46 / 0.12);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition:
+    left 0.2s ease,
+    background 0.15s ease;
+}
+
+.shell:not(.open) .toggle {
+  left: 12px;
+}
+
+.toggle:hover {
+  background: var(--color-point);
+}
+
+/* + 모양, 열리면 45도 돌려 × */
+.plus {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  transition: transform 0.2s ease;
+}
+
+.plus::before,
+.plus::after {
+  content: "";
+  position: absolute;
+  background: var(--color-text);
+  border-radius: 1px;
+}
+
+.plus::before {
+  left: 8px;
+  top: 0;
+  width: 2px;
+  height: 18px;
+}
+
+.plus::after {
+  top: 8px;
+  left: 0;
+  width: 18px;
+  height: 2px;
+}
+
+.open .plus {
+  transform: rotate(45deg);
+}
+
+.backdrop {
+  display: none;
+}
+
+/* 좁은 화면: 메뉴는 본문 위에 덮고, 바깥을 누르면 닫힘 */
+@media (max-width: 768px) {
+  .main {
+    margin-left: 0;
+    border-left: 0;
+  }
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgb(45 49 46 / 0.35);
+  }
+  .toggle {
+    top: 12px;
+  }
+  .shell:not(.open) .toggle {
+    left: 12px;
+  }
+}
