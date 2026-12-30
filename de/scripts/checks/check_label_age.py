@@ -209,7 +209,12 @@ def main():
           f"`{Path(args.usage_sample_out).name}` — claude 열에 1차 판정(O 용법이 그 나이부터만 용량을 정함 / X 아님), 바꾼 것만 review 열. "
           "이전 표본 판정은 같은 item_seq·근거면 이어 쓴다.", ""]
     if ujudged:
-        L += [f"이전 표본 판정(규칙 변경 전 표본 포함): O {uok} / {len(ujudged)}", ""]
+        L += [f"표본 판정(현재 표본 파일): O {uok} / {len(ujudged)}", ""]
+    L += ["규칙을 고치며 본 표본 (#175):", "",
+          "| 표본 | 판정 | X 원인 → 수정 |", "| --- | --- | --- |",
+          "| 1차 (random 시드 175) | O 37 / 40 | 네일라카 3 '발톱의 경우에는 9~12개월이다'(치료 기간) → 개월 구간 앞뒤 기간 말 제외 |",
+          "| 2차 (random 시드 175) | O 38 / 40 | 머시론 '임신 4~6개월 사이', 엘레비트 '2~3 개월 후' → 사이·후·이내·뒤, 임신·분만 제외 |",
+          "| 3차 (해시 순 시드 175, 현재 규칙) | O 40 / 40 | - |", ""]
     Path(args.out).write_text("\n".join(L) + "\n", encoding="utf-8")
     logger.info(f"→ {args.out}, {args.sample_out}")
     for k in ("일반", "전문"):
