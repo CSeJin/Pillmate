@@ -29,9 +29,19 @@ def csrf_for(token):
     return hmac.new(token.encode(), b'member-csrf-v1', hashlib.sha256).hexdigest()
 
 
+# 새 프런트(web/, Next.js dev 3000) + 기존 Vite(5173·4173). 배포 주소는 APP_ALLOWED_ORIGINS로 (#167)
+DEFAULT_ALLOWED_ORIGINS = ('http://localhost:3000,http://127.0.0.1:3000,'
+                           'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173')
+
+
+def allowed_origins():
+    """CORS와 상태 변경 요청 출처 확인이 같이 쓰는 목록 (쉼표 구분, 끝 / 무시)."""
+    raw = os.getenv('APP_ALLOWED_ORIGINS') or DEFAULT_ALLOWED_ORIGINS
+    return [x.strip().rstrip('/') for x in raw.split(',') if x.strip()]
+
+
 def origin_check(request):
-    allowed = os.getenv('APP_ALLOWED_ORIGINS', 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173').split(',')
-    if request.headers.get('origin') not in [x.strip() for x in allowed]:
+    if request.headers.get('origin') not in allowed_origins():
         raise HTTPException(403, '허용되지 않은 요청 출처입니다.')
 
 

@@ -1,0 +1,35 @@
+/* 디자인 토큰 (노션 5단계 「웹사이트 디자인 참고사항」 색상표) */
+:root {
+  --color-primary: #356e2c; /* 메인 그린: 로고, 활성 메뉴, 주요 버튼, 사용자 말풍선 */
+  --color-secondary: #fff099; /* 소프트 옐로우: 메뉴바·상단 바 배경 */
+  --color-point: #ffc700; /* 마리골드: 로고 하단, 추천 태그, 하이라이트, 호버 */
+  --color-text: #2d312e; /* 다크 차콜: 본문·제목, 옐로우 배경 위 글자 */
+  --color-bg: #fcfced; /* 웜 크림: 페이지·채팅 기본 배경 */
+  --color-surface: #ffffff; /* 소프트 화이트: 챗봇 말풍선, 의약품 카드 */
+  --color-border: #e5e7dc; /* 웜 세이지 그레이: 카드 테두리, 입력창, 구분선 */
+  --color-on-primary: #ffffff;
+  --color-muted: #5f665f;
+
+  /* 위험도 (응답 risk_label). 글자색은 배경 위 대비 4.5:1 이상 */
+  --risk-ban-fg: #ffffff; /* 금기 */
+  --risk-ban-bg: #b42318;
+  --risk-high-fg: #8a2c0d; /* 높음 */
+  --risk-high-bg: #fde4d8;
+  --risk-moderate-fg: #6b4e00; /* 보통 */
+  --risk-moderate-bg: #fff3c4;
+  --risk-unknown-fg: #3f4540; /* 확인 불가 */
+  --risk-unknown-bg: #eceee8;
+  --risk-ok-fg: #1f5a37; /* OK */
+  --risk-ok-bg: #dcefe2;
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --topbar-height: 56px;
+  --font-sans:
+    "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+}

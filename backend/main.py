@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_project_env()
 
 from backend.api import diagnosis, user, medicines, pharmacies, interaction_graph, auth, chats
+from backend.services.auth import allowed_origins
 from agents.core.loader import load_symptoms
 from backend.db import close_pool
 
@@ -58,15 +59,10 @@ async def private_response_headers(request, call_next):
         response.headers['Cache-Control'] = 'no-store'
     return response
 
-# CORS 허용 (React 포트 통신용)
+# CORS 허용: 출처 확인(origin_check)과 같은 APP_ALLOWED_ORIGINS 목록 (#167)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ],
+    allow_origins=allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -1,0 +1,171 @@
+.shell {
+  --sidebar-w: 260px;
+  --rail-w: 10px; /* 닫혀 있을 때 보이는 메인 색 띠 */
+  --line-w: 4px; /* 펼쳤을 때 메뉴와 본문 사이 구분선 */
+  --edge: var(--rail-w); /* 버튼이 걸치는 경계 */
+  min-height: 100dvh;
+}
+
+.open {
+  --edge: var(--sidebar-w);
+}
+
+/* 닫혀 있을 때 메뉴가 있음을 알리는 띠 (펼치면 메뉴바가 덮는다) */
+.shell::before {
+  content: "";
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 25;
+  width: var(--rail-w);
+  background: var(--color-primary);
+}
+
+.sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: var(--sidebar-w);
+  overflow-y: auto;
+  background: var(--color-surface);
+  border-right: var(--line-w) solid var(--color-primary);
+}
+
+.main {
+  min-height: 100dvh;
+  margin-left: var(--edge);
+  transition: margin-left 0.2s ease;
+}
+
+.toggle {
+  position: fixed;
+  z-index: 40;
+  top: 120px;
+  left: calc(var(--edge) - 24px);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid var(--color-primary);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px rgb(45 49 46 / 0.15);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition:
+    left 0.2s ease,
+    background 0.15s ease;
+}
+
+/* 닫혀 있을 때는 띠에 붙여 화면 안에 다 보이게 */
+.shell:not(.open) .toggle {
+  left: 2px;
+}
+
+.toggle:hover {
+  background: var(--color-point);
+}
+
+/* ☰ 세 줄, 펼치면 × */
+.bars {
+  position: relative;
+  width: 20px;
+  height: 14px;
+}
+
+.bars span {
+  position: absolute;
+  left: 0;
+  width: 20px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-primary);
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease,
+    top 0.2s ease;
+}
+
+.bars span:nth-child(1) {
+  top: 0;
+}
+
+.bars span:nth-child(2) {
+  top: 6px;
+}
+
+.bars span:nth-child(3) {
+  top: 12px;
+}
+
+.open .bars span:nth-child(1) {
+  top: 6px;
+  transform: rotate(45deg);
+}
+
+.open .bars span:nth-child(2) {
+  opacity: 0;
+}
+
+.open .bars span:nth-child(3) {
+  top: 6px;
+  transform: rotate(-45deg);
+}
+
+.backdrop {
+  display: none;
+}
+
+/* 좁은 화면: 메뉴는 위에서 내려와 본문을 덮고, 바깥을 누르면 닫힘. 띠·구분선도 위쪽 가로로 */
+@media (max-width: 768px) {
+  .shell {
+    --rail-w: 6px;
+  }
+  .shell::before {
+    inset: 0 0 auto 0;
+    width: auto;
+    height: var(--rail-w);
+  }
+  .sidebar {
+    inset: 0 0 auto 0;
+    width: auto;
+    max-height: 85dvh;
+    border-right: 0;
+    border-bottom: var(--line-w) solid var(--color-primary);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    animation: drop 0.2s ease;
+  }
+  .main {
+    margin-left: 0;
+    padding-top: var(--rail-w);
+  }
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgb(45 49 46 / 0.35);
+  }
+  .toggle,
+  .shell:not(.open) .toggle {
+    top: 14px;
+    left: 12px;
+  }
+  .open .toggle {
+    left: auto;
+    right: 12px;
+  }
+}
+
+@keyframes drop {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    animation: none;
+  }
+}
