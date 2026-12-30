@@ -17,6 +17,20 @@
             "title": "Caution Causes",
             "type": "array"
           },
+          "caution_notice": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caution Notice"
+          },
           "discussed_overlap": {
             "default": [],
             "items": {
@@ -550,12 +564,28 @@
       "DrugCheck": {
         "additionalProperties": true,
         "properties": {
+          "advice": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
           "cited_products": {
             "default": [],
             "items": {
               "$ref": "#/components/schemas/CitedProduct"
             },
             "title": "Cited Products",
+            "type": "array"
+          },
+          "conditional_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RestrictionLine"
+            },
+            "title": "Conditional Lines",
             "type": "array"
           },
           "conditional_restrictions": {
@@ -626,12 +656,28 @@
             "title": "Layout",
             "type": "string"
           },
+          "notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "products": {
             "default": [],
             "items": {
               "$ref": "#/components/schemas/ProductRef"
             },
             "title": "Products",
+            "type": "array"
+          },
+          "restriction_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RestrictionLine"
+            },
+            "title": "Restriction Lines",
             "type": "array"
           },
           "restrictions": {
@@ -674,6 +720,17 @@
             },
             "title": "Unrecognized",
             "type": "array"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
           },
           "verdict_available": {
             "title": "Verdict Available",
@@ -1485,6 +1542,75 @@
           }
         },
         "title": "Restriction",
+        "type": "object"
+      },
+      "RestrictionLine": {
+        "additionalProperties": true,
+        "description": "환자군·등급마다 합친 표시 문장 (#123 방식, 카드용 #168)",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ban",
+                  "caution",
+                  "usage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "RestrictionLine",
         "type": "object"
       },
       "Signup": {

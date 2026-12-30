@@ -971,7 +971,10 @@ def _group_ban_alt(group_ban: List[Dict[str, Any]]) -> str:
 def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, conditional, allergy_flag,
                          graph_unchecked, no_meds, no_conditions, age, products, evid,
                          unrecognized: Optional[List[str]] = None,
-                         unmapped: Optional[List[str]] = None) -> List[str]:
+                         unmapped: Optional[List[str]] = None,
+                         parts: Optional[Dict[str, Any]] = None) -> List[str]:
+    """답변 줄을 만든다. parts를 주면 카드용 구조화 문장(#168)을 채운다: verdict·notes·advice·
+    restriction_lines·conditional_lines. 문장은 답변(content)과 같은 템플릿이다."""
     # 판정 문장의 상대 약: 근거가 된 쌍의 약만 (앞 대화 복용약까지 모두 나열하면 "A, B와 C는 병용금기"처럼 틀린 문장이 된다)
     key = [f for f in findings if f.get("level") == "ban"] if risk_key == "ban" else findings
     named = [c for c in current if any(_same_drug(c, f["pair"][0]) for f in key)]
@@ -1007,21 +1010,24 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
 
     # 판단 근거
     reasons: List[str] = []
+    notes: List[str] = []                 # 상호작용·환자군 제한이 아닌 근거 문장 (카드에서는 따로 표시)
     for f in findings:
         tag = "병용금기" if f["level"] == "ban" else ("병용 주의·높음" if f.get("severity") == "high" else "병용 주의")
         reasons.append(f"- [{tag}] {f['message']} (출처: {f['source']})")
-    for r in merge_restrictions(restrictions):
+    merged = merge_restrictions(restrictions)
+    for r in merged:
         reasons.append(f"- [{r['group']}] {restriction_text(r)} (출처: {r['source']})")
     if allergy_flag:
-        reasons.append(f"- 등록된 알레르기({', '.join(allergy_flag)})와 관련된 성분입니다.")
+        notes.append(f"등록된 알레르기({', '.join(allergy_flag)})와 관련된 성분입니다.")
     if graph_unchecked:
-        reasons.append("- 약물 상호작용 데이터(Graph DB)에 연결되지 않아 병용금기·병용 주의를 확인하지 못했습니다.")
+        notes.append("약물 상호작용 데이터(Graph DB)에 연결되지 않아 병용금기·병용 주의를 확인하지 못했습니다.")
     elif unmapped:
         names = ", ".join(f"'{u}'" for u in dict.fromkeys(unmapped))
-        reasons.append(f"- {names}: 약물 상호작용 데이터에서 제품을 찾지 못해 병용금기·병용 주의를 확인하지 못했습니다.")
+        notes.append(f"{names}: 약물 상호작용 데이터에서 제품을 찾지 못해 병용금기·병용 주의를 확인하지 못했습니다.")
     if unrecognized:
         names = ", ".join(f"'{u}'" for u in unrecognized)
-        reasons.append(f"- {names}: 약 이름 사전에 없어 상호작용을 조회하지 못했습니다.")
+        notes.append(f"{names}: 약 이름 사전에 없어 상호작용을 조회하지 못했습니다.")
+    reasons.extend(f"- {n}" for n in notes)
     if not reasons:
         status = []
         if no_meds or not current:
@@ -1030,14 +1036,16 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
             status.append("기저질환 없음")
         if age:
             status.append(f"{age}{'대' if age % 10 == 0 else '세'}")
-        reasons.append(f"- 제공된 건강정보({', '.join(status) or '추가 정보 없음'})상 특별한 상호작용이나 금기는 확인되지 않았습니다. "
-                       "조회한 데이터(식약처 DUR 병용금기, 허가정보 병용 주의)에 모든 상호작용이 담긴 것은 아닙니다.")
+        notes.append(f"제공된 건강정보({', '.join(status) or '추가 정보 없음'})상 특별한 상호작용이나 금기는 확인되지 않았습니다. "
+                     "조회한 데이터(식약처 DUR 병용금기, 허가정보 병용 주의)에 모든 상호작용이 담긴 것은 아닙니다.")
+        reasons.append(f"- {notes[-1]}")
     lines.append("**판단 근거**")
     lines.extend(reasons)
 
     # 대신 이렇게 하세요
     lines.append("")
     lines.append("**대신 이렇게 하세요**")
+    advice_start = len(lines)
     if risk_key == "ban" and not key:
         lines.append(f"- {_josa(main, '을를')} 복용하지 말고, {_group_ban_alt(group_ban)}")
         lines.append("- 이미 복용했다면 평소와 다른 증상이 있는지 살피고, 나타나면 바로 진료를 받으세요.")
@@ -1061,12 +1069,27 @@ def _compose_drug_answer(*, main, current, risk_key, findings, restrictions, con
             if dose:
                 lines.append(f"- 용법(제품 허가사항 예시: {products[0].name_ko}): {dose}")
 
+    advice = [line[2:] for line in lines[advice_start:]]
+
     # 참고: 조건이 확인되지 않은 환자군 제한
+    conditional_lines: List[Dict[str, Any]] = []
     if conditional:
         lines.append("")
         lines.append("**참고 (해당되는 경우)**")
         for r in merge_restrictions(conditional):
-            lines.append(f"- {_GROUP_IF.get(r.get('code'), r['group'] + '에 해당한다면')}: {restriction_text(r)} (출처: {r['source']})")
+            when = _GROUP_IF.get(r.get('code'), r['group'] + '에 해당한다면')
+            lines.append(f"- {when}: {restriction_text(r)} (출처: {r['source']})")
+            conditional_lines.append({"group": r.get("group"), "code": r.get("code"), "level": r.get("level"),
+                                      "label": when, "text": restriction_text(r), "source": r.get("source", "")})
+    if parts is not None:
+        parts.update({
+            "verdict": head,
+            "notes": notes,
+            "advice": advice,
+            "restriction_lines": [{"group": r.get("group"), "code": r.get("code"), "level": r.get("level"),
+                                   "text": restriction_text(r), "source": r.get("source", "")} for r in merged],
+            "conditional_lines": conditional_lines,
+        })
 
     if evid:
         lines.append("")
@@ -1226,12 +1249,13 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     # 조건이 확인된 환자군 금지(임부금기·특정연령대금기·제품 연령 금기)도 병용금기와 같은 '금기' (#162)
     is_ban = any(f.get("level") == "ban" for f in findings) or any(r.get("level") == "ban" for r in restrictions)
     risk_key = "ban" if is_ban else risk
+    card: Dict[str, Any] = {}             # 카드용 템플릿 문장 (#168)
     lines = _compose_drug_answer(
         main=main, current=current, risk_key=risk_key, findings=findings, restrictions=restrictions,
         conditional=conditional, allergy_flag=allergy_flag, graph_unchecked=graph_down,
         unmapped=[] if graph_down else unmapped,
         no_meds=no_meds, no_conditions=no_conditions, age=age, products=products, evid=evid,
-        unrecognized=unrecognized)
+        unrecognized=unrecognized, parts=card)
     lines.append("")
     cited_products = _cited_products(current_products, graph_target, products)
     src = [f"{c['name']} (품목기준코드 {c['item_seq']}, 식약처 의약품 허가정보)" for c in cited_products]
@@ -1272,7 +1296,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                               "restrictions": restrictions,                 # 조건이 확인된 환자군 제한 (판단 근거)
                               "conditional_restrictions": conditional,      # 조건 미확인 → '해당되면' 참고
                               "evidence": [{"label": e["label"], "text": e["text"], "item_seq": e["item_seq"],
-                                            "product": e["product"]} for e in evid[:3]]}}
+                                            "product": e["product"]} for e in evid[:3]],
+                              **card}}
     state_patch = {"active_service": None, "last_drug_check": {"target": main, "current": current, "risk": risk,
                                                            "unrecognized": list(unrecognized or [])}}
     return ServiceResult("\n".join(lines), trace.finalize(pipeline_status="completed").to_dict(), state_patch, data_sources=sources)

@@ -374,6 +374,8 @@ export interface components {
              * @default []
              */
             caution_causes: ("current_drug" | "condition" | "allergy")[];
+            /** Caution Notice */
+            caution_notice?: string[] | null;
             /**
              * Discussed Overlap
              * @default []
@@ -564,10 +566,20 @@ export interface components {
         /** DrugCheck */
         DrugCheck: {
             /**
+             * Advice
+             * @default []
+             */
+            advice: string[];
+            /**
              * Cited Products
              * @default []
              */
             cited_products: components["schemas"]["CitedProduct"][];
+            /**
+             * Conditional Lines
+             * @default []
+             */
+            conditional_lines: components["schemas"]["RestrictionLine"][];
             /**
              * Conditional Restrictions
              * @default []
@@ -614,10 +626,20 @@ export interface components {
              */
             layout: "verdict";
             /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
+            /**
              * Products
              * @default []
              */
             products: components["schemas"]["ProductRef"][];
+            /**
+             * Restriction Lines
+             * @default []
+             */
+            restriction_lines: components["schemas"]["RestrictionLine"][];
             /**
              * Restrictions
              * @default []
@@ -640,6 +662,8 @@ export interface components {
              * @default []
              */
             unrecognized: string[];
+            /** Verdict */
+            verdict?: string | null;
             /** Verdict Available */
             verdict_available: boolean;
         } & {
@@ -947,6 +971,29 @@ export interface components {
              * @default
              */
             source: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RestrictionLine
+         * @description 환자군·등급마다 합친 표시 문장 (#123 방식, 카드용 #168)
+         */
+        RestrictionLine: {
+            /** Code */
+            code?: string | null;
+            /** Group */
+            group?: string | null;
+            /** Label */
+            label?: string | null;
+            /** Level */
+            level?: ("ban" | "caution" | "usage") | null;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Text */
+            text: string;
         } & {
             [key: string]: unknown;
         };

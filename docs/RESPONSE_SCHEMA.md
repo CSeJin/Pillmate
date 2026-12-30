@@ -54,6 +54,11 @@
 | `cited_products` | object[] | 출처 제품 (#146·#159). `item_seq`, `name`, `role`(`current`·`target`). 그래프 페이지 `drug_ids`로 그대로 넘긴다 |
 | `products` | object[] | 대상 약 제품 후보 (`item_seq`, `name`, 허가 유효 일반의약품 먼저) |
 | `interaction_only` | bool | 라우터가 상호작용 질문으로 분류했는지 (형식에는 영향 없음) |
+| `verdict` | str | 판정 문장 (`content` 첫 줄과 같은 템플릿, `(위험도: …)` 제외) (#168) |
+| `notes` | str[] | 상호작용·환자군 제한이 아닌 판단 근거: 알레르기, 그래프 미연결·제품 못 찾음, 약 이름 인식 못 함, 확인된 것 없음 안내 |
+| `advice` | str[] | 대신 이렇게 하세요 |
+| `restriction_lines` | object[] | `restrictions`를 환자군·등급마다 합친 표시 문장 (#123). `group`, `code`, `level`, `text`, `source` |
+| `conditional_lines` | object[] | `conditional_restrictions`의 표시 문장. 위 필드 + `label`(예: `65세 이상이라면`) |
 
 `findings[]`
 
@@ -122,6 +127,7 @@
 | `caution_causes` | (`current_drug` · `condition` · `allergy`)[] | 주의 원인 (#120) |
 | `discussed_overlap` | {`drug`, `ingredients`}[] | 물어본 약과 겹치는 성분 |
 | `indications` · `dosage` · `warnings` | str | 1순위만. 효능 · 용법(없으면 설명서 확인 안내, #100) · 주의 |
+| `caution_notice` | str[] | 1순위가 `medium`·`high`일 때만. 원인별 주의 안내 (#120 템플릿, #168) |
 
 ## 3. 응급 (`data_sources.emergency`)
 
@@ -258,7 +264,23 @@
           "item_seq": "199502575",
           "product": "삼익이부프로펜정"
         }
-      ]
+      ],
+      "verdict": "와파린과 이부프로펜을 함께 복용하면 출혈 위험이 커질 수 있습니다.",
+      "notes": [],
+      "advice": [
+        "와파린 처방 의사나 약사에게 함께 써도 되는 약을 먼저 확인하세요.",
+        "이미 복용했다면 검은 변, 잇몸·코피 출혈, 멍이 잘 드는 증상이 있는지 살피고, 나타나면 바로 진료를 받으…"
+      ],
+      "restriction_lines": [
+        {
+          "group": "노인",
+          "code": "ELDERLY",
+          "level": "caution",
+          "text": "노인에게 주의가 필요한 성분입니다 (식약처 노인주의).",
+          "source": "식약처 DUR 성분정보"
+        }
+      ],
+      "conditional_lines": []
     }
   },
   "message_id": "00000000-0000-0000-0000-000000000002",
@@ -498,7 +520,15 @@
       ],
       "restrictions": [],
       "conditional_restrictions": [],
-      "evidence": []
+      "evidence": [],
+      "verdict": "와파린과 이부프로펜을 함께 복용하면 출혈 위험이 커질 수 있습니다.",
+      "notes": [],
+      "advice": [
+        "와파린 처방 의사나 약사에게 함께 써도 되는 약을 먼저 확인하세요.",
+        "이미 복용했다면 검은 변, 잇몸·코피 출혈, 멍이 잘 드는 증상이 있는지 살피고, 나타나면 바로 진료를 받으…"
+      ],
+      "restriction_lines": [],
+      "conditional_lines": []
     },
     "navigation": {
       "target": "interaction_graph_page",

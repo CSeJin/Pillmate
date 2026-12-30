@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from agents.conversation.conversation_formatter import (
-    LIMIT_NOTICE, NO_DOSAGE, _safety_unavailable, discussed_notice, unverified_notice,
+    LIMIT_NOTICE, NO_DOSAGE, _safety_unavailable, caution_notice, discussed_notice, unverified_notice,
 )
 
 RECOMMENDATION_STATUS = ("recommended", "no_candidate", "safety_unavailable", "emergency")
@@ -19,7 +19,7 @@ EMERGENCY_LEVELS = ("critical", "urgent", "caution")
 EMERGENCY_SOURCES = ("router", "followup", "pipeline")
 
 
-def _candidate(rank: int, item) -> Dict[str, Any]:
+def _candidate(rank: int, item, user_input=None) -> Dict[str, Any]:
     retrieval = getattr(item, "retrieval", None)
     drug = getattr(retrieval, "drug", None)
     get = lambda obj, name, default=None: getattr(obj, name, default) or default   # noqa: E731
@@ -37,6 +37,8 @@ def _candidate(rank: int, item) -> Dict[str, Any]:
     if rank == 1:   # 답변(message)과 같이 1순위만 근거 문장을 싣는다. 나머지는 "다른 약은요?"로 설명
         out.update({"indications": get(drug, "indications", ""), "dosage": get(drug, "dosage", NO_DOSAGE),
                     "warnings": get(drug, "warnings", "")})
+        if out["risk_level"] in ("medium", "high"):   # 답변의 **안내** 줄과 같은 템플릿 (#120, 카드용 #168)
+            out["caution_notice"] = [line.replace("**안내** ", "", 1) for line in caution_notice(item, user_input)]
     return out
 
 
@@ -59,7 +61,7 @@ def recommendation_payload(result, *, unverified: Optional[List[str]] = None,
         "layout": "recommendation",
         "status": status,
         "symptoms": list(getattr(getattr(result, "user_input", None), "symptoms", None) or []),
-        "candidates": [_candidate(i, item) for i, item in enumerate(recommended, 1)],
+        "candidates": [_candidate(i, item, getattr(result, "user_input", None)) for i, item in enumerate(recommended, 1)],
         "limit_notice": LIMIT_NOTICE if recommended else None,                  # #85
         "unverified_slots": slots,                                               # #122
         "unverified_notice": unverified_notice(slots) or None,

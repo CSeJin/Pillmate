@@ -75,6 +75,16 @@ class LabelEvidence(Loose):
     product: Optional[str] = None
 
 
+class RestrictionLine(Loose):
+    """환자군·등급마다 합친 표시 문장 (#123 방식, 카드용 #168)"""
+    group: Optional[str] = None
+    code: Optional[str] = None
+    level: Optional[RestrictionLevel] = None
+    label: Optional[str] = None         # conditional_lines만: '65세 이상이라면' 등
+    text: str
+    source: str = ""
+
+
 class DrugCheck(Loose):
     layout: Literal["verdict"]
     risk_level: RiskLevel
@@ -93,6 +103,12 @@ class DrugCheck(Loose):
     cited_products: List[CitedProduct] = []
     products: List[ProductRef] = []
     interaction_only: bool = False
+    # 카드용 템플릿 문장 (#168). content와 같은 문장
+    verdict: Optional[str] = None
+    notes: List[str] = []
+    advice: List[str] = []
+    restriction_lines: List[RestrictionLine] = []
+    conditional_lines: List[RestrictionLine] = []
 
 
 # ── 증상 추천 (data_sources.recommendation) ─────────────
@@ -113,6 +129,7 @@ class Candidate(Loose):
     indications: Optional[str] = None   # 1순위만
     dosage: Optional[str] = None        # 1순위만
     warnings: Optional[str] = None      # 1순위만
+    caution_notice: Optional[List[str]] = None   # 1순위가 medium·high일 때 주의 안내 (#120 템플릿)
 
 
 class Recommendation(Loose):

@@ -82,6 +82,13 @@ def test_structured_parts(replies):
     assert "indications" not in rec["candidates"][1]          # 1순위만 근거 문장
     assert rec["limit_notice"] in replies["recommendation"]["content"]
     assert rec["unverified_slots"] == ["allergies"] and rec["unverified_notice"] in replies["recommendation"]["content"]
+    dc = replies["drug_check"]["data_sources"]["drug_check"]
+    content = replies["drug_check"]["content"]
+    assert dc["verdict"] and f"**{dc['verdict']}**" in content       # 카드용 문장 = content 템플릿 (#168)
+    assert dc["advice"] and all(f"- {a}" in content for a in dc["advice"])
+    assert [r["group"] for r in dc["restriction_lines"]] == ["노인"]
+    assert all(r["text"] in content for r in dc["restriction_lines"])
+    assert dc["conditional_lines"] == [] and isinstance(dc["notes"], list)
     em = replies["emergency"]["data_sources"]["emergency"]
     assert em["drug_recommendation"] == "blocked" and em["level"] == "critical"
     assert replies["graph"]["action"]["kind"] == "interactions"

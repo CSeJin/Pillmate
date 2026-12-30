@@ -1,0 +1,236 @@
+.reply {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 720px;
+}
+
+.bubble {
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.bubble p,
+.body p {
+  margin: 0 0 var(--space-2);
+}
+
+.bubble ul,
+.body ul {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.2em;
+}
+
+.card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 6px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.card p {
+  margin: 0;
+}
+
+.tone-ban {
+  border-left-color: var(--risk-ban-bg);
+}
+.tone-high {
+  border-left-color: #e0703f;
+}
+.tone-moderate {
+  border-left-color: #e0b400;
+}
+.tone-unknown {
+  border-left-color: #9aa09a;
+}
+.tone-ok {
+  border-left-color: #4c9a6a;
+}
+
+.emergency {
+  border: 2px solid var(--risk-ban-bg);
+  border-left-width: 6px;
+  background: #fff6f5;
+}
+
+.verdictHead {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.riskBadge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.verdict {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.sectionTitle {
+  margin: 0 0 var(--space-1);
+  font-size: 0.95rem;
+}
+
+.reasons,
+.list,
+.others,
+.notices {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reasons,
+.notices {
+  list-style: none;
+  padding-left: 0;
+}
+
+.reason {
+  display: grid;
+  gap: 2px;
+}
+
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.tag,
+.tagBan,
+.tagSoft,
+.tagReview {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.tag {
+  color: var(--risk-high-fg);
+  background: var(--risk-high-bg);
+}
+.tagBan {
+  color: var(--risk-ban-fg);
+  background: var(--risk-ban-bg);
+}
+.tagSoft {
+  color: var(--risk-unknown-fg);
+  background: var(--risk-unknown-bg);
+}
+.tagReview {
+  color: var(--risk-moderate-fg);
+  background: var(--risk-moderate-bg);
+  border: 1px dashed var(--risk-moderate-fg);
+}
+
+.source,
+.muted,
+.dataVersion {
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.dataVersion {
+  margin: 0;
+}
+
+.fold summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.fold p,
+.fold ul {
+  margin: var(--space-2) 0 0;
+}
+
+.sources {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+  font-size: 0.9rem;
+}
+
+.sources ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.sourcesLabel {
+  font-weight: 700;
+}
+
+.notice {
+  padding: var(--space-2) var(--space-3);
+  background: var(--risk-moderate-bg);
+  color: var(--risk-moderate-fg);
+  border-radius: var(--radius-sm);
+}
+
+.topPick {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.pickHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pickName {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.rankBadge {
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--color-point);
+  color: var(--color-text);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.limit {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.actionButton {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-sm);
+  color: var(--color-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.actionButton:hover {
+  background: var(--color-point);
+}
