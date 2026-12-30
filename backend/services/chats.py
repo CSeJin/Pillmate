@@ -16,6 +16,17 @@ from backend.services.chat_worker import run_turn
 from backend.services.data_version import current_data_version
 
 
+PREGNANT_CONDITION = '임신 중'   # 임부 판정이 읽는 표현 (service_agents._PREGNANT_RE, followup._PREGNANT_RE)
+
+
+def profile_conditions(p):
+    """프로필 → 엔진 conditions (#171): 기저질환 이름 그대로 + 임신이면 '임신 중'"""
+    out = list(p.get('conditions') or [])
+    if p.get('pregnancy_status') == 'yes' and PREGNANT_CONDITION not in out:
+        out.append(PREGNANT_CONDITION)
+    return out
+
+
 def create(member, title):
     with member_transaction(member) as cursor:
         p = profile(cursor, member.user_id)
@@ -24,11 +35,14 @@ def create(member, title):
         session = ConversationSession(phase=ConversationPhase.COLLECTING, user_input=UserInput(
             symptoms=[], age=None if stale_age else age, gender=p['gender'], allergies=p['allergies'],
             current_drug_ids=[m['drug_id'] for m in p['medications']],
-            current_drug_names=[m['name'] for m in p['medications']]))
+            current_drug_names=[m['name'] for m in p['medications']],
+            conditions=profile_conditions(p)))
         if p['allergy_status'] != 'unknown':
             session.confirmed_slots.add('allergies')
         if p['medication_status'] != 'unknown':
             session.confirmed_slots.add('current_meds')
+        if p.get('condition_status', 'unknown') != 'unknown':
+            session.confirmed_slots.add('conditions')
         state = session_to_dict(session)
         state.pop('turns')
         chat_id = str(uuid4())

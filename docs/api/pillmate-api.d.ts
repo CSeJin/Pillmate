@@ -913,6 +913,14 @@ export interface components {
              */
             allergy_status: "unknown" | "none" | "known";
             /**
+             * Condition Status
+             * @default unknown
+             * @enum {string}
+             */
+            condition_status: "unknown" | "none" | "known";
+            /** Conditions */
+            conditions?: string[];
+            /**
              * Gender
              * @default unspecified
              * @enum {string}
@@ -925,6 +933,12 @@ export interface components {
             medication_status: "unknown" | "none" | "known";
             /** Medications */
             medications?: components["schemas"]["Medication"][];
+            /**
+             * Pregnancy Status
+             * @default unknown
+             * @enum {string}
+             */
+            pregnancy_status: "unknown" | "no" | "yes";
             /** Version */
             version: number;
         };

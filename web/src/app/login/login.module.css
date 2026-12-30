@@ -78,3 +78,57 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* 로그인 ↔ 회원가입 (#171) */
+.switch {
+  margin: 0;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+
+.switch a {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.hint {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  color: var(--risk-high-fg);
+  font-size: 0.85rem;
+}
+
+.consents {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.consents legend {
+  padding: 0 var(--space-1);
+  font-weight: 700;
+}
+
+.consent label,
+.agreeAll {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: 600;
+}
+
+.policyText {
+  margin: var(--space-1) 0 0 26px;
+  max-height: 96px;
+  overflow-y: auto;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.agreeAll {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, DEFAULT_MESSAGES } from "@/lib/api";
@@ -65,6 +66,9 @@ export function LoginForm() {
       <button type="submit" className={styles.submit} disabled={pending || !email || !password}>
         {pending ? "로그인 중…" : "로그인"}
       </button>
+      <p className={styles.switch}>
+        처음이신가요? <Link href="/signup">회원가입</Link>
+      </p>
     </form>
   );
 }
