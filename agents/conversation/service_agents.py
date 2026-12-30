@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from agents.pipeline.drug_typo import unrecognized_operands
 from agents.pipeline.evidence_text import tidy_evidence, window
 from agents.conversation.followup import followup_unrecognized
+from agents.conversation.response_payload import emergency_payload
 from agents.core.reasoning_trace import ReasoningTraceCollector
 from agents.conversation.service_router import (
     EmergencySignal,
@@ -165,7 +166,10 @@ def handle_emergency(text: str, route: RouteDecision, user_input) -> ServiceResu
 
     state = {"emergency": {"signals": sig.signals, "reasons": sig.reasons, "level": sig.level, "followups": 0},
              "active_service": None}
-    return ServiceResult("\n".join(lines), trace.finalize(pipeline_status="emergency_stop").to_dict(), state, phase="emergency")
+    sources = {"emergency": emergency_payload(level=sig.level, action=level_label, signals=sig.signals, reasons=sig.reasons,
+                                              actions=_emergency_actions(sig.level, sig.signals), source="router")}
+    return ServiceResult("\n".join(lines), trace.finalize(pipeline_status="emergency_stop").to_dict(), state, phase="emergency",
+                         data_sources=sources)
 
 
 def _requested_drug_phrase(text: str) -> str:
@@ -235,7 +239,11 @@ def handle_emergency_followup(text: str, emergency_state: Dict[str, Any], route:
     trace.add_step(step_id="generator", agent="Generator", status="success",
                    summary=f"후속 질의 맞춤 응급 안내 생성 ({kind})", decision={"template": f"emergency_followup_{kind}"})
     state = {"emergency": {**emergency_state, "followups": n}}
-    return ServiceResult("\n\n".join(parts), trace.finalize(pipeline_status="emergency_stop").to_dict(), state, phase="emergency")
+    sources = {"emergency": emergency_payload(
+        level=level, action=_LEVEL_ACTION.get(level, _LEVEL_ACTION["caution"])[0], signals=signals,
+        reasons=emergency_state.get("reasons") or [], actions=_emergency_actions(level, signals), source="followup")}
+    return ServiceResult("\n\n".join(parts), trace.finalize(pipeline_status="emergency_stop").to_dict(), state, phase="emergency",
+                         data_sources=sources)
 
 
 # ===========================================================================

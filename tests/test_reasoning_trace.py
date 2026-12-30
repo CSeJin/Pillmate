@@ -261,7 +261,7 @@ class ReasoningTraceApiTests(unittest.TestCase):
         from backend.services.auth import current_member, Identity
         app.dependency_overrides[current_member] = lambda: Identity('user', 'session', 'hash', 'test@example.invalid')
         with patch('backend.api.diagnosis.send') as send:
-            send.return_value = {'role': 'ai', 'content': '답변', 'debug_trace': None,
+            send.return_value = {'role': 'ai', 'content': '답변', 'debug_trace': None, 'message_id': 'm', 'user_message_id': 'u',
                 'data_sources': {'retrieval': 'mock', 'safety': 'mock', 'notes': []},
                 'reasoning_trace': {'trace_id': 't-1', 'steps': [], 'pipeline_status': 'completed'}}
             client = TestClient(app)
