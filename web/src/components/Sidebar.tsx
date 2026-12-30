@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { useChatList } from "@/lib/chat-list";
 import { NAV_ITEMS } from "@/lib/nav";
 import styles from "./Sidebar.module.css";
 
@@ -35,6 +36,28 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
   const [chatOpen, setChatOpen] = useState(true);
+  const { chats, activeId, remove } = useChatList();
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function onDelete(id: string, title: string) {
+    if (
+      !window.confirm(
+        `'${title}' 상담을 삭제할까요?\n대화 기록도 함께 지워지며 되돌릴 수 없습니다.`,
+      )
+    )
+      return;
+    setDeleting(id);
+    setDeleteError(null);
+    try {
+      await remove(id);
+      if (id === activeId) router.push("/chat");
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "삭제하지 못했습니다.");
+    } finally {
+      setDeleting(null);
+    }
+  }
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   async function onLogout() {
@@ -89,14 +112,48 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             </button>
           </div>
           {chatOpen && (
-            <ul id="chat-history" className={styles.sub}>
-              <li>
-                <Link href="/chat" onClick={onNavigate}>
-                  + 새 상담 시작
-                </Link>
-              </li>
-              <li className={styles.muted}>지난 상담 목록은 #168에서 표시합니다.</li>
-            </ul>
+            <div id="chat-history" className={styles.history}>
+              <Link href="/chat" className={styles.newChat} onClick={onNavigate}>
+                + 새 상담
+              </Link>
+              {status === "authenticated" && chats.length > 0 && (
+                <ul className={styles.chats} aria-label="지난 상담">
+                  {chats.map((c) => {
+                    const current = pathname === "/chat" && c.id === activeId;
+                    return (
+                      <li key={c.id} className={styles.chatRow}>
+                        <Link
+                          href={`/chat?id=${encodeURIComponent(c.id)}`}
+                          className={
+                            current ? `${styles.chatItem} ${styles.chatActive}` : styles.chatItem
+                          }
+                          aria-current={current ? "true" : undefined}
+                          title={c.title}
+                          onClick={onNavigate}
+                        >
+                          {c.title}
+                        </Link>
+                        <button
+                          type="button"
+                          className={styles.deleteChat}
+                          aria-label={`'${c.title}' 상담 삭제`}
+                          title="상담 삭제"
+                          disabled={deleting === c.id}
+                          onClick={() => void onDelete(c.id, c.title)}
+                        >
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {deleteError && (
+                <p role="alert" className={styles.muted}>
+                  {deleteError}
+                </p>
+              )}
+            </div>
           )}
         </div>
         {rest.map((item) => (

@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
+from agents.core import progress
 from agents.core.agent_trace import AgentStep
 
 if TYPE_CHECKING:
@@ -152,6 +153,7 @@ class ReasoningTraceCollector:
             order=self._order,
         )
         self.steps.append(step)
+        progress.step_done(step)   # 채팅 화면 진행 표시 (#168)
         return step
 
     def track(

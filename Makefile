@@ -4,7 +4,7 @@ COMPOSE ?= docker compose
 TOOLS   := $(COMPOSE) run --rm tools
 
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap up up-db down ps logs restore graph app-db dev test test-db clean
+.PHONY: help bootstrap up up-db down ps logs restore graph app-db dev test test-db clean web
 
 help:  ## 명령 목록
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -38,6 +38,15 @@ app-db:  ## 로컬 회원 DB 생성·migration
 
 dev:  ## 백엔드를 호스트에서 실행 (DB는 make up-db, 설정은 config/.env.local)
 	PILLMATE_ENV=local python run_local.py
+
+web:  ## DB + 백엔드(8001) + 웹(3000) 한 번에 띄우기 (Ctrl+C로 함께 종료)
+	$(COMPOSE) up -d --wait postgres neo4j
+	@[ -d web/node_modules ] || (cd web && npm install)
+	@echo "백엔드 http://127.0.0.1:8001 · 웹 http://localhost:3000 (첫 질문 전 엔진 예열 약 1분)"
+	@trap 'kill 0' INT TERM EXIT; \
+	PILLMATE_ENV=local python run_local.py & \
+	(cd web && npm run dev) & \
+	wait
 
 test:  ## 단위 테스트
 	python -m pytest -q

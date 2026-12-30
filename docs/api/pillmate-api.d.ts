@@ -158,6 +158,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/diagnosis/progress/{client_request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnosis Progress
+         * @description 답변을 만드는 동안의 진행 이벤트 (#168). 같은 API 프로세스에서 처리 중인 요청만 보인다.
+         */
+        get: operations["diagnosis_progress_api_diagnosis_progress__client_request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/diagnosis/{chat_id}": {
         parameters: {
             query?: never;
@@ -374,6 +394,8 @@ export interface components {
              * @default []
              */
             caution_causes: ("current_drug" | "condition" | "allergy")[];
+            /** Caution Notice */
+            caution_notice?: string[] | null;
             /**
              * Discussed Overlap
              * @default []
@@ -459,6 +481,8 @@ export interface components {
             details_omitted?: boolean | null;
             /** Message Id */
             message_id: string;
+            /** Progress */
+            progress?: components["schemas"]["ProgressEvent"][] | null;
             /** Reasoning Trace */
             reasoning_trace?: {
                 [key: string]: unknown;
@@ -564,10 +588,20 @@ export interface components {
         /** DrugCheck */
         DrugCheck: {
             /**
+             * Advice
+             * @default []
+             */
+            advice: string[];
+            /**
              * Cited Products
              * @default []
              */
             cited_products: components["schemas"]["CitedProduct"][];
+            /**
+             * Conditional Lines
+             * @default []
+             */
+            conditional_lines: components["schemas"]["RestrictionLine"][];
             /**
              * Conditional Restrictions
              * @default []
@@ -614,10 +648,20 @@ export interface components {
              */
             layout: "verdict";
             /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
+            /**
              * Products
              * @default []
              */
             products: components["schemas"]["ProductRef"][];
+            /**
+             * Restriction Lines
+             * @default []
+             */
+            restriction_lines: components["schemas"]["RestrictionLine"][];
             /**
              * Restrictions
              * @default []
@@ -640,6 +684,8 @@ export interface components {
              * @default []
              */
             unrecognized: string[];
+            /** Verdict */
+            verdict?: string | null;
             /** Verdict Available */
             verdict_available: boolean;
         } & {
@@ -882,6 +928,37 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * ProgressEvent
+         * @description 답변을 만드는 동안의 진행 이벤트 (#168, agents/core/progress.py)
+         */
+        ProgressEvent: {
+            /** Agent */
+            agent?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Label */
+            label?: string | null;
+            /** Seq */
+            seq: number;
+            /** Stage */
+            stage?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Step Id */
+            step_id?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "stage" | "step";
+        } & {
+            [key: string]: unknown;
+        };
         /** Recommendation */
         Recommendation: {
             /**
@@ -947,6 +1024,29 @@ export interface components {
              * @default
              */
             source: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RestrictionLine
+         * @description 환자군·등급마다 합친 표시 문장 (#123 방식, 카드용 #168)
+         */
+        RestrictionLine: {
+            /** Code */
+            code?: string | null;
+            /** Group */
+            group?: string | null;
+            /** Label */
+            label?: string | null;
+            /** Level */
+            level?: ("ban" | "caution" | "usage") | null;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Text */
+            text: string;
         } & {
             [key: string]: unknown;
         };
@@ -1246,6 +1346,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatReply"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnosis_progress_api_diagnosis_progress__client_request_id__get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                client_request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

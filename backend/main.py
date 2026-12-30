@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from agents.core.config import load_project_env
@@ -37,10 +38,13 @@ async def lifespan(app):
     from agents.llm.llm_client import log_llm_startup_check
     configure_app_logging()
     app.state.LLM_STATUS = log_llm_startup_check()
-    # E5 모델·약 이름 사전·DB 캐시를 백그라운드로 올린다. 첫 질문이 콜드 스타트를 기다리지 않게 (#90)
-    from agents.integrations.warmup import start_background_warmup
-    start_background_warmup()
+    # 상담 엔진 프로세스를 미리 띄워 E5 모델·약 이름 사전·DB 캐시를 그 안에서 올린다 (#90, #168).
+    # 엔진은 별도 프로세스에서 돌므로 API 프로세스에서 예열해도 쓰이지 않는다
+    from backend.services import chat_worker
+    if os.getenv("WARMUP_ON_START", "true").lower() in {"1", "true", "yes"}:
+        chat_worker.prestart()
     yield
+    chat_worker.shutdown()
     close_pool()
     try:   # 그래프 드라이버는 프로세스에서 함께 쓴다 (#90)
         from agents.integrations.de_import import load_de_module
@@ -50,6 +54,14 @@ async def lifespan(app):
 
 
 app = FastAPI(title="의약품 통합 헬스케어 서버", lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request: Request, exc: Exception):
+    """처리하지 못한 오류도 JSON으로 (#168). 웹은 JSON이 아닌 5xx를 '백엔드에 연결할 수 없음'(프록시 실패)으로 본다."""
+    logging.getLogger("pillmate.api").exception("Unhandled error: %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": {"code": "server_error",
+                                                             "message": "서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."}})
 
 
 @app.middleware('http')

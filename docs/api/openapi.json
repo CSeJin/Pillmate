@@ -17,6 +17,20 @@
             "title": "Caution Causes",
             "type": "array"
           },
+          "caution_notice": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caution Notice"
+          },
           "discussed_overlap": {
             "default": [],
             "items": {
@@ -269,6 +283,20 @@
           "message_id": {
             "title": "Message Id",
             "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProgressEvent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
           },
           "reasoning_trace": {
             "anyOf": [
@@ -550,12 +578,28 @@
       "DrugCheck": {
         "additionalProperties": true,
         "properties": {
+          "advice": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
           "cited_products": {
             "default": [],
             "items": {
               "$ref": "#/components/schemas/CitedProduct"
             },
             "title": "Cited Products",
+            "type": "array"
+          },
+          "conditional_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RestrictionLine"
+            },
+            "title": "Conditional Lines",
             "type": "array"
           },
           "conditional_restrictions": {
@@ -626,12 +670,28 @@
             "title": "Layout",
             "type": "string"
           },
+          "notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "products": {
             "default": [],
             "items": {
               "$ref": "#/components/schemas/ProductRef"
             },
             "title": "Products",
+            "type": "array"
+          },
+          "restriction_lines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RestrictionLine"
+            },
+            "title": "Restriction Lines",
             "type": "array"
           },
           "restrictions": {
@@ -674,6 +734,17 @@
             },
             "title": "Unrecognized",
             "type": "array"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
           },
           "verdict_available": {
             "title": "Verdict Available",
@@ -1304,6 +1375,112 @@
         "title": "ProfileUpdate",
         "type": "object"
       },
+      "ProgressEvent": {
+        "additionalProperties": true,
+        "description": "답변을 만드는 동안의 진행 이벤트 (#168, agents/core/progress.py)",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "type": {
+            "enum": [
+              "stage",
+              "step"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "elapsed_ms"
+        ],
+        "title": "ProgressEvent",
+        "type": "object"
+      },
       "Recommendation": {
         "additionalProperties": true,
         "properties": {
@@ -1485,6 +1662,75 @@
           }
         },
         "title": "Restriction",
+        "type": "object"
+      },
+      "RestrictionLine": {
+        "additionalProperties": true,
+        "description": "환자군·등급마다 합친 표시 문장 (#123 방식, 카드용 #168)",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ban",
+                  "caution",
+                  "usage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "RestrictionLine",
         "type": "object"
       },
       "Signup": {
@@ -1885,6 +2131,56 @@
           }
         },
         "summary": "Predict Symptom"
+      }
+    },
+    "/api/diagnosis/progress/{client_request_id}": {
+      "get": {
+        "description": "답변을 만드는 동안의 진행 이벤트 (#168). 같은 API 프로세스에서 처리 중인 요청만 보인다.",
+        "operationId": "diagnosis_progress_api_diagnosis_progress__client_request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diagnosis Progress"
       }
     },
     "/api/diagnosis/{chat_id}": {

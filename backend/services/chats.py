@@ -11,6 +11,7 @@ from backend.repositories import chats as repo
 from backend.repositories.users import profile
 from backend.services.auth import member_transaction, digest
 from backend.services.chat_actions import chat_action
+from backend.services import progress
 from backend.services.chat_worker import run_turn
 from backend.services.data_version import current_data_version
 
@@ -64,11 +65,16 @@ def send(member, chat_id, content, client_id, confirm_profile=False):
         raise HTTPException(409, claimed['error'])
     if 'result' in claimed:
         return {**claimed['result'], 'data_version': current_data_version()}
+    key = (member.user_id, client_id)
+    progress.start(key)
     try:
-        output = run_turn(state, content)
+        output = run_turn(state, content, on_progress=lambda event: progress.add(key, event))
         action = chat_action(content, state, output["metadata"].get("data_sources"))
         if action:
             output['metadata']['action'] = action
+        events = progress.get(key)['events']
+        if events:   # 진행 과정을 답변과 함께 저장 (#168, 기록에서도 패널로 본다)
+            output['metadata']['progress'] = events
         output['metadata'] = repo.display_metadata(output['metadata'])
         repo.validate_output(output['content'], output['metadata'])
         saved_state = dict(output['state'])
@@ -103,3 +109,5 @@ def send(member, chat_id, content, client_id, confirm_profile=False):
         except HTTPException:
             pass  # Expiry reclamation handles database outages.
         raise
+    finally:
+        progress.finish(key)

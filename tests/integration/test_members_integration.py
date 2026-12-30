@@ -49,7 +49,7 @@ def setup(monkeypatch):
         client.close()
 
 
-def fake_turn(state, content):
+def fake_turn(state, content, **_):
     state = deepcopy(state)
     state['has_recommendation'] = True
     state['turn_count'] += 1
@@ -133,7 +133,7 @@ def test_expired_lease_and_late_worker_cannot_save(setup):
     a, _, _ = account()
     chat = new_chat(a)
     body = send_body(chat)
-    def late(state, content):
+    def late(state, content, **_):
         with tx() as cursor:
             cursor.execute("UPDATE app.chat_requests SET status='failed',lease_token=NULL,lease_expires_at=NULL WHERE chat_id=%s", (chat,))
         return fake_turn(state, content)
@@ -149,12 +149,12 @@ def test_logout_during_work_and_oversize_rollback(setup):
     account, tx, mp = setup
     a, payload, _ = account()
     chat = new_chat(a)
-    def oversize(state, content):
+    def oversize(state, content, **_):
         return {'state': state, 'content': '가'*16001, 'metadata': {}}
     mp.setattr('backend.services.chats.run_turn', oversize)
     assert a.post('/api/diagnosis', json=send_body(chat)).status_code == 502
     assert len(a.get(f'/api/chats/{chat}/messages').json()['items']) == 0
-    def logout(state, content):
+    def logout(state, content, **_):
         assert a.post('/api/auth/logout').status_code == 204
         return fake_turn(state, content)
     mp.setattr('backend.services.chats.run_turn', logout)
@@ -196,7 +196,7 @@ def test_same_chat_concurrency_and_expired_lease_reclaim(setup):
     a, _, _ = account()
     chat = new_chat(a)
     entered, release = threading.Event(), threading.Event()
-    def slow(state, content):
+    def slow(state, content, **_):
         entered.set()
         assert release.wait(10)
         return fake_turn(state, content)
@@ -262,13 +262,13 @@ def test_delete_chat_and_account_during_engine_work(setup):
     account, tx, mp = setup
     a, payload, _ = account()
     chat = new_chat(a)
-    def delete_chat(state, content):
+    def delete_chat(state, content, **_):
         assert a.delete(f'/api/diagnosis/{chat}').status_code == 204
         return fake_turn(state, content)
     mp.setattr('backend.services.chats.run_turn', delete_chat)
     assert a.post('/api/diagnosis', json=send_body(chat)).status_code == 404
     chat = new_chat(a)
-    def delete_account(state, content):
+    def delete_account(state, content, **_):
         assert a.request('DELETE', '/api/users/me', json={'password': payload['password']}).status_code == 204
         return fake_turn(state, content)
     mp.setattr('backend.services.chats.run_turn', delete_account)

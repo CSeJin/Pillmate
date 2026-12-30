@@ -109,3 +109,103 @@
   color: var(--color-muted);
   font-size: 0.8rem;
 }
+
+/* 상담 목록 (#168) */
+.group,
+.history {
+  min-width: 0; /* grid 항목이 긴 제목만큼 늘어나지 않게 (말줄임) */
+}
+
+.history {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-2) var(--space-4);
+}
+
+.newChat {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+
+.newChat:hover {
+  background: var(--color-point);
+  color: var(--color-text);
+}
+
+.chats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  max-height: 40dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.chatRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.chatRow:hover {
+  background: var(--color-secondary);
+}
+
+.chatItem {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatItem:hover,
+.chatActive {
+  background: var(--color-secondary);
+}
+
+.deleteChat {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0; /* 줄에 올리거나 키보드로 가면 보임 */
+}
+
+.chatRow:hover .deleteChat,
+.deleteChat:focus-visible,
+.chatActive + .deleteChat {
+  opacity: 1;
+}
+
+.deleteChat:hover {
+  background: var(--risk-high-bg);
+  color: var(--risk-high-fg);
+}
+
+@media (hover: none) {
+  .deleteChat {
+    opacity: 1;
+  }
+}

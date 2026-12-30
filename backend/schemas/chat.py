@@ -75,6 +75,16 @@ class LabelEvidence(Loose):
     product: Optional[str] = None
 
 
+class RestrictionLine(Loose):
+    """환자군·등급마다 합친 표시 문장 (#123 방식, 카드용 #168)"""
+    group: Optional[str] = None
+    code: Optional[str] = None
+    level: Optional[RestrictionLevel] = None
+    label: Optional[str] = None         # conditional_lines만: '65세 이상이라면' 등
+    text: str
+    source: str = ""
+
+
 class DrugCheck(Loose):
     layout: Literal["verdict"]
     risk_level: RiskLevel
@@ -93,6 +103,12 @@ class DrugCheck(Loose):
     cited_products: List[CitedProduct] = []
     products: List[ProductRef] = []
     interaction_only: bool = False
+    # 카드용 템플릿 문장 (#168). content와 같은 문장
+    verdict: Optional[str] = None
+    notes: List[str] = []
+    advice: List[str] = []
+    restriction_lines: List[RestrictionLine] = []
+    conditional_lines: List[RestrictionLine] = []
 
 
 # ── 증상 추천 (data_sources.recommendation) ─────────────
@@ -113,6 +129,7 @@ class Candidate(Loose):
     indications: Optional[str] = None   # 1순위만
     dosage: Optional[str] = None        # 1순위만
     warnings: Optional[str] = None      # 1순위만
+    caution_notice: Optional[List[str]] = None   # 1순위가 medium·high일 때 주의 안내 (#120 템플릿)
 
 
 class Recommendation(Loose):
@@ -193,6 +210,20 @@ class ChatAction(Loose):
     cited_products: List[CitedProduct] = []
 
 
+class ProgressEvent(Loose):
+    """답변을 만드는 동안의 진행 이벤트 (#168, agents/core/progress.py)"""
+    type: Literal["stage", "step"]
+    seq: int
+    elapsed_ms: int
+    stage: Optional[str] = None
+    label: Optional[str] = None
+    step_id: Optional[str] = None
+    agent: Optional[str] = None
+    status: Optional[str] = None
+    summary: Optional[str] = None
+    duration_ms: Optional[int] = None
+
+
 class ChatReply(Loose):
     role: Literal["ai"]
     content: str = Field(description="마크다운 답변. 구조화 필드가 없는 응답도 이것만으로 보여 줄 수 있다")
@@ -204,3 +235,4 @@ class ChatReply(Loose):
     debug_trace: Optional[str] = None
     reasoning_trace: Optional[Dict[str, Any]] = None
     details_omitted: Optional[bool] = None
+    progress: Optional[List[ProgressEvent]] = None
