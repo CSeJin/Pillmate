@@ -15,6 +15,7 @@ load_graph.py가 Drug에 적재하는 값(label_age.age_limit)과 같은 계산�
 """
 import argparse
 import csv
+import hashlib
 import random
 import re
 import sys
@@ -150,7 +151,8 @@ def main():
         with open(args.usage_sample_out, encoding="utf-8-sig") as f:
             uprev = {(r["item_seq"], r["evidence"]): r for r in csv.DictReader(f)}
     otc_usage = [r for r in usage_rows if r["kind"] == "일반"]
-    usample = random.Random(175).sample(otc_usage, min(args.sample, len(otc_usage)))
+    # 시드 175 해시 순: 규칙을 고쳐 일부 제품이 빠져도 나머지 표본은 그대로 남는다 (random.sample은 전부 바뀜)
+    usample = sorted(otc_usage, key=lambda r: hashlib.sha1(f"175:{r['item_seq']}".encode()).hexdigest())[:args.sample]
     with open(args.usage_sample_out, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["item_seq", "name", "usage_age", "ban_age", "source", "evidence", "claude", "review", "note"])
@@ -204,9 +206,10 @@ def main():
     L += ["", "| 대상 (일반의약품) | 제품 |", "| --- | --- |"]
     L += [f"| {a} | {n:,} |" for a, n in udist.most_common(12)]
     L += ["", f"### 표본 (일반의약품 {len(usample)}개, 시드 175)", "",
-          f"`{Path(args.usage_sample_out).name}` — claude 열에 1차 판정(O 용법이 그 나이부터만 용량을 정함 / X 아님), 바꾼 것만 review 열.", ""]
+          f"`{Path(args.usage_sample_out).name}` — claude 열에 1차 판정(O 용법이 그 나이부터만 용량을 정함 / X 아님), 바꾼 것만 review 열. "
+          "이전 표본 판정은 같은 item_seq·근거면 이어 쓴다.", ""]
     if ujudged:
-        L += [f"표본 판정: O {uok} / {len(ujudged)}", ""]
+        L += [f"이전 표본 판정(규칙 변경 전 표본 포함): O {uok} / {len(ujudged)}", ""]
     Path(args.out).write_text("\n".join(L) + "\n", encoding="utf-8")
     logger.info(f"→ {args.out}, {args.sample_out}")
     for k in ("일반", "전문"):

@@ -162,12 +162,12 @@ _CHILD_RE = re.compile(r"소아|어린이|유아|영아|신생아|청소년|아�
 _KG_RE = re.compile(r"\d\s*(kg|㎏)|체중")
 
 
-_BAND_DURATION_AFTER_RE = re.compile(r"^\s*(이다|이며|간|동안|정도|까지\s*(복용|투여|사용|도포|바른)|(복용|투여|사용|도포|계속|지속))")
-_BAND_DURATION_BEFORE_RE = re.compile(r"(기간|경우에는|경우|치료|도포|투여|복용|사용)\s*(은|는|이|가|에는)?\s*(약\s*)?$")
+_BAND_DURATION_AFTER_RE = re.compile(r"^\s*(이다|이며|간|동안|정도|사이|후|이내|뒤|까지\s*(복용|투여|사용|도포|바른)|(복용|투여|사용|도포|계속|지속))")
+_BAND_DURATION_BEFORE_RE = re.compile(r"(기간|경우에는|경우|치료|도포|투여|복용|사용|임신|분만|출산)\s*(은|는|이|가|에는)?\s*(약\s*)?$")
 
 
 def _band_is_duration(text: str, m) -> bool:
-    """'발톱의 경우에는 9~12개월이다'·'3~6개월간 투여' 같은 치료 기간 구간 (#175 표본 X 3)"""
+    """'발톱의 경우에는 9~12개월이다'·'임신 4~6개월 사이'·'2~3 개월 후' 같은 기간 구간 (#175 표본 X)"""
     if m.group(4) != "개월":
         return False
     return bool(_BAND_DURATION_AFTER_RE.match(text[m.end():m.end() + 12])
