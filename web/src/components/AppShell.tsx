@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ChatListProvider } from "@/lib/chat-list";
 import { Sidebar } from "./Sidebar";
 import styles from "./AppShell.module.css";
 
@@ -11,28 +12,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const toggle = () => setOpen((value) => !value);
 
   return (
-    <div className={open ? `${styles.shell} ${styles.open}` : styles.shell}>
-      <aside id="sidebar" className={styles.sidebar} aria-label="메뉴" hidden={!open}>
-        <Sidebar
-          onNavigate={() => window.matchMedia?.("(max-width: 768px)").matches && setOpen(false)}
-        />
-      </aside>
-      {open && <div className={styles.backdrop} onClick={toggle} aria-hidden="true" />}
-      <button
-        type="button"
-        className={styles.toggle}
-        onClick={toggle}
-        aria-controls="sidebar"
-        aria-expanded={open}
-        aria-label={open ? "메뉴 닫기" : "메뉴 열기"}
-      >
-        <span aria-hidden="true" className={styles.bars}>
-          <span />
-          <span />
-          <span />
-        </span>
-      </button>
-      <main className={styles.main}>{children}</main>
-    </div>
+    <ChatListProvider>
+      <div className={open ? `${styles.shell} ${styles.open}` : styles.shell}>
+        <aside id="sidebar" className={styles.sidebar} aria-label="메뉴" hidden={!open}>
+          <Sidebar
+            onNavigate={() => window.matchMedia?.("(max-width: 768px)").matches && setOpen(false)}
+          />
+        </aside>
+        {open && <div className={styles.backdrop} onClick={toggle} aria-hidden="true" />}
+        <button
+          type="button"
+          className={styles.toggle}
+          onClick={toggle}
+          aria-controls="sidebar"
+          aria-expanded={open}
+          aria-label={open ? "메뉴 닫기" : "메뉴 열기"}
+        >
+          <span aria-hidden="true" className={styles.bars}>
+            <span />
+            <span />
+            <span />
+          </span>
+        </button>
+        <main className={styles.main}>{children}</main>
+      </div>
+    </ChatListProvider>
   );
 }

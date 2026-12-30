@@ -10,11 +10,14 @@ vi.mock("next/navigation", () => ({
 const logout = vi.fn().mockResolvedValue(undefined);
 let auth: Record<string, unknown>;
 vi.mock("@/lib/auth", () => ({ useAuth: () => auth }));
+let chatList: Record<string, unknown> = { chats: [], activeId: null };
+vi.mock("@/lib/chat-list", () => ({ useChatList: () => chatList }));
 
 import { Sidebar } from "./Sidebar";
 
 beforeEach(() => {
   auth = { status: "anonymous", member: null, logout };
+  chatList = { chats: [], activeId: null };
 });
 
 describe("Sidebar", () => {
@@ -53,8 +56,18 @@ describe("Sidebar", () => {
 
   it("채팅 아래 목록을 접고 편다", async () => {
     render(<Sidebar />);
-    expect(screen.getByRole("link", { name: "+ 새 상담 시작" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "+ 새 상담" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "상담 목록 접기" }));
-    expect(screen.queryByRole("link", { name: "+ 새 상담 시작" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "+ 새 상담" })).toBeNull();
+  });
+
+  it("채팅 아래에 새 상담 버튼과 지난 상담 목록 (#168)", () => {
+    auth = { status: "authenticated", member: { email: "a@b.c" }, logout };
+    chatList = { chats: [{ id: "c1", title: "70대인데 와파린 먹고 있…" }], activeId: "c1" };
+    render(<Sidebar />);
+    expect(screen.getByRole("link", { name: "+ 새 상담" })).toHaveAttribute("href", "/chat");
+    const list = screen.getByRole("list", { name: "지난 상담" });
+    expect(list.querySelector("a")).toHaveAttribute("href", "/chat?id=c1");
+    expect(screen.getByRole("link", { name: "70대인데 와파린 먹고 있…" })).toBeVisible();
   });
 });

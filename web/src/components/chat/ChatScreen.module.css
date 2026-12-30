@@ -1,6 +1,7 @@
 .screen {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: minmax(0, 960px);
+  justify-content: center;
   gap: var(--space-4);
   height: 100dvh;
   padding: var(--space-4) var(--space-4) var(--space-4) 72px;

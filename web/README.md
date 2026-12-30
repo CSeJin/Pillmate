@@ -13,6 +13,8 @@ npm run dev                     # http://localhost:3000
 - 백엔드는 따로 띄운다: 저장소 루트에서 `make dev`(로컬 DB) 또는 `python run_local.py` (http://127.0.0.1:8001)
 - 브라우저는 같은 출처 `/api/*`만 부르고, Next 서버가 `BACKEND_URL`(기본 `http://127.0.0.1:8001`)로 넘긴다. 다른 주소면 `BACKEND_URL=http://127.0.0.1:8000 npm run dev`
 - 백엔드 `APP_ALLOWED_ORIGINS`에 웹 주소가 있어야 로그인·채팅 같은 POST가 통과한다 (기본값에 `http://localhost:3000` 포함)
+- `/api` 프록시 시간 제한은 130초(`next.config.ts` `experimental.proxyTimeout`). Next 기본 30초면 상담이 끝나기 전에 끊겨(`socket hang up`) "백엔드 서버에 연결할 수 없습니다"가 뜬다. `next.config.ts`를 바꾸면 `npm run dev`를 다시 시작한다
+- "백엔드 서버에 연결할 수 없습니다"가 뜨면 `.next/dev/logs/next-development.log`의 `Failed to proxy …` 줄로 원인(ECONNREFUSED = 백엔드 꺼짐·포트 다름, socket hang up = 시간 초과)을 본다
 
 ## 명령
 
@@ -57,13 +59,14 @@ public/brand/                 # 노션 5단계 로고: wordmark.png(PILLMATE) ·
 - 응답 타입은 `components["schemas"]["ChatReply"]` 등 생성 타입만 쓴다. 백엔드 응답 모델(`backend/schemas/chat.py`)을 바꾸면 `docs/api/openapi.json`을 다시 만들고(`python -m backend.openapi_export`) `npm run gen:api`
 - 오류는 `ApiError.kind`로 처리한다
 
-| kind                                                                | 상황                                             | 화면                           |
-| ------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------ |
-| `unauthorized`                                                      | 401 로그인 필요·만료                             | 로그인 화면으로                |
-| `busy`                                                              | 503, 409 `busy`·`processing`                     | "서버 사용 중" 안내, 다시 시도 |
-| `timeout`                                                           | 504, 클라이언트 시간 초과(기본 15초, 상담 130초) | "시간 초과" 안내, 다시 시도    |
-| `conflict`                                                          | 그 밖의 409 (`profile_changed` 등)               | `code`로 분기                  |
-| `forbidden` · `rate_limited` · `bad_request` · `network` · `server` | 403 · 429 · 4xx · 연결 실패 · 5xx                | `message` 표시                 |
+| kind                                                                | 상황                                             | 화면                                 |
+| ------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------ |
+| `unauthorized`                                                      | 401 로그인 필요·만료                             | 로그인 화면으로                      |
+| `busy`                                                              | 503, 409 `busy`·`processing`                     | "서버 사용 중" 안내, 다시 시도       |
+| `timeout`                                                           | 504, 클라이언트 시간 초과(기본 15초, 상담 130초) | "시간 초과" 안내, 다시 시도          |
+| `conflict`                                                          | 그 밖의 409 (`profile_changed` 등)               | `code`로 분기                        |
+| `unreachable`                                                       | JSON이 아닌 5xx (Next 프록시가 백엔드에 못 닿음) | "백엔드에 연결할 수 없음", 다시 시도 |
+| `forbidden` · `rate_limited` · `bad_request` · `network` · `server` | 403 · 429 · 4xx · 연결 실패 · 5xx                | `message` 표시                       |
 
 - GET이 아닌 요청에는 로그인·`/api/auth/me`에서 받은 CSRF 토큰을 `x-csrf-token`으로 붙인다 (`setCsrfToken`)
 

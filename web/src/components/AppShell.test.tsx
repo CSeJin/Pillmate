@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./Sidebar", () => ({ Sidebar: () => <div>메뉴 내용</div> }));
+vi.mock("@/lib/chat-list", () => ({
+  ChatListProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
 import { AppShell } from "./AppShell";
 

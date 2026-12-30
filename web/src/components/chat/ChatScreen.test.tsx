@@ -5,7 +5,12 @@ import { HIGH, ds } from "./fixtures";
 import { AUTO_NAVIGATE_DELAY_MS, ChatScreen } from "./ChatScreen";
 
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+const replace = vi.fn();
+let search = new URLSearchParams();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push, replace }),
+  useSearchParams: () => search,
+}));
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -46,6 +51,8 @@ function route(
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   push.mockReset();
+  replace.mockReset();
+  search = new URLSearchParams();
 });
 afterEach(() => {
   fetchMock.mockReset();
@@ -69,6 +76,7 @@ describe("채팅 화면", () => {
     expect(body.chat_id).toBe("c1");
     expect(body.client_request_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.confirm_profile).toBe(false);
+    expect(replace).toHaveBeenCalledWith("/chat?id=c1", { scroll: false });
     expect(screen.getByText("70대인데 와파린 먹어요. 이부프로펜 먹어도 돼요?")).toBeVisible();
   });
 
@@ -197,5 +205,23 @@ describe("채팅 화면", () => {
     expect(screen.queryByRole("complementary", { name: "동작 과정" })).toBeNull();
     await userEvent.click(toggle);
     expect(screen.getByRole("complementary", { name: "동작 과정" })).toBeVisible();
+  });
+
+  it("주소의 id로 지난 상담을 불러온다 (메뉴바 상담 목록)", async () => {
+    search = new URLSearchParams("id=c9");
+    fetchMock.mockImplementation(async (input) =>
+      String(input).startsWith("/api/chats/c9/messages")
+        ? json(200, {
+            items: [
+              { id: "u1", role: "user", content: "두통이 있어요", sequence: 1 },
+              { id: "a1", role: "assistant", content: "**안녕하세요**", metadata: {}, sequence: 2 },
+            ],
+            next_cursor: null,
+          })
+        : json(404, { detail: "없음" }),
+    );
+    render(<ChatScreen />);
+    expect(await screen.findByText("두통이 있어요")).toBeVisible();
+    expect(screen.getByText("안녕하세요")).toBeVisible();
   });
 });

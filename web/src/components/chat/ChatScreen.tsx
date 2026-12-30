@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, DEFAULT_MESSAGES, api, type ProgressEvent } from "@/lib/api";
 import {
@@ -11,12 +11,12 @@ import {
   newRequestId,
   replyFromResponse,
   toUiMessages,
-  type ChatSummary,
   type UiMessage,
 } from "@/lib/chat";
 import { autoNavigateHref, type ReplyView } from "@/lib/reply";
 import { activityLine, asTrace, traceSummary } from "@/lib/trace";
 import { CAUTION } from "@/lib/copy";
+import { useChatList } from "@/lib/chat-list";
 import { ReplyCards } from "./ReplyCards";
 import { TracePanel, type TraceView } from "./TracePanel";
 import styles from "./ChatScreen.module.css";
@@ -63,8 +63,11 @@ function hasTrace(reply: ReplyView) {
 
 export function ChatScreen() {
   const router = useRouter();
-  const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [chatId, setChatId] = useState<string | null>(null);
+  const idParam = useSearchParams().get("id");
+  const { upsert, setActiveId } = useChatList();
+  const [chatId, setChatIdState] = useState<string | null>(null);
+  const chatIdRef = useRef<string | null>(null);
+  const [pendingFor, setPendingFor] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
@@ -78,18 +81,42 @@ export function ChatScreen() {
   const endRef = useRef<HTMLDivElement | null>(null);
   const liveEvents = useRef<ProgressEvent[]>([]);
 
+  const setChatId = useCallback(
+    (id: string | null) => {
+      chatIdRef.current = id;
+      setChatIdState(id);
+      setActiveId(id);
+    },
+    [setActiveId],
+  );
+
   useEffect(() => {
+    const timer = navTimer;
+    return () => {
+      abortRef.current?.abort();
+      if (timer.current) clearTimeout(timer.current);
+      setActiveId(null);
+    };
+  }, [setActiveId]);
+
+  // 메뉴바의 상담 목록이 /chat?id=… 로 연다. 주소에 id가 없으면 새 상담
+  useEffect(() => {
+    if (idParam === chatIdRef.current) return;
     let alive = true;
-    chatApi
-      .list()
-      .then((page) => alive && setChats(page.items))
-      .catch((e: unknown) => alive && setLoadError(errorOf(e).message));
+    setChatId(idParam);
+    setFailure(null);
+    setLoadError(null);
+    setPanel(null);
+    setMessages([]);
+    if (idParam) {
+      loadAllMessages(idParam)
+        .then((rows) => alive && chatIdRef.current === idParam && setMessages(toUiMessages(rows)))
+        .catch((e: unknown) => alive && setLoadError(errorOf(e).message));
+    }
     return () => {
       alive = false;
-      abortRef.current?.abort();
-      if (navTimer.current) clearTimeout(navTimer.current);
     };
-  }, []);
+  }, [idParam, setChatId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "end" });
@@ -131,27 +158,8 @@ export function ChatScreen() {
     };
   }, [liveId]);
 
-  async function openChat(id: string) {
-    if (pending || id === chatId) return;
-    setChatId(id);
-    setFailure(null);
-    setLoadError(null);
-    setPanel(null);
-    setMessages([]);
-    try {
-      setMessages(toUiMessages(await loadAllMessages(id)));
-    } catch (e) {
-      setLoadError(errorOf(e).message);
-    }
-  }
-
   function startNew() {
-    if (pending) return;
-    setChatId(null);
-    setMessages([]);
-    setFailure(null);
-    setLoadError(null);
-    setPanel(null);
+    router.push("/chat");
   }
 
   const deliver = useCallback(
@@ -163,6 +171,7 @@ export function ChatScreen() {
       confirm = false,
     ) => {
       setPending(true);
+      setPendingFor(target);
       setFailure(null);
       const startedAt = Date.now();
       setNow(startedAt);
@@ -175,6 +184,7 @@ export function ChatScreen() {
           { chat_id: target, content, client_request_id: requestId, confirm_profile: confirm },
           controller.signal,
         );
+        if (chatIdRef.current !== target) return; // 그사이 다른 상담을 열었다
         const reply = replyFromResponse(res);
         if (!reply.progress?.length && liveEvents.current.length)
           reply.progress = liveEvents.current;
@@ -191,10 +201,12 @@ export function ChatScreen() {
         if (href) navTimer.current = setTimeout(() => router.push(href), AUTO_NAVIGATE_DELAY_MS);
       } catch (e) {
         if (controller.signal.aborted && !(e instanceof ApiError)) return;
+        if (chatIdRef.current !== target) return;
         setFailure({ error: errorOf(e), chatId: target, content, requestId, userMessageId });
         setPanel((p) => (p?.kind === "live" ? null : p));
       } finally {
         setPending(false);
+        setPendingFor(null);
         setLive(null);
       }
     },
@@ -211,7 +223,8 @@ export function ChatScreen() {
         const chat = await chatApi.create(chatTitle(content));
         target = chat.id;
         setChatId(chat.id);
-        setChats((list) => [chat, ...list.filter((c) => c.id !== chat.id)]);
+        upsert(chat);
+        router.replace(`/chat?id=${encodeURIComponent(chat.id)}`, { scroll: false });
       } catch (e) {
         setLoadError(errorOf(e).message);
         return;
@@ -253,36 +266,14 @@ export function ChatScreen() {
       : panelMessage?.role === "ai"
         ? replyTraceView(panelMessage.reply)
         : null;
+  const showPending = pending && pendingFor === chatId;
   const elapsed = live ? Math.max(0, Math.floor((now - live.startedAt) / 1000)) : 0;
 
   return (
     <div className={panelView ? `${styles.screen} ${styles.withPanel}` : styles.screen}>
-      <nav className={styles.history} aria-label="상담 목록">
-        <button type="button" className={styles.newChat} onClick={startNew} disabled={pending}>
-          + 새 상담
-        </button>
-        <ul>
-          {chats.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                className={
-                  c.id === chatId ? `${styles.chatItem} ${styles.active}` : styles.chatItem
-                }
-                aria-current={c.id === chatId ? "true" : undefined}
-                onClick={() => void openChat(c.id)}
-                disabled={pending}
-              >
-                {c.title}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
-
       <section className={styles.conversation} aria-label="대화">
         <div className={styles.messages} aria-live="polite">
-          {messages.length === 0 && !pending && (
+          {messages.length === 0 && !showPending && (
             <div className={styles.empty}>
               <p>증상이나 드시는 약을 알려 주세요.</p>
               <p className={styles.hint}>
@@ -318,7 +309,7 @@ export function ChatScreen() {
               </div>
             ),
           )}
-          {pending && (
+          {showPending && (
             <div role="status" className={styles.ai}>
               <button
                 type="button"
