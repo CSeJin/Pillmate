@@ -66,7 +66,12 @@ export function GraphScreen() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<MedicineHit[]>([]);
+  const [search, setSearch] = useState<{
+    q: string;
+    status: "loading" | "done" | "error";
+    items: MedicineHit[];
+    message?: string;
+  } | null>(null);
   const autoRun = useRef(initial.length > 0);
 
   const run = useCallback(async (list: Pick[], dur: boolean, ingredients: boolean) => {
@@ -114,10 +119,19 @@ export function GraphScreen() {
     if (q.length < 2) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      setSearch({ q, status: "loading", items: [] });
       graphApi
         .searchMedicines(q, controller.signal)
-        .then((res) => setHits(res.items))
-        .catch(() => setHits([]));
+        .then((res) => setSearch({ q, status: "done", items: res.items }))
+        .catch((e: unknown) => {
+          if (controller.signal.aborted) return;
+          setSearch({
+            q,
+            status: "error",
+            items: [],
+            message: e instanceof Error ? e.message : "약 검색에 실패했습니다.",
+          });
+        });
     }, 300);
     return () => {
       clearTimeout(timer);
@@ -132,7 +146,7 @@ export function GraphScreen() {
       { key: `id:${hit.drug_id}`, item_seq: hit.drug_id, name: hit.name_ko },
     ]);
     setQuery("");
-    setHits([]);
+    setSearch(null);
   }
 
   function remove(key: string) {
@@ -149,7 +163,10 @@ export function GraphScreen() {
     if (result) void run(picks, durOnly, next);
   }
 
-  const shownHits = query.trim().length >= 2 ? hits : [];
+  const q = query.trim();
+  const current = q.length >= 2 && search?.q === q ? search : null;
+  const searching = q.length >= 2 && (!current || current.status === "loading");
+  const added = new Set(picks.map((p) => p.item_seq).filter(Boolean));
   const nodes = result?.nodes ?? [];
   const edges = result?.edges ?? [];
   const label = (id: string) => nodes.find((n) => n.id === id)?.label ?? id;
@@ -186,17 +203,36 @@ export function GraphScreen() {
             disabled={picks.length >= MAX_DRUGS}
             autoComplete="off"
           />
-          {shownHits.length > 0 && (
-            <ul className={styles.hits} aria-label="검색 결과">
-              {shownHits.map((h) => (
-                <li key={h.drug_id}>
-                  <button type="button" onClick={() => add(h)}>
+          {q.length >= 2 && (
+            <div className={styles.hits} role="listbox" aria-label="검색 결과">
+              {searching ? (
+                <p className={styles.hitNote}>검색 중…</p>
+              ) : current?.status === "error" ? (
+                <p className={styles.hitNote} role="alert">
+                  {current.message}
+                </p>
+              ) : current && current.items.length === 0 ? (
+                <p className={styles.hitNote}>&lsquo;{q}&rsquo;에 맞는 약을 찾지 못했습니다.</p>
+              ) : (
+                current?.items.map((h) => (
+                  <button
+                    key={h.drug_id}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    disabled={added.has(h.drug_id)}
+                    onClick={() => add(h)}
+                  >
                     {h.name_ko}
-                    {h.ingredient && <span className={styles.muted}> {h.ingredient}</span>}
+                    {added.has(h.drug_id) ? (
+                      <span className={styles.muted}> 추가됨</span>
+                    ) : (
+                      h.ingredient && <span className={styles.muted}> {h.ingredient}</span>
+                    )}
                   </button>
-                </li>
-              ))}
-            </ul>
+                ))
+              )}
+            </div>
           )}
         </div>
         <div className={styles.row}>

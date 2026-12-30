@@ -169,7 +169,7 @@ describe("상호작용 그래프 화면", () => {
     );
     render(<GraphScreen />);
     await userEvent.type(screen.getByLabelText("약 이름 검색"), "와파린");
-    await userEvent.click(await screen.findByRole("button", { name: /쿠파린정2밀리그램/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /쿠파린정2밀리그램/ }));
     expect(screen.getByRole("list", { name: "조회할 약" })).toHaveTextContent("쿠파린정2밀리그램");
     await userEvent.click(screen.getByRole("button", { name: "그래프 보기" }));
     await screen.findByRole("region", { name: "상호작용 목록" });
@@ -179,6 +179,25 @@ describe("상호작용 그래프 화면", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /DUR 관련 성분만/ }));
     await waitFor(() => expect(bodies()).toHaveLength(3));
     expect(bodies()[2]).toMatchObject({ include_ingredient_nodes: true, dur_only_subgraph: true });
+  });
+
+  it("약 검색: 결과 없음·실패 안내", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { items: [] }));
+    render(<GraphScreen />);
+    await userEvent.type(screen.getByLabelText("약 이름 검색"), "없는약");
+    expect(await screen.findByText(/에 맞는 약을 찾지 못했습니다/)).toBeVisible();
+    fetchMock.mockResolvedValueOnce(
+      json(503, {
+        detail: {
+          code: "MEDICINE_DATABASE_UNAVAILABLE",
+          message: "약품 정보 서버에 연결할 수 없습니다.",
+        },
+      }),
+    );
+    await userEvent.type(screen.getByLabelText("약 이름 검색"), "요");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "약품 정보 서버에 연결할 수 없습니다.",
+    );
   });
 
   it("그래프 DB 연결 실패(503)와 상호작용 없음 안내", async () => {

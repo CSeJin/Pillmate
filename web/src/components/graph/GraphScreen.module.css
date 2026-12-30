@@ -88,6 +88,7 @@
 }
 
 .hits button {
+  display: block;
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 0;
@@ -96,8 +97,20 @@
   cursor: pointer;
 }
 
-.hits button:hover {
+.hits button:hover:not(:disabled) {
   background: var(--color-secondary);
+}
+
+.hits button:disabled {
+  cursor: default;
+  color: var(--color-muted);
+}
+
+.hitNote {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-muted);
+  font-size: 0.9rem;
 }
 
 .row {
