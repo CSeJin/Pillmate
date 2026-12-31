@@ -11,6 +11,8 @@ from typing import List, Optional, Tuple
 
 EASY_LIMIT = 600        # e약은요 요약 길이 (문장 경계에서 자름)
 MAX_CLAUSES = 3         # 프로필 관련 허가정보 항목 수
+MIN_CLAUSE = 15         # 이보다 짧은 항목(목록 머리만)은 붙이지 않음
+_NUMBERING = re.compile(r"^\W*\(?\d{1,2}[).]\s*|\s+")
 _SENT_END = re.compile(r"(?<=[다요음함]\.)\s+")
 _PREGNANT_RE = re.compile(r"임신|임부|임산부")
 
@@ -67,7 +69,12 @@ def caution_display(drug, user_input=None) -> str:
     for title, pattern in profile_topics(user_input):
         if len(seen) >= MAX_CLAUSES:
             break
+        if easy and re.search(pattern, easy):     # e약은요 요약에 이미 있는 주제는 반복하지 않는다
+            continue
         clause = clause_with(label, pattern)
+        # 목록 머리만 남은 조각('5) 고령자')은 정보가 없다
+        if clause and len(_NUMBERING.sub("", clause)) < MIN_CLAUSE:
+            continue
         if clause and clause not in seen:
             seen.add(clause)
             parts.append(f"[{title}] {clause}")

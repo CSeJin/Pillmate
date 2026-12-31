@@ -34,6 +34,14 @@ class CautionDisplayTests(unittest.TestCase):
         self.assertNotIn("기타 일반적 주의", text)
         self.assertLess(len(text), 500)
 
+    def test_skip_topic_already_in_easy_and_bare_items(self):
+        # 수동 확인: 뇌선 — e약은요에 '고령자'가 이미 있는데 '[고령자] 5) 고령자'가 붙었다
+        label = "1. 다음 환자는 의사와 상의할 것 1) 간장질환 2) 신장질환 5) 고령자 6) 임부"
+        d = drug(easy_caution="고령자, 임부는 의사 또는 약사와 상의하십시오.", label_caution=label)
+        self.assertEqual(caution_display(d, UserInput(symptoms=[], age=72)), d.easy_caution)
+        d = drug(easy_caution="졸음이 올 수 있습니다.", label_caution=label)
+        self.assertEqual(caution_display(d, UserInput(symptoms=[], age=72)), d.easy_caution)
+
     def test_no_profile_easy_only(self):
         d = drug(easy_caution="졸음이 올 수 있습니다.", label_caution=LABEL)
         self.assertEqual(caution_display(d, UserInput(symptoms=[])), "졸음이 올 수 있습니다.")
