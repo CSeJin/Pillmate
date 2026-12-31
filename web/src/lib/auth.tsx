@@ -10,6 +10,8 @@ type AuthState =
 
 type AuthContextValue = AuthState & {
   login: (email: string, password: string) => Promise<void>;
+  /** 로그인 API 밖에서 세션을 받은 경우 (카카오 첫 가입 #182) */
+  adopt: (member: Member) => void;
   logout: () => Promise<void>;
 };
 
@@ -45,6 +47,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setState({ status: "authenticated", member });
   }, []);
 
+  const adopt = useCallback((member: Member) => {
+    setCsrfToken(member.csrf_token);
+    setState({ status: "authenticated", member });
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -54,7 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const value = useMemo(() => ({ ...state, login, logout }), [state, login, logout]);
+  const value = useMemo(() => ({ ...state, login, adopt, logout }), [state, login, adopt, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

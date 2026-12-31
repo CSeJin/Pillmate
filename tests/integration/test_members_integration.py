@@ -302,3 +302,53 @@ def test_real_engine_recommendation_followup_and_reset_restore(setup):
         assert state['_pipeline_result'] is None
         assert state['_context_start_sequence'] == 8
     assert len(a.get(f'/api/chats/{chat}/messages').json()['items']) == 10
+
+
+def test_kakao_signup_relogin_link_and_delete(setup):
+    """#182: 첫 카카오 로그인은 동의 뒤 계정 생성, 다시 로그인하면 같은 계정, 이메일 계정 연결, 비밀번호 없는 탈퇴."""
+    from unittest.mock import patch
+    from backend.api import kakao
+    account, transaction, monkeypatch = setup
+    monkeypatch.setenv('KAKAO_REST_API_KEY', 'rest')
+    monkeypatch.setenv('KAKAO_REDIRECT_URI', 'http://testserver/api/auth/kakao/callback')
+    monkeypatch.setenv('KAKAO_ADMIN_KEY', '')
+    from backend.main import app
+    kakao_id = str(uuid4().int)[:15]
+
+    def login_via_kakao(client, link=False):
+        r = client.get('/api/auth/kakao/start', params={'next': '/chat', 'link': int(link)}, follow_redirects=False)
+        state = r.cookies.get(kakao.STATE_COOKIE).strip('"').split('|')[0]
+        with patch('backend.api.kakao.kakao_profile', return_value=(kakao_id, '길동')):
+            return client.get('/api/auth/kakao/callback', params={'state': state, 'code': 'c'}, follow_redirects=False)
+
+    client = TestClient(app, headers={'Origin': 'http://testserver'})
+    r = login_via_kakao(client)
+    assert r.headers['location'].startswith('/signup/kakao')
+    with transaction() as cursor:
+        cursor.execute("SELECT 1 FROM app.user_identities WHERE provider='kakao' AND provider_user_id=%s", (kakao_id,))
+        assert cursor.fetchone() is None, '동의 전에는 계정을 만들지 않는다'
+    policies = client.get('/api/auth/policies').json()
+    r = client.post('/api/auth/kakao/signup', json={'consents': {k: policies['version'] for k in policies['policies']}})
+    assert r.status_code == 201, r.text
+    user_id = r.json()['id']
+    account.ids.append(user_id)
+    assert r.json()['email'] is None and r.json()['display_name'] == '길동' and not r.json()['has_password']
+
+    other = TestClient(app, headers={'Origin': 'http://testserver'})
+    assert login_via_kakao(other).headers['location'] == '/chat'
+    assert other.get('/api/auth/me').json()['id'] == user_id
+
+    email_client, payload, email_user = account()
+    assert login_via_kakao(email_client, link=True).headers['location'] == '/profile?kakao=taken'
+
+    client.headers['X-CSRF-Token'] = client.get('/api/auth/me').json()['csrf_token']
+    assert client.request('DELETE', '/api/users/me', json={'confirm': '아니요'}).status_code == 422
+    assert client.request('DELETE', '/api/users/me', json={'confirm': '탈퇴'}).status_code == 204
+    with transaction() as cursor:
+        cursor.execute('SELECT count(*) AS n FROM app.user_identities WHERE user_id=%s', (user_id,))
+        assert cursor.fetchone()['n'] == 0
+    assert login_via_kakao(email_client, link=True).headers['location'] == '/profile?kakao=linked'
+    me = email_client.get('/api/auth/me').json()
+    assert me['providers'] == ['kakao'] and me['has_password']
+    for c in (client, other):
+        c.close()

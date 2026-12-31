@@ -47,4 +47,8 @@ WITH target AS (
     RETURNING 1)
 SELECT 'chat_requests 삭제' AS job, count(*) FROM d;
 
+-- 카카오 첫 로그인 뒤 동의하지 않고 떠난 대기 행 (#182, 10분 만료)
+WITH d AS (DELETE FROM app.oauth_pending WHERE expires_at < now() RETURNING 1)
+SELECT 'oauth_pending 삭제' AS job, count(*) FROM d;
+
 COMMIT;

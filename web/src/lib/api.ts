@@ -8,7 +8,19 @@ import type { components } from "@/api/pillmate-api";
 
 export type ChatReply = components["schemas"]["ChatReply"];
 export type ChatRequest = components["schemas"]["ChatRequest"];
-export type Member = { id: string; email: string; csrf_token: string };
+/** 로그인한 회원. 카카오로만 가입한 계정은 email이 없고 display_name(카카오 닉네임)이 있다 (#182) */
+export type Member = {
+  id: string;
+  email: string | null;
+  display_name?: string | null;
+  has_password?: boolean;
+  providers?: string[];
+  csrf_token: string;
+};
+
+export function memberLabel(member: Member): string {
+  return member.email || member.display_name || "카카오 계정";
+}
 export type ProgressEvent = components["schemas"]["ProgressEvent"];
 export type ProgressState = { known: boolean; done: boolean; events: ProgressEvent[] };
 

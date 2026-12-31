@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { memberLabel } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useChatList } from "@/lib/chat-list";
 import { NAV_ITEMS } from "@/lib/nav";
@@ -77,7 +78,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Avatar />
         {status === "authenticated" ? (
           <>
-            <span className={styles.email}>{member.email}</span>
+            <span className={styles.email}>{memberLabel(member)}</span>
             <button type="button" className={styles.textButton} onClick={onLogout}>
               로그아웃
             </button>

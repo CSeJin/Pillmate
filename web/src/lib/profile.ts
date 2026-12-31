@@ -58,8 +58,9 @@ export const profileApi = {
         signal,
       },
     ),
-  deleteAccount: (password: string) =>
-    request<void>("/api/users/me", { method: "DELETE", body: { password } }),
+  /** 비밀번호가 있는 계정은 password, 카카오 전용 계정은 confirm '탈퇴' (#182) */
+  deleteAccount: (body: { password?: string; confirm?: string }) =>
+    request<void>("/api/users/me", { method: "DELETE", body }),
 };
 
 export const accountApi = {

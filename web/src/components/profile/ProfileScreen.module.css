@@ -288,3 +288,14 @@
     padding: 64px var(--space-3) var(--space-4);
   }
 }
+
+/* 카카오 연결 (#182): 카카오 디자인 가이드 색 */
+.kakaoLink {
+  justify-self: start;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: #fee500;
+  color: rgb(0 0 0 / 85%);
+  font-weight: 700;
+  text-decoration: none;
+}

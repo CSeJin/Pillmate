@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, DEFAULT_MESSAGES } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { MIN_PASSWORD, POLICY_TITLES, accountApi, type Policies } from "@/lib/profile";
+import { ConsentFieldset, allConsented, consentBody } from "@/components/ConsentFieldset";
+import { KakaoButton } from "@/components/KakaoButton";
+import { MIN_PASSWORD, accountApi, type Policies } from "@/lib/profile";
 import styles from "../login/login.module.css";
 
 export function SignupForm() {
@@ -33,8 +35,7 @@ export function SignupForm() {
       );
   }, []);
 
-  const kinds = policies ? Object.keys(policies.policies) : [];
-  const allAgreed = kinds.length > 0 && kinds.every((k) => agreed[k]);
+  const allAgreed = allConsented(policies, agreed);
   const tooShort = password.length > 0 && password.length < MIN_PASSWORD;
   const mismatch = confirm.length > 0 && confirm !== password;
   const ready = Boolean(
@@ -47,11 +48,7 @@ export function SignupForm() {
     setError(null);
     setPending(true);
     try {
-      await accountApi.signup(
-        email,
-        password,
-        Object.fromEntries(kinds.map((k) => [k, policies.version])),
-      );
+      await accountApi.signup(email, password, consentBody(policies));
       await login(email, password);
       router.replace("/profile?welcome=1");
     } catch (err) {
@@ -64,6 +61,8 @@ export function SignupForm() {
 
   return (
     <form className={styles.form} onSubmit={onSubmit} noValidate>
+      <KakaoButton next="/profile?welcome=1" />
+      <p className={styles.divider}>또는 이메일로 가입</p>
       <label className={styles.field}>
         이메일
         <input
@@ -103,40 +102,12 @@ export function SignupForm() {
       </label>
       {mismatch && <p className={styles.hint}>비밀번호가 서로 다릅니다.</p>}
 
-      <fieldset className={styles.consents}>
-        <legend>동의 (모두 필수)</legend>
-        {loadError && (
-          <p role="alert" className={styles.error}>
-            {loadError}
-          </p>
-        )}
-        {policies?.demo && <p className={styles.hint}>졸업 프로젝트 시연용 서비스입니다.</p>}
-        {kinds.map((k) => (
-          <div key={k} className={styles.consent}>
-            <label>
-              <input
-                type="checkbox"
-                checked={Boolean(agreed[k])}
-                onChange={(e) => setAgreed((cur) => ({ ...cur, [k]: e.target.checked }))}
-              />
-              {POLICY_TITLES[k] ?? k}에 동의합니다
-            </label>
-            <p className={styles.policyText}>{policies!.policies[k]}</p>
-          </div>
-        ))}
-        {kinds.length > 1 && (
-          <label className={styles.agreeAll}>
-            <input
-              type="checkbox"
-              checked={allAgreed}
-              onChange={(e) =>
-                setAgreed(Object.fromEntries(kinds.map((k) => [k, e.target.checked])))
-              }
-            />
-            모두 동의
-          </label>
-        )}
-      </fieldset>
+      <ConsentFieldset
+        policies={policies}
+        loadError={loadError}
+        agreed={agreed}
+        onChange={setAgreed}
+      />
 
       {error && (
         <p role="alert" className={styles.error}>
