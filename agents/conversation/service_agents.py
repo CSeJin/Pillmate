@@ -915,6 +915,24 @@ DUPLICATE_MESSAGE = "{subject} 중복됩니다. 함께 먹으면 과다 복용 �
 _SALT_FORM = re.compile(r"\s+|[\(\[][^\)\]]*[\)\]]")
 
 
+_PAREN = re.compile(r"[\(\[][^\)\]]*[\)\]]")
+
+
+def _dedupe_by_product(current: List[str], current_products: List[Dict[str, str]]):
+    """같은 제품으로 매핑된 복용약은 처음 말한 이름 하나만 (채팅 '와파린' + 프로필 '쿠파린정' → 와파린, #174)"""
+    by_query = {x["query"]: x for x in current_products}
+    seen, names, products = set(), [], []
+    for name in current:
+        row = by_query.get(name)
+        if row is not None:
+            if row["item_seq"] in seen:
+                continue
+            seen.add(row["item_seq"])
+            products.append(row)
+        names.append(name)
+    return names, products
+
+
 def _cited_products(current_products: List[Dict[str, str]], graph_target: Optional[Dict[str, str]],
                     products: List[Any]) -> List[Dict[str, str]]:
     """출처/그래프 전달용 제품: 약물마다 대표 제품 1개. 복용약은 Neo4j 매핑, 대상 약은 판정에 쓴 제품
@@ -1127,9 +1145,11 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         current, target, stated_current = list(pair[0]), [pair[1]], []
     profile_meds = [m for m in (user_input.current_drug_names or []) if m and m != "없음" and m not in target]
     for m in profile_meds:
-        for name, _ in find_drug_mentions(m, lexicon) or [(m, 0)]:
-            if name not in current and name not in target:
-                current.append(name)
+        # 프로필 약은 제품 하나: '쿠파린정5밀리그램(와파린나트륨)'의 괄호 속 성분을 다른 약으로 세지 않는다 (#174)
+        base = _PAREN.sub("", m).strip() or m
+        name = (find_drug_mentions(base, lexicon) or [(base, 0)])[0][0]
+        if name not in current and name not in target:
+            current.append(name)
     age = extract_age(text) or user_input.age
     no_meds = says_no_meds(text) and not current
     no_conditions = says_no_conditions(text)
@@ -1196,6 +1216,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
         gstatus, gfind, grestr, gnote, current_products, graph_target = _graph_check(config, current, main, age, pregnant=pregnant_flag)
     else:
         gstatus, gfind, grestr, gnote, current_products, graph_target = "skipped", [], [], "복용 중인 약 없음", [], None
+    current, current_products = _dedupe_by_product(current, current_products)
     seen = set()
     for f in gfind:
         key = (f.get("type"), f.get("current_ingredient"), f.get("message"))
