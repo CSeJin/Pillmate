@@ -680,11 +680,14 @@ _PREGNANT_RE = re.compile(r"임신|임부|임산부")
 
 def split_restrictions(restrictions: List[Dict[str, Any]], age: Optional[int], conditions: List[str]
                        ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(확인된 제한, 조건부 제한). 나이 미확인이면 노인 주의는 조건부 (평가·실서버: 나이 안 물었는데 노인 주의 표시)."""
+    """(확인된 제한, 조건부 제한). 나이 미확인이면 노인 주의는 조건부 (평가·실서버: 나이 안 물었는데 노인 주의 표시).
+    임신이 확인된 사람에게는 '65세 이상이라면' 노인 참고를 붙이지 않는다 (#173)."""
     pregnant = any(_PREGNANT_RE.search(c or "") for c in conditions or [])
     confirmed, conditional = [], []
     for r in restrictions:
         code = r.get("code") or ""
+        if pregnant and code == "ELDERLY" and r.get("applies") is not True and not (age and age >= 65):
+            continue
         if r.get("applies") is True:
             ok = True
         elif code == "ELDERLY":
@@ -1248,7 +1251,8 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
     findings.sort(key=lambda f: (order.get(f.get("type"), 2), 0 if f.get("severity") == "high" else 1))
     all_restrictions = [{"group": r.get("group_name") or r.get("group"), "code": r.get("group"),
                          "level": r.get("level"), "applies": r.get("applies"), "ingredient": r.get("ingredient"),
-                         "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR"} for r in grestr]
+                         "message": r.get("message") or "", "source": r.get("source") or "식약처 DUR",
+                         "message_full": r.get("message_full")} for r in grestr]     # DUR 사유 원문 (#173)
     restrictions, conditional = split_restrictions(all_restrictions, age, conditions)
     allergy_flag = [a for a in allergies if a and (a in main or main in a)]
     unrecognized = pair_unrecognized if pair else unrecognized_operands(text, lexicon)   # 물어본 약을 다 알아듣지 못하면 'OK'를 쓰지 않는다 (#54)
@@ -1322,6 +1326,7 @@ def handle_drug_check(text: str, route: RouteDecision, user_input, drugs: List[A
                                             "product": e["product"]} for e in evid[:3]],
                               **card}}
     state_patch = {"active_service": None, "last_drug_check": {"target": main, "current": current, "risk": risk,
+                                                           "verdict": risk_key,     # 'ban'이면 다음 추천에서 '대신' 안내 (#173)
                                                            "unrecognized": list(unrecognized or [])}}
     return ServiceResult("\n".join(lines), trace.finalize(pipeline_status="completed").to_dict(), state_patch, data_sources=sources)
 

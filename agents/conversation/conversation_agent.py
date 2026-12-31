@@ -29,6 +29,7 @@ from agents.conversation.conversation_formatter import (
     format_recheck_notice,
     with_limit_notice,
     discussed_notice,
+    replaced_notice,
     unverified_notice,
     format_recommendation_message,
     new_safety_facts,
@@ -77,7 +78,7 @@ from agents.conversation.symptom_utils import dedupe_symptoms_for_chat
 from agents.safety.emergency import EmergencySignal
 from agents.pipeline.drug_lexicon import korean_names
 from agents.pipeline.drug_typo import correct_typos
-from agents.conversation.followup import apply_stated_facts, followup_pair, not_discussed_only, rejudge_pair, with_discussed_drugs
+from agents.conversation.followup import apply_stated_facts, banned_target, followup_pair, not_discussed_only, rejudge_pair, with_discussed_drugs
 from agents.conversation.service_router import (
     COMMON_RX_DRUGS, RouteDecision, ServiceIntent, build_drug_lexicon, extract_age, route_message,
 )
@@ -573,6 +574,7 @@ class ConversationalAgent:
             self.trace_sink.begin()
         last = session.service_state.get("last_drug_check")
         review_input, discussed = with_discussed_drugs(session.user_input, last)   # 앞서 물어본 약 (#55)
+        banned = None if (last or {}).get("superseded") else banned_target(last)   # 금기로 답한 약 (#173)
         said = " ".join(t.content.strip() for t in session.turns
                         if t.role == "user" and t.content.strip() and not is_filler_answer(t.content))
         review_input = replace(review_input, request_text=said)   # 슬롯 답 턴에도 앞서 한 요구를 본다 (#132)
@@ -607,6 +609,8 @@ class ConversationalAgent:
                 message = with_limit_notice(message)   # 다듬은 뒤에 붙여 문장을 고정 (#85)
             if discussed:   # 병용금기만 거르고 성분 중복은 뒤로 보내 안내 (#109)
                 message = f"{discussed_notice(discussed, result.decision.recommended)}\n\n{message}"
+            if banned and result.decision.recommended:
+                message = f"{replaced_notice(banned)}\n\n{message}"
             if rule_notice(review_input):
                 message = f"{rule_notice(review_input)}\n\n{message}"
             unverified = self._unverified_slots(session)
@@ -621,7 +625,8 @@ class ConversationalAgent:
         )
         data_sources = dict(provenance_to_dict(result.data_provenance) or {})
         data_sources["recommendation"] = recommendation_payload(   # 구조화 필드 (#166)
-            result, unverified=unverified, discussed=discussed, rule_text=rule_notice(review_input))
+            result, unverified=unverified, discussed=discussed, rule_text=rule_notice(review_input),
+            replaced=banned)
         if result.is_emergency:
             data_sources["emergency"] = emergency_payload(
                 level=None, signals=[], reasons=[], actions=[], source="pipeline")

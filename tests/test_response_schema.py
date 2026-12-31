@@ -61,7 +61,7 @@ def test_field_names_are_fixed():
                                                "pharmacy_search"}
     assert set(S.Recommendation.model_fields) == {"layout", "status", "symptoms", "candidates", "limit_notice",
                                                   "unverified_slots", "unverified_notice", "discussed_drugs",
-                                                  "discussed_notice", "rule_notice"}
+                                                  "discussed_notice", "rule_notice", "replaced_drug", "replaced_notice"}
 
 
 # ── 실제 응답 ─────────────────────────────────────────────

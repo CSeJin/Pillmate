@@ -31,6 +31,9 @@ class Drug:
     label_usage: str = ""   # 허가정보 용법 (e약은요 용법이 없는 제품의 나이 판별용, #82)
     atc_code: str = ""      # 효능군 필터 (#88). 빈 값: 모름
     atc_inferred: bool = False   # atc_code가 허가정보가 아니라 같은 성분 제품에서 추정한 값 (#121)
+    # 표시용으로 나눈 주의사항 (#173). warnings는 그대로 합친 원문(안전 검사용)
+    easy_caution: str = ""   # e약은요 주의사항 + 부작용
+    label_caution: str = ""  # 허가정보 사용상의 주의사항
 
 
 @dataclass

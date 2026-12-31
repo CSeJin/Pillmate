@@ -1071,6 +1071,10 @@ export interface components {
             layout: "recommendation";
             /** Limit Notice */
             limit_notice?: string | null;
+            /** Replaced Drug */
+            replaced_drug?: string | null;
+            /** Replaced Notice */
+            replaced_notice?: string | null;
             /** Rule Notice */
             rule_notice?: string | null;
             /**
@@ -1110,6 +1114,8 @@ export interface components {
              * @default
              */
             message: string;
+            /** Message Full */
+            message_full?: string | null;
             /**
              * Source
              * @default

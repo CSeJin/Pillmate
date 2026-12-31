@@ -154,6 +154,8 @@ def enrich_from_de(drug: Drug, row: dict, *, vector=None, graph=None) -> Tuple[D
         dosage=(sections.get("usage") or permit_usage(sections.get("permit_summary") or ""))[:2000],
         label_usage=permit_usage(sections.get("permit_summary") or "")[:2000],
         warnings=warnings[:4000],
+        easy_caution=" ".join(x for x in (sections.get("caution"), sections.get("side_effect")) if x)[:2000],
+        label_caution=(sections.get("permit_caution") or "")[:8000],
         category=None,
         updated_date=None,
         combination_contraindication=[],   # 병용금기는 Neo4j가 판정한다

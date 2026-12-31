@@ -49,6 +49,29 @@ describe("약 확인 판정 카드", () => {
     expect(within(c).getByText(BAN.advice![0])).toBeVisible();
   });
 
+  it("짧게 줄인 DUR 사유는 '원문'을 접어서 함께 (#173)", () => {
+    const full =
+      "임부에 대한 안전성 미확립. 임신 말기에 투여시 태아의 동맥관조기폐쇄 가능성. 임신 약 20주 이후 …";
+    const data = {
+      ...BAN,
+      restrictions: [
+        {
+          group: "임부",
+          code: "PREGNANT",
+          level: "ban" as const,
+          applies: true,
+          ingredient: "이부프로펜",
+          message: "임부에 대한 안전성 미확립.",
+          source: "식약처 DUR",
+          message_full: full,
+        },
+      ],
+    };
+    render(<ReplyCards reply={reply({ data_sources: ds({ drug_check: data }) })} />);
+    expect(screen.getByText("DUR 사유 원문")).toBeVisible();
+    expect(screen.getByText(`이부프로펜: ${full}`)).toBeInTheDocument();
+  });
+
   it("보통: '해당되면' 참고가 접히지 않고 보인다", () => {
     render(<ReplyCards reply={reply({ data_sources: ds({ drug_check: MODERATE }) })} />);
     expect(screen.getByText("위험도 보통")).toBeVisible();

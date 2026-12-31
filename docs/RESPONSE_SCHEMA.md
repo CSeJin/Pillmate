@@ -87,6 +87,7 @@
 | `applies` | bool \| null | 사용자 조건에 해당하는지. null: 조건 모름 |
 | `ingredient` | str \| null | 제한 성분 (제품 단위 제한은 null) |
 | `message` | str | |
+| `message_full` | str \| null | DUR 사유를 짧게 줄였을 때 원문(이 제품 경로 부분, #173). 카드의 "DUR 사유 원문" |
 | `source` | str | `식약처 DUR…`(성분 단위), `식약처 허가정보 (제품 주의사항)` · `식약처 e약은요 (제품 주의사항)`(제품 연령 금지, #160), `식약처 허가정보 (제품 용법)` · `식약처 e약은요 (제품 용법)`(용법 대상 연령, #175) |
 
 ### 위험도 결정
@@ -114,6 +115,8 @@
 | `unverified_notice` | str \| null | 그 안내 문장 |
 | `discussed_drugs` | str[] | 앞에서 물어보기만 한 약 (#109). 병용금기만 거르고 성분 중복은 안내 |
 | `discussed_notice` | str \| null | 그 안내 문장 (약별 겹치는 성분 포함) |
+| `replaced_drug` | str \| null | 직전 약 확인에서 금기로 답한 약 (#173). 그 약은 물어본 약(`discussed_drugs`)에서 빠진다 |
+| `replaced_notice` | str \| null | "앞에서 확인한 ○○은(는) 드시지 않는 것으로 보고, 대신 …" 안내 |
 | `rule_notice` | str \| null | 말한 위험 조건(음주 등) 규칙 안내 |
 
 `candidates[]`
@@ -254,7 +257,8 @@
           "applies": true,
           "ingredient": null,
           "message": "노인에게 주의가 필요한 성분입니다 (식약처 노인주의).",
-          "source": "식약처 DUR 성분정보"
+          "source": "식약처 DUR 성분정보",
+          "message_full": null
         }
       ],
       "conditional_restrictions": [],
@@ -363,6 +367,8 @@
       "unverified_notice": "※ 알레르기를 확인하지 못한 채 찾은 결과예요. 알레르기가 있으면 복용 전에 약사에게 꼭 함께 말씀해 주세요…",
       "discussed_drugs": [],
       "discussed_notice": null,
+      "replaced_drug": null,
+      "replaced_notice": null,
       "rule_notice": null
     }
   },

@@ -79,13 +79,21 @@ def _squash(text: str) -> str:
     return "".join((text or "").split()).lower()
 
 
+def banned_target(last: Optional[Dict[str, Any]]) -> Optional[str]:
+    """직전 약 확인에서 금기로 답한 대상 약 (예: 7세 + 타이레놀). 다음 추천은 이 약 '대신'으로 안내한다 (#173)"""
+    if not last or last.get("verdict") != "ban" or not last.get("target"):
+        return None
+    return last["target"]
+
+
 def with_discussed_drugs(user_input, last: Optional[Dict[str, Any]]):
     """추천 안전성 검토용 입력. 앞에서 물어본 약도 먹을 수 있다고 보고 더한다. 대화 상태는 바꾸지 않는다.
     더한 약은 discussed_drug_names에도 적어, 병용금기만 거르고 성분 중복은 거르지 않게 한다 (#109)."""
     if not last or not last.get("target"):
         return user_input, []
     mine = [n for n in user_input.current_drug_names if n != "없음"]
-    added = [n for n in [*(last.get("current") or []), last["target"]] if n not in mine]
+    banned = banned_target(last)    # 금기로 답한 약은 먹지 않을 약: 성분 겹침 안내 대상이 아니다 (#173)
+    added = [n for n in [*(last.get("current") or []), last["target"]] if n not in mine and n != banned]
     if not added:
         return user_input, []
     return replace(user_input, current_drug_names=mine + added, discussed_drug_names=added), added

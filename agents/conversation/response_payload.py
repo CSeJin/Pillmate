@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from agents.conversation.caution_text import caution_display
 from agents.conversation.conversation_formatter import (
-    LIMIT_NOTICE, NO_DOSAGE, _safety_unavailable, caution_notice, discussed_notice, unverified_notice,
+    LIMIT_NOTICE, NO_DOSAGE, _safety_unavailable, caution_notice, discussed_notice, replaced_notice, unverified_notice,
 )
 
 RECOMMENDATION_STATUS = ("recommended", "no_candidate", "safety_unavailable", "emergency")
@@ -36,14 +37,15 @@ def _candidate(rank: int, item, user_input=None) -> Dict[str, Any]:
     }
     if rank == 1:   # 답변(message)과 같이 1순위만 근거 문장을 싣는다. 나머지는 "다른 약은요?"로 설명
         out.update({"indications": get(drug, "indications", ""), "dosage": get(drug, "dosage", NO_DOSAGE),
-                    "warnings": get(drug, "warnings", "")})
+                    "warnings": caution_display(drug, user_input) if drug is not None else ""})   # #173
         if out["risk_level"] in ("medium", "high"):   # 답변의 **안내** 줄과 같은 템플릿 (#120, 카드용 #168)
             out["caution_notice"] = [line.replace("**안내** ", "", 1) for line in caution_notice(item, user_input)]
     return out
 
 
 def recommendation_payload(result, *, unverified: Optional[List[str]] = None,
-                           discussed: Optional[List[str]] = None, rule_text: str = "") -> Dict[str, Any]:
+                           discussed: Optional[List[str]] = None, rule_text: str = "",
+                           replaced: Optional[str] = None) -> Dict[str, Any]:
     """증상 추천 응답 (`data_sources.recommendation`)."""
     emergency = bool(getattr(result, "is_emergency", False))
     recommended = [] if emergency else list(getattr(getattr(result, "decision", None), "recommended", None) or [])
@@ -67,6 +69,8 @@ def recommendation_payload(result, *, unverified: Optional[List[str]] = None,
         "unverified_notice": unverified_notice(slots) or None,
         "discussed_drugs": asked,                                                # #109
         "discussed_notice": discussed_notice(asked, recommended) or None,
+        "replaced_drug": None if emergency or not recommended else replaced,     # 앞에서 금기로 답한 약 (#173)
+        "replaced_notice": (replaced_notice(replaced) or None) if recommended and not emergency else None,
         "rule_notice": None if emergency else (rule_text or None),
     }
 

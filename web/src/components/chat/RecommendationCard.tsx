@@ -44,9 +44,12 @@ function CautionChips({ c }: { c: Candidate }) {
  */
 export function RecommendationCard({ data, content }: { data: Recommendation; content: string }) {
   const [top, ...others] = data.candidates;
-  const notices = [data.unverified_notice, data.discussed_notice, data.rule_notice].filter(
-    (n): n is string => Boolean(n),
-  );
+  const notices = [
+    data.unverified_notice,
+    data.replaced_notice,
+    data.discussed_notice,
+    data.rule_notice,
+  ].filter((n): n is string => Boolean(n));
 
   if (data.status !== "recommended" || !top) {
     return (
