@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager
-from pathlib import Path
 
 from dotenv import dotenv_values
 
-ROOT = Path(__file__).resolve().parents[2]
+from agents.core.config import env_files
+
 TABLE = "drug_documents_v2"
 
 
@@ -17,8 +17,11 @@ class MedicineDatabaseUnavailable(Exception):
 
 def database_settings() -> dict:
     # Read settings without mutating the AI process's environment.
-    settings = {**dotenv_values(ROOT / '.env'),
-                **dotenv_values(ROOT / 'config' / '.env'), **os.environ}
+    # 먼저 읽는 파일(config/.env.local)이 우선하도록 뒤에서부터 덮는다. OS 환경변수가 최우선.
+    settings = {}
+    for path in reversed(env_files()):
+        settings.update(dotenv_values(path))
+    settings.update(os.environ)
     if any(not settings.get(key) for key in ('PG_HOST', 'PG_USER', 'PG_PASSWORD')):
         raise MedicineDatabaseUnavailable('Missing database configuration')
     try:

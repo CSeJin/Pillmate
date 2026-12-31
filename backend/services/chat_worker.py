@@ -3,7 +3,7 @@
 엔진 프로세스는 예열(E5 모델·약 이름 사전·DB 캐시, agents/integrations/warmup.py)을 마친 채 살아 있고
 다음 턴에 다시 쓴다 (#168: 턴마다 새 프로세스를 띄우면 매번 E5를 다시 올려 검색 턴이 80~90초 걸렸다).
 시간 초과·오류·연결 끊김이 난 프로세스는 버리고(terminate→kill) 다음 턴에 새로 띄운다.
-동시에 도는 턴은 최대 2개(_capacity), 쉬는 프로세스도 최대 2개.
+동시에 도는 턴은 최대 CHAT_MAX_WORKERS개(기본 2, _capacity), 쉬는 프로세스도 같은 수.
 """
 import logging
 import multiprocessing
@@ -14,7 +14,15 @@ import time
 import traceback
 from fastapi import HTTPException
 
-MAX_WORKERS = 2
+def _max_workers():
+    # 엔진 프로세스마다 E5-large(약 2.3GB)를 올리므로 메모리 4GB 서버는 1 (#174)
+    try:
+        return max(1, int(os.getenv('CHAT_MAX_WORKERS', '2')))
+    except ValueError:
+        return 2
+
+
+MAX_WORKERS = _max_workers()
 _capacity = threading.BoundedSemaphore(MAX_WORKERS)
 _idle = []                  # 쉬는 엔진 프로세스 (_Worker)
 _idle_lock = threading.Lock()
