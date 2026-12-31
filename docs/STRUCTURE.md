@@ -43,7 +43,7 @@ Pillmate/
 
 ## 규칙
 
-- **환경변수는 `config/.env` 하나.** 백엔드·에이전트는 `agents.core.config.load_project_env()`로, DE 스크립트는 저장소 루트 기준 `config/.env`를 직접 읽습니다. Airflow는 `docker compose --env-file ../../config/.env`와 `env_file`로 같은 파일을 받습니다. 루트 `.env`는 이전 위치 호환용으로만 읽습니다(config/.env가 우선).
+- **환경변수는 `config/.env` 하나.** 백엔드·에이전트는 `agents.core.config.load_project_env()`로, DE 스크립트는 저장소 루트 기준 `config/.env`를 직접 읽습니다. Airflow는 `docker compose --env-file ../../config/.env`와 `env_file`로 같은 파일을 받습니다. 루트 `.env`는 읽지 않습니다.
 - **`agents/` 하위 패키지 방향**: `conversation` → `pipeline`·`safety`·`llm` → `core`. `core`는 다른 하위 패키지를 import하지 않는다(#94에서 분리, Chroma 경로는 제거).
 - **AI → DE 접근은 `agents/integrations/`만.** `de/scripts/` 안의 파일을 직접 import하지 않습니다.
 - **로컬 재현 환경은 운영 주소에 붙지 않습니다.** compose가 DB 접속 정보를 로컬 값으로 덮어쓰고, 복원 스크립트는 로컬 주소가 아니면 실행을 거부합니다.

@@ -5,8 +5,8 @@ from pathlib import Path
 import os
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# 환경변수 파일은 config/.env 하나. 루트 .env는 이전 위치 호환용으로만 읽는다.
-ENV_FILES = (PROJECT_ROOT / "config" / ".env", PROJECT_ROOT / ".env")
+# 환경변수 파일은 config/.env 하나 (루트 .env는 더 읽지 않음, #174)
+ENV_FILES = (PROJECT_ROOT / "config" / ".env",)
 # PILLMATE_ENV=local: 로컬 Docker DB 접속 정보(config/.env.local)를 config/.env보다 먼저 읽는다 (make dev)
 LOCAL_ENV_FILE = PROJECT_ROOT / "config" / ".env.local"
 
@@ -18,7 +18,7 @@ def env_files() -> tuple[Path, ...]:
 
 
 def load_project_env() -> list[Path]:
-    """[config/.env.local] → config/.env → 루트 .env(호환) 순서로 읽는다. 먼저 읽은 값과 OS 환경변수가 우선한다."""
+    """[config/.env.local] → config/.env 순서로 읽는다. 먼저 읽은 값과 OS 환경변수가 우선한다."""
     from dotenv import load_dotenv
 
     loaded = []

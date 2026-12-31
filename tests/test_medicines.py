@@ -119,12 +119,19 @@ class ConnectionTests(unittest.TestCase):
 
     @patch.dict('os.environ', {'PG_HOST': 'process-host', 'PG_PORT': '5433',
                               'PG_USER': 'reader', 'PG_PASSWORD': 'secret'}, clear=True)
-    @patch('backend.services.medicines.dotenv_values', side_effect=[{'PG_HOST': 'root'}, {'PG_HOST': 'config'}])
+    @patch('backend.services.medicines.dotenv_values', return_value={'PG_HOST': 'config'})
     def test_environment_precedence_and_readonly(self, _values):
         settings = database_settings()
         self.assertEqual(settings['host'], 'process-host')
         self.assertIn('default_transaction_read_only=on', settings['options'])
         self.assertIn('statement_timeout', settings['options'])
+
+    @patch.dict('os.environ', {'PILLMATE_ENV': 'local'}, clear=True)
+    def test_env_local_overrides_config_env(self):
+        values = {'.env.local': {'PG_HOST': 'local-host', 'PG_USER': 'u', 'PG_PASSWORD': 'p'},
+                  '.env': {'PG_HOST': 'config-host', 'PG_USER': 'u', 'PG_PASSWORD': 'p'}}
+        with patch('backend.services.medicines.dotenv_values', side_effect=lambda path: values[path.name]):
+            self.assertEqual(database_settings()['host'], 'local-host')
 
     @patch('backend.services.medicines.database_settings', return_value={})
     @patch('psycopg2.connect')

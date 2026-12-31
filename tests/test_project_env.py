@@ -5,9 +5,9 @@ from unittest.mock import patch
 from agents.core import config
 class EnvFilesTests(unittest.TestCase):
     @patch.dict("os.environ", {}, clear=True)
-    def test_default_reads_config_env_then_legacy_root(self):
-        self.assertEqual(config.env_files(), config.ENV_FILES)
-        self.assertEqual(config.env_files()[0].parts[-2:], ("config", ".env"))
+    def test_default_reads_only_config_env(self):
+        files = config.env_files()
+        self.assertEqual([f.parts[-2:] for f in files], [("config", ".env")])
 
     @patch.dict("os.environ", {"PILLMATE_ENV": "local"}, clear=True)
     def test_local_reads_env_local_first(self):

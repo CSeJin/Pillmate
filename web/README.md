@@ -70,14 +70,30 @@ public/brand/                 # 노션 5단계 로고: wordmark.png(PILLMATE) ·
 
 - GET이 아닌 요청에는 로그인·`/api/auth/me`에서 받은 CSRF 토큰을 `x-csrf-token`으로 붙인다 (`setCsrfToken`)
 
-## 배포 (Vercel 미리보기)
+## 배포 (Vercel + EC2 백엔드, #174)
 
-| 설정                         | 값                                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------------- |
-| Root Directory               | `web`                                                                                 |
-| Framework                    | Next.js (자동)                                                                        |
-| 환경변수 `BACKEND_URL`       | 공개된 백엔드 주소 (Preview·Production). rewrites가 빌드 때 읽으므로 바꾸면 다시 배포 |
-| 백엔드 `APP_ALLOWED_ORIGINS` | Vercel 주소 추가 (예: `https://pillmate-web.vercel.app`)                              |
-| 백엔드 `APP_COOKIE_SECURE`   | `true` (https)                                                                        |
+웹은 Vercel, 백엔드는 EC2 컨테이너. 브라우저는 Vercel 주소의 `/api/*`만 부르고 Vercel이 `BACKEND_URL`로 넘기므로 로그인 쿠키는 Vercel 주소의 1st-party 쿠키가 된다.
 
-백엔드가 공개되기 전(#174)에는 미리보기에서 화면·라우팅만 확인된다. 로그인은 로컬에서 확인한다.
+| 위치   | 설정                  | 값                                                                                      |
+| ------ | --------------------- | --------------------------------------------------------------------------------------- |
+| Vercel | Root Directory        | `web`                                                                                   |
+| Vercel | Framework             | Next.js (자동)                                                                          |
+| Vercel | `BACKEND_URL`         | `http://<EC2 공인 IP>:8000` (끝 `/` 없이). rewrites가 빌드 때 읽으므로 바꾸면 다시 배포 |
+| EC2    | `APP_ALLOWED_ORIGINS` | Vercel 주소 (예: `https://pillmate-web.vercel.app`). POST 출처 확인에 쓰인다            |
+| EC2    | `APP_COOKIE_SECURE`   | `true`                                                                                  |
+| EC2    | 보안 그룹             | 인바운드 TCP 8000                                                                       |
+
+EC2 백엔드 실행 (저장소 루트, 설정은 `config/.env` 하나):
+
+```bash
+docker build -f docker/backend.Dockerfile -t pillmate-backend .
+docker run -d --name pillmate-backend --restart unless-stopped \
+  --env-file config/.env -p 8000:8000 -v pillmate-models:/models -e HF_HOME=/models pillmate-backend
+docker logs -f pillmate-backend    # "LLM 사용 가능" 확인
+```
+
+- 회원 DB migration(V003 등)은 배포 전에 적용: `de/db/app/migrate.sh --status`로 확인 → `./migrate.sh` (`de/db/app/README.md`)
+- 진행 이벤트(동작 과정 패널)는 API 프로세스 메모리에 있으므로 workers 1(기본값)로 둔다
+- `compose.yaml`은 로컬 재현용(DB 주소를 로컬 컨테이너로 덮어씀)이라 EC2에서는 쓰지 않는다
+- Vercel CDN은 백엔드 응답을 최대 120초 기다린다. 백엔드 상담 한도도 120초라 그보다 길면 `unreachable`로 보인다
+- 컨테이너 없이: `pip install -r requirements.txt` → `uvicorn backend.main:app --host 0.0.0.0 --port 8000`
