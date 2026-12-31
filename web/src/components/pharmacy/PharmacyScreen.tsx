@@ -63,12 +63,13 @@ export function PharmacyScreen() {
   }, []);
 
   const searchPlace = useCallback(
-    async (q: string) => {
+    // keepNotice: 위치 권한 거부 안내를 남긴 채 장소 이름으로 이어서 검색할 때
+    async (q: string, keepNotice = false) => {
       const text = q.trim();
       if (!text) return;
       setBusy(true);
       setError(null);
-      setNotice(null);
+      if (!keepNotice) setNotice(null);
       try {
         const res = await pharmacyApi.locations(text);
         setPlaces(res.items);
@@ -100,7 +101,7 @@ export function PharmacyScreen() {
       setBusy(false);
       setNotice(pos.reason === "denied" ? DENIED : UNAVAILABLE);
       // 위치 권한 거부 경로: 채팅이 준 장소 이름(fallback_query)이 있으면 그것으로
-      if (initialQuery) await searchPlace(initialQuery);
+      if (initialQuery) await searchPlace(initialQuery, true);
       return;
     }
     setPlaces([]);
