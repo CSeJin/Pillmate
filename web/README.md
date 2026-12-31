@@ -93,6 +93,7 @@ docker logs -f pillmate-backend    # "LLM 사용 가능" 확인
 ```
 
 - 회원 DB migration(V003 등)은 배포 전에 적용: `de/db/app/migrate.sh --status`로 확인 → `./migrate.sh` (`de/db/app/README.md`)
+- 메모리 4GB 서버는 `CHAT_MAX_WORKERS=1` (엔진 프로세스마다 E5-large 약 2.3GB). 동시에 두 번째 상담이 오면 "서버 사용 중"
 - 진행 이벤트(동작 과정 패널)는 API 프로세스 메모리에 있으므로 workers 1(기본값)로 둔다
 - `compose.yaml`은 로컬 재현용(DB 주소를 로컬 컨테이너로 덮어씀)이라 EC2에서는 쓰지 않는다
 - Vercel CDN은 백엔드 응답을 최대 120초 기다린다. 백엔드 상담 한도도 120초라 그보다 길면 `unreachable`로 보인다
