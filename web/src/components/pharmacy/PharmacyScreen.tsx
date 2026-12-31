@@ -109,11 +109,16 @@ export function PharmacyScreen() {
     await loadNearby(a, radius);
   }, [initialQuery, loadNearby, radius, searchPlace]);
 
+  // 채팅에서 온 경우 한 번만 자동 검색. 효과 안에서 바로 setState하지 않게 다음 틱으로 미룬다
   useEffect(() => {
-    if (started.current || !auto) return;
-    started.current = true;
-    if (mode === "query" && initialQuery) void searchPlace(initialQuery);
-    else void searchHere();
+    if (!auto) return;
+    const timer = setTimeout(() => {
+      if (started.current) return;
+      started.current = true;
+      if (mode === "query" && initialQuery) void searchPlace(initialQuery);
+      else void searchHere();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [auto, mode, initialQuery, searchPlace, searchHere]);
 
   function changeRadius(r: Radius) {

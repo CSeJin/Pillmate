@@ -64,7 +64,6 @@ export function KakaoSignupForm() {
         <p role="alert" className={styles.notice}>
           카카오 로그인 정보가 만료되었습니다(10분). 다시 시작해 주세요.
         </p>
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- API 경로 */}
         <a className={styles.kakao} href={kakaoStartHref(next)}>
           카카오로 다시 시작하기
         </a>

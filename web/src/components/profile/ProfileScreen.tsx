@@ -506,7 +506,6 @@ export function ProfileScreen() {
               카카오를 연결하면 이메일과 카카오 두 방법으로 로그인할 수 있어요. 같은 이메일이라도
               자동으로 연결하지 않습니다.
             </p>
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- API 경로 */}
             <a className={styles.kakaoLink} href={kakaoStartHref("/profile", true)}>
               카카오 연결
             </a>

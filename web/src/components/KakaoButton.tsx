@@ -10,7 +10,6 @@ export function KakaoButton({
   label?: string;
 }) {
   return (
-    // eslint-disable-next-line @next/next/no-html-link-for-pages -- API 경로라 Next 라우팅을 타지 않는다
     <a className={styles.kakao} href={kakaoStartHref(next)}>
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
         <path
