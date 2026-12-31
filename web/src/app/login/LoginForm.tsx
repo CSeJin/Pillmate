@@ -3,15 +3,19 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { KakaoButton } from "@/components/KakaoButton";
 import { ApiError, DEFAULT_MESSAGES } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { KAKAO_MESSAGES } from "@/lib/kakao";
 import { safeNext } from "@/lib/next-path";
 import styles from "./login.module.css";
 
 export function LoginForm() {
   const { status, login } = useAuth();
   const router = useRouter();
-  const next = safeNext(useSearchParams().get("next"));
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
+  const kakaoNotice = KAKAO_MESSAGES[params.get("kakao") ?? ""];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +40,13 @@ export function LoginForm() {
 
   return (
     <form className={styles.form} onSubmit={onSubmit} noValidate>
+      {kakaoNotice && (
+        <p role={kakaoNotice.ok ? "status" : "alert"} className={styles.notice}>
+          {kakaoNotice.text}
+        </p>
+      )}
+      <KakaoButton next={next} />
+      <p className={styles.divider}>또는 이메일로</p>
       <label className={styles.field}>
         이메일
         <input

@@ -117,6 +117,18 @@ def current_member(request: Request):
     return identity
 
 
+def create_session(cursor, user_id, previous_token=None):
+    """새 로그인 세션 (이메일·카카오 공통). 같은 브라우저의 이전 세션은 폐기. (token, csrf) 반환"""
+    token = secrets.token_urlsafe(32)
+    csrf = csrf_for(token)
+    if previous_token:
+        cursor.execute('UPDATE app.auth_sessions SET revoked_at=now() WHERE token_hash=%s', (digest(previous_token),))
+    cursor.execute('''INSERT INTO app.auth_sessions(id,user_id,token_hash,csrf_token_hash,expires_at)
+        VALUES (gen_random_uuid(),%s,%s,%s,now()+interval '7 days')''',
+        (str(user_id), digest(token), digest(csrf)))
+    return token, csrf
+
+
 def set_cookie(response, token):
     response.set_cookie(COOKIE, token, max_age=7*86400, httponly=True,
         secure=os.getenv('APP_COOKIE_SECURE', 'true').lower() == 'true', samesite='lax', path='/')

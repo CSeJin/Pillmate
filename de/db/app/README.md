@@ -15,11 +15,12 @@
 |---|---|---|
 | `00_bootstrap.sql` | DB·계정·스키마 생성 (운영·테스트 공용, 다시 실행해도 안전) | superuser |
 | `migrations/V001__init.sql` | 테이블 9개 + 운영 테이블 + 권한 | app_migrator |
+| `migrations/V004__kakao_login.sql` | 카카오 로그인(#182): `user_identities`·`oauth_pending`, 카카오 전용 계정을 위해 이메일·비밀번호 NULL 허용, `display_name` | app_migrator |
 | `migrate.sh` | migration을 순서대로 한 번씩 적용, 체크섬 기록 | app_migrator |
 | `tests/test_v001.sql` | 제약·권한·CASCADE 동작 확인 (데이터를 넣고 지우므로 운영 DB 금지) | superuser → runtime 계정 |
 | `ops/EC2_SECURITY.md` | SSL·pg_hba·scram 정리 절차 | 서버 관리자 |
 | `ops/backup.sh` | 매일 `pg_dump` → S3 (SSE) | postgres (cron) |
-| `ops/cleanup.sql` | 세션(종료 후 7일)·요청(종료 후 30일, 메시지 참조 없는 것만) 삭제 | postgres (cron, 하루 1회) |
+| `ops/cleanup.sql` | 세션(종료 후 7일)·요청(종료 후 30일, 메시지 참조 없는 것만)·카카오 가입 대기(만료) 삭제 | postgres (cron, 하루 1회) |
 | `ops/reclaim_leases.sql` | lease 만료 후 10분 지난 processing 요청 → failed | postgres (cron, 10분마다) |
 | `ops/reapply_deletions.sql` | 백업 복원 후 탈퇴 회원 재삭제 | app_migrator |
 | `app_db.env.example` | 백엔드용 `APP_DB_*` 템플릿 | — |

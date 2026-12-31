@@ -1,5 +1,10 @@
-import { PagePlaceholder } from "@/components/PagePlaceholder";
+import { Suspense } from "react";
+import { PharmacyScreen } from "@/components/pharmacy/PharmacyScreen";
 
 export default function PharmacyPage() {
-  return <PagePlaceholder title="약국 조회" issue="#170" />;
+  return (
+    <Suspense>
+      <PharmacyScreen />
+    </Suspense>
+  );
 }

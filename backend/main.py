@@ -15,7 +15,7 @@ from agents.core.config import load_project_env
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 load_project_env()
 
-from backend.api import diagnosis, user, medicines, pharmacies, interaction_graph, auth, chats
+from backend.api import diagnosis, user, medicines, pharmacies, interaction_graph, auth, chats, kakao
 from backend.services.auth import allowed_origins
 from agents.core.loader import load_symptoms
 from backend.db import close_pool
@@ -88,6 +88,7 @@ app.state.SYMPTOMS = load_symptoms(DATA_DIR / "symptoms.json")
 
 app.include_router(diagnosis.router)
 app.include_router(auth.router)
+app.include_router(kakao.router)
 app.include_router(chats.router)
 app.include_router(user.router)
 app.include_router(medicines.router)

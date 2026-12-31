@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, DEFAULT_MESSAGES } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { KAKAO_MESSAGES, kakaoStartHref } from "@/lib/kakao";
 import {
   CONDITION_PRESETS,
   profileApi,
@@ -190,9 +191,13 @@ function MedicationAdder({
 }
 
 export function ProfileScreen() {
-  const welcome = useSearchParams().get("welcome") === "1";
+  const params = useSearchParams();
+  const welcome = params.get("welcome") === "1";
+  const kakaoNotice = KAKAO_MESSAGES[params.get("kakao") ?? ""];
   const router = useRouter();
-  const { logout } = useAuth();
+  const { logout, member } = useAuth();
+  const hasPassword = member?.has_password !== false;
+  const kakaoLinked = Boolean(member?.providers?.includes("kakao"));
   const [draft, setDraft] = useState<Profile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -283,7 +288,7 @@ export function ProfileScreen() {
   }
 
   async function removeAccount() {
-    if (!password) return;
+    if (hasPassword ? !password : password.trim() !== "탈퇴") return;
     if (
       !window.confirm(
         "계정과 상담 기록, 건강 프로필이 모두 삭제되며 되돌릴 수 없습니다. 탈퇴할까요?",
@@ -292,7 +297,7 @@ export function ProfileScreen() {
       return;
     setDeleteError(null);
     try {
-      await profileApi.deleteAccount(password);
+      await profileApi.deleteAccount(hasPassword ? { password } : { confirm: password.trim() });
       await logout().catch(() => undefined);
       router.replace("/");
     } catch (e) {
@@ -483,17 +488,44 @@ export function ProfileScreen() {
         )}
       </div>
 
+      <fieldset className={styles.card}>
+        <legend>로그인 연결</legend>
+        {kakaoNotice && (
+          <p
+            role={kakaoNotice.ok ? "status" : "alert"}
+            className={kakaoNotice.ok ? styles.ok : styles.error}
+          >
+            {kakaoNotice.text}
+          </p>
+        )}
+        {kakaoLinked ? (
+          <p className={styles.muted}>카카오 계정이 연결되어 있습니다.</p>
+        ) : (
+          <>
+            <p className={styles.muted}>
+              카카오를 연결하면 이메일과 카카오 두 방법으로 로그인할 수 있어요. 같은 이메일이라도
+              자동으로 연결하지 않습니다.
+            </p>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- API 경로 */}
+            <a className={styles.kakaoLink} href={kakaoStartHref("/profile", true)}>
+              카카오 연결
+            </a>
+          </>
+        )}
+      </fieldset>
+
       <details className={styles.danger}>
         <summary>회원 탈퇴</summary>
         <p className={styles.muted}>
           계정, 상담 기록, 건강 프로필이 모두 삭제됩니다. 되돌릴 수 없습니다.
+          {kakaoLinked && " 카카오 연결도 해제됩니다."}
         </p>
         <div className={styles.adder}>
           <input
-            type="password"
-            aria-label="탈퇴 확인 비밀번호"
-            autoComplete="current-password"
-            placeholder="비밀번호"
+            type={hasPassword ? "password" : "text"}
+            aria-label={hasPassword ? "탈퇴 확인 비밀번호" : "탈퇴 확인 문구"}
+            autoComplete={hasPassword ? "current-password" : "off"}
+            placeholder={hasPassword ? "비밀번호" : "'탈퇴'를 입력하세요"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -501,7 +533,7 @@ export function ProfileScreen() {
             type="button"
             className={styles.dangerButton}
             onClick={() => void removeAccount()}
-            disabled={!password}
+            disabled={hasPassword ? !password : password.trim() !== "탈퇴"}
           >
             탈퇴
           </button>

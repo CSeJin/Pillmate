@@ -49,7 +49,9 @@ class ProfileUpdate(BaseModel):
         return self
 
 class DeleteAccount(BaseModel):
-    password: str = Field(min_length=1, max_length=128)
+    # 비밀번호가 없는 카카오 전용 계정은 confirm='탈퇴'로 확인 (#182)
+    password: str | None = Field(default=None, min_length=1, max_length=128)
+    confirm: str | None = Field(default=None, max_length=10)
 
 class ConsentUpdate(BaseModel):
     consents: dict[str, str]
@@ -88,10 +90,20 @@ def delete_account(body: DeleteAccount, request: Request, member=Depends(auth.cu
     auth.rate_limit(request, member.user_id, 'delete_account')
     with auth.member_transaction(member) as cursor:
         cursor.execute('SELECT password_hash FROM app.users WHERE id=%s', (member.user_id,))
-        if not auth.verify_password(cursor.fetchone()['password_hash'], body.password):
-            raise HTTPException(401, '비밀번호가 올바르지 않습니다.')
+        password_hash = cursor.fetchone()['password_hash']
+        if password_hash:
+            if not body.password or not auth.verify_password(password_hash, body.password):
+                raise HTTPException(401, '비밀번호가 올바르지 않습니다.')
+        elif (body.confirm or '').strip() != '탈퇴':
+            raise HTTPException(422, "확인란에 '탈퇴'를 입력해 주세요.")
+        cursor.execute("SELECT provider_user_id FROM app.user_identities WHERE user_id=%s AND provider='kakao'",
+                       (member.user_id,))
+        kakao_row = cursor.fetchone()
         cursor.execute('INSERT INTO app.deleted_users(user_id) VALUES (%s)', (member.user_id,))
-        cursor.execute('DELETE FROM app.users WHERE id=%s', (member.user_id,))
+        cursor.execute('DELETE FROM app.users WHERE id=%s', (member.user_id,))    # user_identities는 CASCADE
+    if kakao_row:
+        from backend.api.kakao import unlink
+        unlink(kakao_row['provider_user_id'])
     response = Response(status_code=204)
     auth.clear_cookie(response)
     response.delete_cookie('user_id', path='/')

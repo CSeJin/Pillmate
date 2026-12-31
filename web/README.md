@@ -37,7 +37,8 @@ src/
 │   ├── login/                # 로그인 (로그인 뒤 ?next= 경로로)
 │   └── (shell)/              # 왼쪽 메뉴바(기본 닫힘, + 버튼으로 열기)
 │       ├── page.tsx          # 메인: 워드마크·소개·상담 시작·캡슐 그림·주의 문구 (로그인 없이 보임)
-│       └── (protected)/      # 로그인 보호: chat · graph · pharmacy · profile
+│       └── (protected)/      # 로그인 보호: chat · graph · pharmacy(카카오맵 #170) · profile
+│   └── signup/kakao/         # 카카오 첫 로그인 동의 화면 (#182)
 ├── components/               # AppShell · Sidebar · RequireAuth · PagePlaceholder
 ├── lib/
 │   ├── api.ts                # API 클라이언트 (쿠키, CSRF, 시간 초과, 오류 종류)
@@ -74,14 +75,17 @@ public/brand/                 # 노션 5단계 로고: wordmark.png(PILLMATE) ·
 
 웹은 Vercel, 백엔드는 EC2 컨테이너. 브라우저는 Vercel 주소의 `/api/*`만 부르고 Vercel이 `BACKEND_URL`로 넘기므로 로그인 쿠키는 Vercel 주소의 1st-party 쿠키가 된다.
 
-| 위치   | 설정                  | 값                                                                                      |
-| ------ | --------------------- | --------------------------------------------------------------------------------------- |
-| Vercel | Root Directory        | `web`                                                                                   |
-| Vercel | Framework             | Next.js (자동)                                                                          |
-| Vercel | `BACKEND_URL`         | `http://<EC2 공인 IP>:8000` (끝 `/` 없이). rewrites가 빌드 때 읽으므로 바꾸면 다시 배포 |
-| EC2    | `APP_ALLOWED_ORIGINS` | Vercel 주소 (예: `https://pillmate-web.vercel.app`). POST 출처 확인에 쓰인다            |
-| EC2    | `APP_COOKIE_SECURE`   | `true`                                                                                  |
-| EC2    | 보안 그룹             | 인바운드 TCP 8000                                                                       |
+| 위치        | 설정                                                                                                           | 값                                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Vercel      | Root Directory                                                                                                 | `web`                                                                                                                       |
+| Vercel      | Framework                                                                                                      | Next.js (자동)                                                                                                              |
+| Vercel      | `BACKEND_URL`                                                                                                  | `http://<EC2 공인 IP>:8000` (끝 `/` 없이). rewrites가 빌드 때 읽으므로 바꾸면 다시 배포                                     |
+| EC2         | `APP_ALLOWED_ORIGINS`                                                                                          | Vercel 주소 (예: `https://pillmate-web.vercel.app`). POST 출처 확인에 쓰인다                                                |
+| EC2         | `APP_COOKIE_SECURE`                                                                                            | `true`                                                                                                                      |
+| Vercel      | `NEXT_PUBLIC_KAKAO_JS_KEY`                                                                                     | 카카오 JavaScript 키 (약국 지도, #170). 빌드 때 들어가므로 바꾸면 다시 배포                                                 |
+| EC2         | `KAKAO_REST_API_KEY` · `KAKAO_CLIENT_SECRET` · `KAKAO_REDIRECT_URI` · `KAKAO_ADMIN_KEY`                        | 약국 검색·카카오 로그인(#182). Redirect URI = `https://<Vercel 주소>/api/auth/kakao/callback`, Admin 키는 탈퇴 때 연결 해제 |
+| 카카오 콘솔 | REST API 키 → 리다이렉트 URI·클라이언트 시크릿 / JavaScript 키 → SDK 도메인 / 카카오맵·카카오 로그인 사용 설정 | localhost는 등록되지 않아 지도·카카오 로그인은 배포 주소에서만 확인                                                         |
+| EC2         | 보안 그룹                                                                                                      | 인바운드 TCP 8000                                                                                                           |
 
 EC2 백엔드 실행 (저장소 루트, 설정은 `config/.env` 하나):
 

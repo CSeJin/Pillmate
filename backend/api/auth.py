@@ -1,6 +1,5 @@
 import os
 import re
-import secrets
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -9,10 +8,10 @@ from backend.db import transaction
 from backend.services import auth
 
 router = APIRouter(prefix='/api/auth')
-POLICY_VERSION = 'demo-2026-11-27'
+POLICY_VERSION = 'demo-2026-12-31'   # 카카오 회원번호 저장 문장 추가 (#182)
 POLICIES = {
     'terms': '이 서비스는 졸업 프로젝트 시연용이며 상담은 참고 정보입니다. 계정은 본인만 사용하며 응급 상황에서는 의료기관에 연락하세요.',
-    'privacy': '가입 이메일과 비밀번호 해시, 로그인 세션을 서비스 제공을 위해 저장합니다. 이메일 소유 인증과 이메일 기반 비밀번호 복구는 제공하지 않습니다. 탈퇴 시 계정과 연결 정보를 삭제합니다.',
+    'privacy': '가입 이메일과 비밀번호 해시(카카오로 가입하면 카카오 회원번호와 닉네임), 로그인 세션을 서비스 제공을 위해 저장합니다. 카카오 토큰은 저장하지 않습니다. 이메일 소유 인증과 이메일 기반 비밀번호 복구는 제공하지 않습니다. 탈퇴 시 계정과 연결 정보를 삭제합니다.',
     'health_data': '입력한 나이·성별·알레르기·복용약과 상담 내용을 저장하고 상담 처리에 사용합니다. 상담 처리를 위해 외부 AI 서비스로 입력 정보가 전달될 수 있습니다. 상담은 직접 삭제하거나 탈퇴할 때까지 보관하며 백업은 30일 보관합니다.',
 }
 
@@ -33,6 +32,17 @@ class Credentials(BaseModel):
 class Signup(Credentials):
     password: str = Field(min_length=10, max_length=128)
     consents: dict[str, str]
+
+
+def account_info(cursor, user_id):
+    """화면 표시용: 이메일이 없는 카카오 전용 계정은 닉네임으로 (#182)"""
+    cursor.execute('''SELECT u.email, u.display_name, u.password_hash IS NOT NULL AS has_password,
+            COALESCE(array_agg(i.provider) FILTER (WHERE i.provider IS NOT NULL), '{}') AS providers
+        FROM app.users u LEFT JOIN app.user_identities i ON i.user_id=u.id WHERE u.id=%s
+        GROUP BY u.id''', (user_id,))
+    row = cursor.fetchone() or {}
+    return {'email': row.get('email'), 'display_name': row.get('display_name'),
+            'has_password': bool(row.get('has_password')), 'providers': list(row.get('providers') or [])}
 
 
 @router.get('/policies')
@@ -68,25 +78,21 @@ def login(body: Credentials, request: Request, response: Response):
     valid = auth.verify_password(user['password_hash'] if user else None, body.password)
     if not valid or not user or user['status'] != 'active':
         raise HTTPException(401, '이메일 또는 비밀번호가 올바르지 않습니다.')
-    token = secrets.token_urlsafe(32)
-    csrf = auth.csrf_for(token)
     with transaction() as cursor:
         cursor.execute('SELECT id FROM app.users WHERE id=%s AND status=\'active\' FOR UPDATE', (user['id'],))
         if not cursor.fetchone():
             raise HTTPException(401, '이메일 또는 비밀번호가 올바르지 않습니다.')
-        previous = request.cookies.get(auth.COOKIE)
-        if previous:
-            cursor.execute('UPDATE app.auth_sessions SET revoked_at=now() WHERE token_hash=%s', (auth.digest(previous),))
-        cursor.execute('''INSERT INTO app.auth_sessions(id,user_id,token_hash,csrf_token_hash,expires_at)
-            VALUES (%s,%s,%s,%s,now()+interval '7 days')''',
-            (str(uuid4()), str(user['id']), auth.digest(token), auth.digest(csrf)))
+        token, csrf = auth.create_session(cursor, user['id'], request.cookies.get(auth.COOKIE))
+        info = account_info(cursor, user['id'])
     auth.set_cookie(response, token)
-    return {'id': str(user['id']), 'email': user['email'], 'csrf_token': csrf}
+    return {'id': str(user['id']), **info, 'csrf_token': csrf}
 
 
 @router.get('/me')
 def me(request: Request, member=Depends(auth.current_member)):
-    return {'id': member.user_id, 'email': member.email, 'csrf_token': auth.csrf_for(request.cookies[auth.COOKIE])}
+    with transaction() as cursor:
+        info = account_info(cursor, member.user_id)
+    return {'id': member.user_id, **info, 'csrf_token': auth.csrf_for(request.cookies[auth.COOKIE])}
 
 
 @router.post('/logout', status_code=204)
