@@ -17,7 +17,6 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from psycopg2 import errors as pg_errors
 
 from backend.db import transaction
 from backend.services import auth
@@ -193,12 +192,28 @@ def _link(request, kakao_id):
     return _back('link', reason)
 
 
-def _pending_row(cursor, request):
+def _pending_token(request):
     token = request.cookies.get(PENDING_COOKIE, '')
-    if not token or len(token) > 256:
+    return token if token and len(token) <= 256 else None
+
+
+def _pending_row(cursor, request):
+    """동의 화면 표시용 조회 (잠그지 않음: 앱 계정은 oauth_pending에 UPDATE 권한이 없다)"""
+    token = _pending_token(request)
+    if not token:
         return None
-    cursor.execute('''SELECT token_hash, provider_user_id, display_name FROM app.oauth_pending
-        WHERE token_hash=%s AND expires_at > now() FOR UPDATE''', (auth.digest(token),))
+    cursor.execute('''SELECT provider_user_id, display_name FROM app.oauth_pending
+        WHERE token_hash=%s AND expires_at > now()''', (auth.digest(token),))
+    return cursor.fetchone()
+
+
+def _claim_pending(cursor, request):
+    """가입할 때 대기 행을 지우면서 가져온다. 같은 토큰으로 두 번 가입되지 않는다 (DELETE … RETURNING)"""
+    token = _pending_token(request)
+    if not token:
+        return None
+    cursor.execute('''DELETE FROM app.oauth_pending WHERE token_hash=%s AND expires_at > now()
+        RETURNING provider_user_id, display_name''', (auth.digest(token),))
     return cursor.fetchone()
 
 
@@ -226,7 +241,7 @@ def signup(body: KakaoSignup, request: Request, response: Response):
     user_id = str(uuid4())
     try:
         with transaction() as cursor:
-            row = _pending_row(cursor, request)
+            row = _claim_pending(cursor, request)
             if not row:
                 raise HTTPException(404, '카카오 로그인 정보가 만료되었습니다. 다시 시작해 주세요.')
             cursor.execute('INSERT INTO app.users(id,display_name) VALUES (%s,%s)', (user_id, row['display_name']))
@@ -236,11 +251,12 @@ def signup(body: KakaoSignup, request: Request, response: Response):
                     VALUES (%s,%s,%s,%s,now())''', (str(uuid4()), user_id, kind, version))
             cursor.execute('''INSERT INTO app.user_identities(provider,provider_user_id,user_id)
                 VALUES ('kakao',%s,%s)''', (row['provider_user_id'], user_id))
-            cursor.execute('DELETE FROM app.oauth_pending WHERE token_hash=%s', (row['token_hash'],))
             token, csrf = auth.create_session(cursor, user_id, request.cookies.get(auth.COOKIE))
             info = account_info(cursor, user_id)
-    except pg_errors.UniqueViolation:
-        raise HTTPException(409, '이미 가입된 카카오 계정입니다. 카카오로 로그인해 주세요.') from None
+    except HTTPException as exc:
+        if exc.status_code == 409:      # transaction()이 중복(UniqueViolation)을 409로 바꾼다
+            raise HTTPException(409, '이미 가입된 카카오 계정입니다. 카카오로 로그인해 주세요.') from None
+        raise
     auth.set_cookie(response, token)
     _clear(response, PENDING_COOKIE)
     return {'id': user_id, **info, 'csrf_token': csrf}

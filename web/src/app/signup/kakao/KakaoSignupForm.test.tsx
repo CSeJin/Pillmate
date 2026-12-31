@@ -34,6 +34,17 @@ afterEach(() => {
 });
 
 describe("카카오 첫 가입 (#182)", () => {
+  it("대기 정보 조회가 서버 오류면 만료가 아니라 오류 문장", async () => {
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === "/api/auth/policies"
+        ? json(200, POLICIES)
+        : json(503, { detail: "회원 DB를 사용할 수 없습니다." }),
+    );
+    render(<KakaoSignupForm />);
+    expect(await screen.findByText("회원 DB를 사용할 수 없습니다.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "카카오로 다시 시작하기" })).toBeNull();
+  });
+
   it("동의 3종 뒤에만 가입, 받은 세션을 쓰고 건강 프로필로", async () => {
     const member = { id: "u1", email: null, display_name: "길동", csrf_token: "c" };
     fetchMock.mockImplementation(async (input) => {

@@ -33,7 +33,8 @@ class FakeDB:
             self._last = {'user_id': self.identity_user} if self.identity_user else None
         elif 'SELECT 1 FROM app.user_identities' in s:
             self._last = {'?column?': 1} if self.member_kakao else None
-        elif 'FROM app.oauth_pending' in s and 'SELECT' in s:
+        elif 'FROM app.oauth_pending' in s and ('SELECT' in s or 'RETURNING' in s):
+            assert 'FOR UPDATE' not in s, '앱 계정은 oauth_pending UPDATE 권한이 없다'
             self._last = self.pending
         elif 'FROM app.users u LEFT JOIN' in s:
             self._last = {'email': None, 'display_name': '홍길동', 'has_password': False, 'providers': ['kakao']}
@@ -134,7 +135,13 @@ class KakaoLoginTests(unittest.TestCase):
         self.assertIsNone(r.json()['email'])
         self.assertEqual(r.json()['display_name'], '홍길동')
         self.assertTrue(self.db.ran("INSERT INTO app.user_identities(provider,provider_user_id,user_id) VALUES ('kakao'"))
-        self.assertTrue(self.db.ran('DELETE FROM app.oauth_pending WHERE token_hash'))
+        self.assertTrue(self.db.ran('DELETE FROM app.oauth_pending WHERE token_hash=%s AND expires_at > now() RETURNING'))
+
+    def test_pending_shows_nickname(self):
+        self.db.pending = {'provider_user_id': '123', 'display_name': '홍길동'}
+        self.client.cookies.set(kakao.PENDING_COOKIE, 'tok', path=kakao.COOKIE_PATH)
+        r = self.client.get('/api/auth/kakao/pending')
+        self.assertEqual(r.json(), {'display_name': '홍길동'})
 
     def test_signup_without_pending_or_consent(self):
         consents = {k: POLICY_VERSION for k in POLICIES}

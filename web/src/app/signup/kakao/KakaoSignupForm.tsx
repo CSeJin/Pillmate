@@ -28,7 +28,11 @@ export function KakaoSignupForm() {
     kakaoApi
       .pending()
       .then((p) => setNickname(p.display_name))
-      .catch(() => setExpired(true));
+      .catch((e: unknown) => {
+        // 404만 만료. 서버·DB 오류는 그 문장을 보여 준다 (만료로 보이면 원인을 못 찾는다)
+        if (e instanceof ApiError && e.status === 404) setExpired(true);
+        else setError(e instanceof ApiError ? e.message : DEFAULT_MESSAGES.server);
+      });
     accountApi
       .policies()
       .then(setPolicies)
