@@ -1587,6 +1587,28 @@
             ],
             "title": "Limit Notice"
           },
+          "replaced_drug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced Drug"
+          },
+          "replaced_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced Notice"
+          },
           "rule_notice": {
             "anyOf": [
               {
@@ -1714,6 +1736,17 @@
             "default": "",
             "title": "Message",
             "type": "string"
+          },
+          "message_full": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Full"
           },
           "source": {
             "default": "",

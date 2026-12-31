@@ -196,6 +196,53 @@ def form_rank(name: str | None, brand: str) -> int:
 
 
 # 유형별 기본 문구 (원본에 사유가 없을 때 화면 표시용)
+# DUR 환자군 사유 (#173): 한 문장에 경로별 사유가 이어져 있다
+#   예) 이부프로펜 임부금기 "(경구, 주사) / 임부에 대한 안전성 미확립. / … 가능(외용) / 임신 후반기 …"
+#   → 제품 경로(외용 이름이면 외용, 아니면 경구)에 맞는 부분만, 화면에는 앞쪽 짧은 문장, 원문은 message_full
+_ROUTE_WORDS = "경구|주사|외용|국소|좌제|흡입|점안|점비|질"
+_ROUTE_MARK = re.compile(rf"\(\s*((?:{_ROUTE_WORDS})(?:\s*[,·/]\s*(?:{_ROUTE_WORDS}))*)\s*\)")
+_EXTERNAL_NAME = re.compile(r"겔|젤|크림|연고|로션|패취|패치|플라스타|카타플라스마|스프레이|외용|파스|첩부|에어로솔|폼")
+SHORT_REASON_LIMIT = 100
+
+
+def product_route(drug_name: str | None) -> str:
+    return "외용" if _EXTERNAL_NAME.search(drug_name or "") else "경구"
+
+
+def _reason_parts(text: str) -> list[str]:
+    return [x.strip(" \"'") for x in re.split(r"\s*/\s*", text) if x.strip(" \"'")]
+
+
+def dur_reason(text: str, drug_name: str | None = None) -> tuple[str, str]:
+    """(화면용 짧은 사유, 이 제품 경로의 사유 전체). 경로 표시가 없으면 문장 전체가 대상."""
+    text = re.sub(r"\s+", " ", (text or "").strip().strip('"'))
+    marks = list(_ROUTE_MARK.finditer(text))
+    sections: list[tuple[set[str], str]] = []
+    if marks:
+        head = text[:marks[0].start()]
+        if head.strip(" /"):
+            sections.append((set(), head))
+        for i, m in enumerate(marks):
+            end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+            routes = set(re.split(r"\s*[,·/]\s*", m.group(1)))
+            sections.append((routes, text[m.end():end]))
+        route = product_route(drug_name)
+        picked = [body for routes, body in sections if route in routes] or [body for _, body in sections]
+    else:
+        picked = [text]
+    parts = [x for body in picked for x in _reason_parts(body)]
+    full = " ".join(parts) or text
+    short = ""
+    for x in parts:
+        if short and len(short) + len(x) + 1 > SHORT_REASON_LIMIT:
+            break
+        short = f"{short} {x}".strip()
+    if len(short) > SHORT_REASON_LIMIT:      # 첫 조각이 길면 문장 경계에서
+        cut = re.match(rf"^(.{{20,{SHORT_REASON_LIMIT}}}?[.다])\s", short + " ")
+        short = cut.group(1) if cut else short[:SHORT_REASON_LIMIT].rstrip() + "…"
+    return short or full, full
+
+
 DEFAULT_MESSAGE = {
     "contraindication": "함께 복용하면 안 되는 성분 조합입니다 (식약처 병용금기).",
     "duplicate_ingredient": "{subject} 중복됩니다. 함께 먹으면 과다 복용 위험이 있습니다.",
@@ -641,7 +688,10 @@ class DrugGraph:
                 r["applies"] = False
             else:
                 r["applies"] = self._applies(r, age, pregnant)
-            r["message"] = "; ".join(r.get("reasons") or []) or DEFAULT_MESSAGE[r["group"]]
+            pairs = [dur_reason(x, r.get("drug_name")) for x in r.get("reasons") or [] if x]
+            r["message"] = "; ".join(short for short, _ in pairs) or DEFAULT_MESSAGE[r["group"]]
+            full = "; ".join(f for _, f in pairs)
+            r["message_full"] = full if full and full != r["message"] else None
             results.append(r)
         label = self._label_age_row(candidate, results, age)
         if label:

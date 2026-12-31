@@ -29,6 +29,10 @@ export function DrugCheckCard({ data, content }: { data: DrugCheck; content: str
           text: r.message,
         }));
   const notes = data.notes ?? [];
+  // 짧게 줄인 DUR 사유의 원문 (#173): 같은 원문은 한 번만
+  const fullReasons = data.restrictions.filter(
+    (r, i, all) => r.message_full && all.findIndex((x) => x.message_full === r.message_full) === i,
+  );
   const hasReasons = data.findings.length + restrictionLines.length + notes.length > 0;
 
   return (
@@ -68,6 +72,21 @@ export function DrugCheckCard({ data, content }: { data: DrugCheck; content: str
                 {r.source && <span className={styles.source}>출처: {r.source}</span>}
               </li>
             ))}
+            {fullReasons.length > 0 && (
+              <li className={styles.reason}>
+                <details>
+                  <summary>DUR 사유 원문</summary>
+                  <ul>
+                    {fullReasons.map((r, i) => (
+                      <li key={`f${i}`}>
+                        {r.ingredient ? `${r.ingredient}: ` : ""}
+                        {r.message_full}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            )}
             {notes.map((n, i) => (
               <li key={`n${i}`} className={styles.reason}>
                 <span>{n}</span>

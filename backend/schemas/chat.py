@@ -66,6 +66,7 @@ class Restriction(Loose):
     ingredient: Optional[str] = None
     message: str = ""
     source: str = ""
+    message_full: Optional[str] = None     # 짧게 줄이기 전 DUR 사유 (이 제품 경로, #173)
 
 
 class LabelEvidence(Loose):
@@ -142,6 +143,8 @@ class Recommendation(Loose):
     unverified_notice: Optional[str] = None
     discussed_drugs: List[str] = []
     discussed_notice: Optional[str] = None
+    replaced_drug: Optional[str] = None       # 앞에서 금기로 답한 약 (#173)
+    replaced_notice: Optional[str] = None
     rule_notice: Optional[str] = None
 
 

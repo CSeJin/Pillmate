@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import List, Optional
 
+from agents.conversation.caution_text import caution_display
 from agents.core.models import ConversationSession, PipelineResult, UserInput
 
 
@@ -290,8 +291,9 @@ def format_recommendation_message(
     lines.append("")
     lines.append(f"**왜 이 약인가요?** {drug.indications}")
     lines.append(f"**복용법** {drug.dosage or NO_DOSAGE}")
-    if drug.warnings:
-        lines.append(f"**주의** {drug.warnings}")
+    caution = caution_display(drug, result.user_input)   # 프로필 관련 항목만 (#173)
+    if caution:
+        lines.append(f"**주의** {caution}")
     if top.risk_level in {"medium", "high"}:
         lines.extend(caution_notice(top, result.user_input))
 
@@ -323,6 +325,14 @@ def caution_notice(item, user_input) -> List[str]:
     if not lines:
         lines.append("**안내** 주의가 필요한 성분이 있어 복용 전 약사 상담을 권해드려요.")
     return lines
+
+
+def replaced_notice(banned: Optional[str]) -> str:
+    """앞에서 금기로 답한 약 대신 찾은 추천이라는 안내 (#173). 템플릿, LLM 다듬기 뒤에 붙인다."""
+    if not banned:
+        return ""
+    return (f"※ 앞에서 확인한 {banned}은(는) 드시지 않는 것으로 보고, 대신 드실 수 있는 약을 찾았습니다. "
+            "아래 약도 복용 전에 약사에게 확인해 주세요.")
 
 
 def discussed_notice(discussed: List[str], recommended: list) -> str:
