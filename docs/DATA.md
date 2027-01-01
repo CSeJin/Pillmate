@@ -485,8 +485,8 @@ s3://drug-rag-datalake-331145994962/
 
 | 기준일 | 내용 | 비고 |
 |---|---|---|
-| 2026-10-22 | 이전 기준 수집본 | 공개본(벡터 덤프·AuraDB)의 기준 |
-| 2026-12-31 | #189 새 수집본 (정기 실행의 첫 기준) | 로컬 그래프 검증까지. 공개(`drug_rag_publish`)는 따로 |
+| 2026-10-22 | 이전 기준 수집본 | |
+| 2026-12-31 | #189 새 수집본 (정기 실행의 첫 기준) | **현재 공개본** (#190: 벡터 덤프 `gold/pgvector_dump/2026-12-31/drug_rag_v2.dump` 238,534청크, AuraDB 재적재, 응답 `data_version` 2026-12-31) |
 
 - 새 수집본과 이전 수집본 건수 비교: `PILLMATE_ENV=local python de/scripts/pipeline/compare_silver.py --base 2026-10-22 --new <RUN_DATE>`
 
@@ -551,7 +551,7 @@ DUR 성분 코드 정리 (2026-12-31 수집에서 확인)
 - 결과: 원료 126개·제품 행 1,272개(일반약 283)가 DUR 성분에 새로 연결 (라니티딘염산염 225·황산망간수화물 122·로페라미드염산염 20 등). 목록 확인은 `diag_salt.py` 방식으로
 - 노인주의 성분이 34개 늘어남 (아세트아미노펜·졸피뎀·알프라졸람·코데인·옥시코돈 등). 나이를 모를 때 아세트아미노펜 제품도 CAUTION이 됨 → 평가 sym-09(몸살) rules 1순위가 감바로과립으로 바뀜
 
-로컬 그래프 (`check_graph.py --target local`): Drug 42,711 · Ingredient 5,283 · CONTAINS 89,528 · CONTRAINDICATED_WITH 1,504 · RESTRICTED_FOR 1,529 · DUR_FLAGGED 20,487, 일반의약품 성분 연결 99.3%
+그래프 (`check_graph.py`, 로컬·AuraDB 같음, #190 `--reset` 재적재): Drug 42,711 · Ingredient 5,157 · CONTAINS 89,526 · CONTRAINDICATED_WITH 1,504 · RESTRICTED_FOR 1,529 · DUR_FLAGGED 20,487, 일반의약품 성분 연결 99.3%
 
 ### 11-4. 공개 순서 (재임베딩 → 로컬 비교 → 운영 교체, #190)
 
@@ -566,3 +566,6 @@ DUR 성분 코드 정리 (2026-12-31 수집에서 확인)
 
 - 체크포인트는 수집 기준일마다 폴더가 따로다. 예전처럼 `gold/vector_v2/parts/` 하나면 새 수집본의 허가정보·DUR 파일(`batch_0000` 등 같은 이름)을 '이미 완료'로 건너뛰어 예전 임베딩이 그대로 들어간다
 - 덤프 폴더는 실행 날짜가 아니라 `DATA_DATE`다. 공개 DAG가 덤프 폴더 날짜를 `RUN_DATE`로 써서 AuraDB 적재와 같은 silver를 읽는다
+- 로컬 그래프를 `--reset` 없이 다시 적재하면 예전 적재의 노드가 남는다. #190 때 로컬이 염 이름 연결(#189) 전 상태(Ingredient 5,283: `M:` 원료 126개에 제품 1,272개 연결)라 AuraDB와 판정이 달랐다 → 비교·기준점 전에는 `make graph`(`--reset`)로 맞추고 `check_graph.py` 수를 AuraDB와 비교
+- Airflow 이미지(2.9.1)의 시스템 루트 인증서에 AuraDB 인증서(SSL.com) 루트가 없어 TLS 검증이 실패한다 → `de/docker/docker-compose.yml`의 `SSL_CERT_FILE`(certifi). `neo4j+ssc://`로 검증을 끄지 않는다
+- EC2 회원 DB(`pg_hba.conf`)는 위에서부터 처음 맞는 줄만 적용된다. 백엔드 컨테이너가 공인 IP로 접속하므로 `hostssl drug_app app_runtime 43.200.194.39/32` 줄이 `drug_app … reject` 줄보다 위에 있어야 한다
