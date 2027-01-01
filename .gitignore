@@ -8,6 +8,7 @@ config/*
 !config/.env.local.example
 *.pem
 *.env_for_members.txt*
+config/neo4j_credential.txt
 
 # 세션·임시 파일 (로컬 덤프 캐시 포함)
 .cache/
