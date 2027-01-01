@@ -36,6 +36,8 @@ x-airflow-common: &airflow-common
     CHROME_BIN: /usr/bin/chromium                     # 크롤러가 이미지에 설치된 Chromium 사용
     CHROMEDRIVER_PATH: /usr/bin/chromedriver
     EC2_SSH_KEY_PATH: /opt/airflow/secrets/ec2.pem    # 배포 DAG용 (config/ec2.pem)
+    # 이미지(2024)의 시스템 루트 인증서에 AuraDB 인증서(SSL.com) 루트가 없어 TLS 실패 → 최신 certifi 사용 (#190)
+    SSL_CERT_FILE: /home/airflow/.local/lib/python3.11/site-packages/certifi/cacert.pem
   volumes:
     - ../dags:/opt/airflow/dags
     - ../scripts:/opt/airflow/scripts
