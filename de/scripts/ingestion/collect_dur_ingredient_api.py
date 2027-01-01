@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 from loguru import logger
 from tenacity import retry, stop_after_attempt, wait_exponential
 
-load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env", override=True)
+load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env", override=False)   # 셸의 RUN_DATE 우선 (#189)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils_s3 import bronze_key, upload_json, key_exists
 
@@ -160,6 +160,7 @@ def collect(type_key: str):
     logger.info(f"✅ [{desc}] 수집 완료: {collected}건 / API 호출 {calls}회")
     if failed:
         logger.warning(f"실패 페이지 {len(failed)}개: {failed[:20]} (재실행 시 자동 재시도)")
+    return len(failed)
 
 
 def main():
@@ -174,8 +175,12 @@ def main():
     if args.probe:
         probe()
         return
+    failed_total = 0
     for t in ([args.type] if args.type else OPERATIONS):
-        collect(t)
+        failed_total += collect(t) or 0
+    if failed_total:
+        logger.error(f"실패 페이지 {failed_total}개 → exit 1 (Airflow 재시도·Clear 때 받은 페이지는 건너뛰고 실패한 페이지만 다시 받음)")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -150,6 +150,7 @@ def collect(op: str):
     logger.info(f"\n✅ [{op}] 수집 완료: {collected}건 / API 호출 {calls}회")
     if failed:
         logger.warning(f"실패 페이지 {len(failed)}개: {failed[:20]} … (재실행 시 자동 재시도)")
+    return len(failed)
 
 
 def main():
@@ -166,8 +167,12 @@ def main():
         probe()
         return
 
+    failed_total = 0
     for op in ([args.op] if args.op else OPERATIONS):
-        collect(op)
+        failed_total += collect(op) or 0
+    if failed_total:
+        logger.error(f"실패 페이지 {failed_total}개 → exit 1 (Airflow 재시도·Clear 때 받은 페이지는 건너뛰고 실패한 페이지만 다시 받음)")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

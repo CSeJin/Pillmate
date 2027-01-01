@@ -36,7 +36,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from loguru import logger
 
-load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env", override=True)
+# override=False: 셸의 RUN_DATE 등과 먼저 읽은 config/.env.local이 우선 (override=True면 .env의 빈 RUN_DATE=가 덮어 오늘 날짜 폴더로 올라감, #189)
+load_dotenv(Path(__file__).resolve().parents[2] / "config" / ".env", override=False)
 from utils_s3 import list_keys, download_json
 import label_age  # noqa: E402  (#160 허가정보 제품별 연령 금기)
 
