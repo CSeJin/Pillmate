@@ -328,6 +328,7 @@ LIMIT 5;
 
 - `symptom_redflag`: 질환 설명에서 "병원·응급실에 가야 하는 경우" 문장만 규칙으로 뽑아 모은 문서 (`질환명: … | [위험 신호] …`)
 - `symptom_info`: 질환 설명 전체 (개요·증상·진단·치료·예방 등)
+- 국가건강정보포털의 검사·시술 안내와 생활·건강정보 글은 ETL에서 뺀다 (`symptom-kind-v1`, #202). `metadata.doc_kind`(`disease`)·`doc_kind_reason`·`doc_kind_version`으로 남긴 근거를 볼 수 있다. 분류 기준과 제외 목록은 [symptom_docs.md](symptom_docs.md)
 
 **system_code 값**
 
@@ -342,7 +343,7 @@ LIMIT 5;
 | `PB` | 피부 | | `ETC` | 기타 (신체계통 미지정 질환) |
 | `NB` | 내분비 | | `EM` | 응급 (응급상황 대처, 심폐소생술) |
 
-- 수집 범위: 질환 약 670개 + 심근경색증·뇌졸중·뇌졸중 이후의 삶·응급상황 대처·심폐소생술 페이지
+- 수집 범위: 포털 항목 677개(2026-12-31) 중 질환 489개 + 심근경색증·뇌졸중·뇌졸중 이후의 삶·응급상황 대처·심폐소생술 페이지. 검사·시술 107·생활·건강정보 81개는 제외
 
 ---
 
@@ -569,3 +570,16 @@ DUR 성분 코드 정리 (2026-12-31 수집에서 확인)
 - 로컬 그래프를 `--reset` 없이 다시 적재하면 예전 적재의 노드가 남는다. #190 때 로컬이 염 이름 연결(#189) 전 상태(Ingredient 5,283: `M:` 원료 126개에 제품 1,272개 연결)라 AuraDB와 판정이 달랐다 → 비교·기준점 전에는 `make graph`(`--reset`)로 맞추고 `check_graph.py` 수를 AuraDB와 비교
 - Airflow 이미지(2.9.1)의 시스템 루트 인증서에 AuraDB 인증서(SSL.com) 루트가 없어 TLS 검증이 실패한다 → `de/docker/docker-compose.yml`의 `SSL_CERT_FILE`(certifi). `neo4j+ssc://`로 검증을 끄지 않는다
 - EC2 회원 DB(`pg_hba.conf`)는 위에서부터 처음 맞는 줄만 적용된다. 백엔드 컨테이너가 공인 IP로 접속하므로 `hostssl drug_app app_runtime 43.200.194.39/32` 줄이 `drug_app … reject` 줄보다 위에 있어야 한다
+
+### 11-5. 질환 문서 분류와 벡터에서 빼기 (#202)
+
+| 순서 | 할 일 | 결과 |
+|---|---|---|
+| 1 | `RUN_DATE=<날짜> PILLMATE_ENV=local python de/scripts/checks/check_symptom_docs.py` | `docs/symptom_docs.md`·`.csv` (분류별 수·제외 목록·검토할 항목) |
+| 2 | `etl_doctype_refine.py --target symptoms` (DAG `refine_doctype`) | 질환만 `silver/refined/symptoms/<날짜>`, 뺀 doc_id는 `silver/refined/symptoms_excluded/<날짜>/health_portal_excluded.json` |
+| 3 | 재임베딩 없이 벡터에서 빼기: `PILLMATE_ENV=local python de/scripts/pipeline/drop_vector_docs.py [--target ec2] [--dry-run]` | `drug_documents_v2`에서 그 doc_id의 조각만 DELETE (검색 중단 없음) |
+
+- 규칙(`de/scripts/etl/symptom_kind.py`): 비질환 신호가 있을 때만 뺀다. 이름이 검사 꼴·'치료의 적응증' 구간 → 검사·시술, 실천 방법·제공 절차 등 구간이나 생활·건강정보 꼴 이름 → 생활·건강정보, 나머지 → 질환. 구간이 적은 질환·응급 페이지(동상·독극물 섭취·심낭염)는 남는다
+- S3 덤프는 바꾸지 않으므로 같은 덤프로 다시 복원하면 뺀 문서가 돌아온다 → 복원 뒤 3번을 다시 실행. 다음 재임베딩부터는 silver에 없으므로 덤프에도 없다
+- 2026-12-31 적용: symptom_info 16,471 → 12,782조각, symptom_redflag 697 → 632조각
+
