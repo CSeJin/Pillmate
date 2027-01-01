@@ -8,8 +8,9 @@
 를 두고 성분 목록을 만든다. 라벨 커버리지는 병용 조항(상호작용·복용 금지·상의·기타 주의 중 병용 표현이 있는 항목)
 에 나오는 '…제/…약' 표현을 문서 수로 세어, 상위 표현 중 사전 별칭으로 덮이는 비율을 본다.
 
-실행 (de/scripts/checks 에서): PILLMATE_ENV=local python build_drug_classes.py
+실행 (de/scripts/checks 에서): PILLMATE_ENV=local python build_drug_classes.py [--upload]
 결과: data/drug_classes.json, docs/drug_classes.md
+      --upload: silver/drug_classes/<RUN_DATE>/drug_classes.json (라벨 ETL·그래프 적재가 읽음, #191)
 """
 from __future__ import annotations
 
@@ -370,9 +371,16 @@ def write(classes, members, t_otc, t_rx, cls_docs, keys, top_n: int, generated: 
     DOC_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def silver_payload(data: dict) -> dict:
+    """data/drug_classes.json → silver 형식 (load_graph.latest_items가 items를 읽음)"""
+    return {"count": len(data["classes"]), "version": data.get("version"), "generated_at": data.get("generated_at"),
+            "items": data["classes"]}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--top", type=int, default=100, help="커버리지·표현 표 상위 수")
+    ap.add_argument("--upload", action="store_true", help="silver/drug_classes/<RUN_DATE>/ 에 업로드")
     args = ap.parse_args()
     import etl_label_interaction as E
     from loguru import logger
@@ -387,6 +395,11 @@ def main():
         c = coverage(t_otc, t_rx, keys, n)
         logger.info(f"  상위 {n} 표현 중 덮임 {c['terms']} (문서 {c['docs'] / max(c['all_docs'], 1):.1%})")
     logger.info(f"기록: {DATA_PATH}, {DOC_PATH}")
+    if args.upload:
+        data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+        key = E.silver_key("drug_classes", "drug_classes.json")
+        E._put_with_retry(silver_payload(data), key)
+        logger.info(f"업로드: {key} ({data.get('version')} 계열 {len(data['classes'])}개)")
 
 
 if __name__ == "__main__":

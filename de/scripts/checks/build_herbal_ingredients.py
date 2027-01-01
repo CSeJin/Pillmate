@@ -4,7 +4,7 @@
 (처음 정의 "ATC 7자리 제품에 한 번도 없는 성분"은 감초·작약·길경을 빼고 시트룰린말산염을 넣어 버려 바꿨다)
 제품은 성분이 모두 한약재이고 ATC가 7자리가 아니면 생약 제제로 본다 (agents/efficacy_filter.is_herbal).
 
-실행: PILLMATE_ENV=local python de/scripts/checks/build_herbal_ingredients.py
+실행: PILLMATE_ENV=local python de/scripts/checks/build_herbal_ingredients.py [--target local] [--upload]
       결과: data/herbal_ingredients.json, docs/herbal_ingredients.md
 """
 from __future__ import annotations
@@ -40,7 +40,13 @@ def _n(s: str) -> str:
     return re.sub(r"\s+", "", s or "")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", choices=["env", "local"], default="env",
+                    help="env: NEO4J_URI (PILLMATE_ENV=local이면 .env.local) / local: NEO4J_LOCAL_URI (DAG, #191)")
+    ap.add_argument("--upload", action="store_true", help="silver/derived/herbal_ingredients/<RUN_DATE>/ 에도 올림")
+    args = ap.parse_args(argv)
     from agents.core.config import load_project_env
     from agents.pipeline.efficacy_filter import _herbal
 
@@ -48,7 +54,12 @@ def main() -> int:
     import graph_tools
 
     name_re, ingredient_re, substance_len = _herbal()
-    rows = graph_tools.DrugGraph()._run(Q)
+    if args.target == "local":
+        from utils_s3 import local_graph_auth
+        uri, user, pw = local_graph_auth()
+        rows = graph_tools.DrugGraph(uri=uri, user=user, password=pw)._run(Q)
+    else:
+        rows = graph_tools.DrugGraph()._run(Q)
     for r in rows:
         r["ings"] = [i for i in r["ings"] if i]
         r["by_name"] = bool(name_re.search(r["name"] or "")) or any(ingredient_re.search(i) for i in r["ings"])
@@ -97,6 +108,9 @@ def main() -> int:
                          f"{'생약' if by_ingredient(r) else '-'} | {', '.join(other)} |")
     lines.append("")
     DOC_PATH.write_text("\n".join(lines), encoding="utf-8")
+    if args.upload:
+        from utils_s3 import upload_derived
+        print("업로드:", upload_derived(DATA_PATH, "herbal_ingredients"))
     print(DATA_PATH, len(herbs), "/", DOC_PATH, "new", len(new))
     return 0
 

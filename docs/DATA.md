@@ -465,10 +465,15 @@ s3://drug-rag-datalake-331145994962/
 │   ├── symptoms/
 │   │   ├── health_portal/
 │   │   └── health_kr_disease/
+│   ├── drug_classes/                         ← 약효 계열 사전 (build_drug_classes.py --upload)
+│   ├── label_interactions/                   ← 허가정보 병용 주의 (etl_label_interaction.py --upload)
+│   ├── derived/{drug_lexicon,atc_inferred,herbal_ingredients}/  ← 그래프에서 만든 data/*.json 사본 (#191)
 │   └── refined/                              ← doc_type별로 나눈 문서 (임베딩 입력)
 │       ├── drugs/                            ← {source}_batch_NNNN.json
-│       └── symptoms/
+│       ├── symptoms/
+│       └── symptoms_excluded/                ← 질환 문서에서 뺀 doc_id (#202)
 └── gold/
+    ├── reports/YYYY-MM-DD/                   ← silver_check·silver_compare·graph_load·catalog_graph_diff·graph_check
     ├── vector_{RUN_ID}/parts/                ← 임베딩 체크포인트 (parquet)
     └── pgvector_dump/
         └── YYYY-MM-DD/
@@ -495,21 +500,26 @@ s3://drug-rag-datalake-331145994962/
 
 1. Airflow 띄우기 (`de/docker`, 프로젝트 이름 `pillmate-de`). 루트 `compose.yaml`과 포트가 겹치므로 루트는 먼저 `docker compose down`
    `docker compose --env-file ../../config/.env up -d` → `airflow-init`이 메타DB·관리자·풀을 만듦
-2. `drug_rag_pipeline` 실행 (`run_date`를 넣어 고정) → `check_silver`·`load_graph_local`·`check_graph_local`
-   이때 `load_graph_local`은 `silver/label_interactions`·`silver/drug_classes`에 새 날짜가 없어 직전 날짜를 씀
-3. 아래 파생물을 순서대로 만들고, 4번 뒤 `load_graph_local`·`check_graph_local`을 다시 실행(Clear)
+2. `drug_rag_pipeline` 실행 (`run_date`를 넣어 고정). 수집 → ETL → `check_silver`·`compare_silver` → 파생물 → 그래프 한 번 적재 → 점검까지 DAG 한 번으로 끝난다 (#191)
 
-| 순서 | 스크립트 (모두 `PILLMATE_ENV=local RUN_DATE=<날짜>`) | 입력 | 결과 |
+| 순서 | DAG 작업 | 스크립트 | 결과 |
 |---|---|---|---|
-| 3 | `de/scripts/checks/build_drug_classes.py` (checks 폴더에서) | silver | `data/drug_classes.json`, `docs/drug_classes.md` |
-| 4 | `de/scripts/etl/etl_label_interaction.py --review reviews.csv --upload` (etl 폴더에서, 지금은 수동) | silver + `drug_classes.json` + 검수 | `silver/label_interactions/<날짜>`, `silver/drug_classes/<날짜>` |
-| 5 | `load_graph_local` → `check_graph_local` 다시 실행 | silver | 로컬 Neo4j (INTERACTS_CAUTION·계열 포함) |
-| 6 | `de/scripts/pipeline/export_drug_lexicon.py` | 로컬 Neo4j | `data/drug_lexicon.json` |
-| 7 | `de/scripts/checks/build_atc_inferred.py` | 로컬 Neo4j | `data/atc_inferred.json`, `docs/atc_inferred.md` |
-| 8 | `de/scripts/checks/build_herbal_ingredients.py` | 로컬 Neo4j | `data/herbal_ingredients.json`, `docs/herbal_ingredients.md` |
+| 1 | `compare_silver` | `pipeline/compare_silver.py --upload` | `gold/reports/<날짜>/silver_compare.md` (허가정보 바로 앞 날짜와 건수 비교) |
+| 2 | `derive_silver.build_drug_classes` | `checks/build_drug_classes.py --upload` | `data/drug_classes.json`, `docs/drug_classes.md`, `silver/drug_classes/<날짜>` |
+| 3 | `derive_silver.label_interaction` | `etl/etl_label_interaction.py --review etl/reviews.csv --upload` | `silver/label_interactions/<날짜>` (계열 사전은 silver에서 읽음) |
+| 4 | `load_graph_local` | `load_graph.py --reset --local` | 로컬 Neo4j, `gold/reports/<날짜>/graph_load_local.json` (적재 통계, 직전 대비 경고) |
+| 5 | `derive_graph.*` | `pipeline/export_drug_lexicon.py`·`checks/build_atc_inferred.py`·`checks/build_herbal_ingredients.py` (`--target local --upload`) | `data/drug_lexicon.json`·`atc_inferred.json`·`herbal_ingredients.json`, `docs/`, `silver/derived/<이름>/<날짜>` |
+| 6 | `diff_catalog_graph` | `pipeline/diff_catalog_graph.py --products-only --max-gap-ratio <max_catalog_gap>` | `gold/reports/<날짜>/catalog_graph_diff.{md,json}` (검색 대상 제품이 그래프에 없거나 성분 없는 비율) |
+| 7 | `check_graph_local` | `pipeline/check_graph.py --target local` | `gold/reports/<날짜>/graph_check_local.json` |
 
-- 6~8은 `config/.env.local`의 `NEO4J_URI`가 로컬(`bolt://localhost:7687`)이어야 함 (AuraDB면 이전 그래프에서 만들어짐). 이때 로컬 7687은 `pillmate-de`의 `drug_graph`(새 그래프)여야 함. 루트 compose의 Neo4j 볼륨은 이전 그래프
-- PC에서 돌리는 3·4는 셸의 `RUN_DATE`가 폴더 날짜가 됨. 2026-12-31 수집 때는 `load_graph.py`가 `config/.env`의 빈 `RUN_DATE=`로 덮어 2027-01-01 폴더에 올라가 옮김 (지금은 `override=False`로 고침)
+3. DAG가 저장소(`/opt/airflow/repo` 마운트)의 `data/*.json`·`docs/`를 고쳐 둔다 → `git status`로 확인하고 브랜치·PR로 반영
+4. 계열 사전(`build_drug_classes.py`)이나 검수 기록(`etl/reviews.csv`)만 바꿨을 때: `from_derive=true`, `run_date`=그 silver 날짜로 실행 → 수집·ETL·silver 검사를 건너뛰고 2번부터
+5. 점검(`check_silver`, 약 이름 사전의 평가셋 이름 누락, `diff_catalog_graph`, `check_graph`)이 실패하면 DAG가 실패로 끝난다. 적재 통계 경고(`CONTAINS_염이름매칭연결`·code_map 원료 사라짐 등 30% 넘는 변화)는 실패시키지 않고 로그·리포트로 남긴다
+
+PC에서 하나씩 돌릴 때(모두 `PILLMATE_ENV=local RUN_DATE=<날짜>`)는 위 스크립트를 같은 순서로. 그래프에서 만드는 5번은 `--target local`(로컬 `pillmate-de` Neo4j). 라벨 ETL로 사전 변경을 올리기 전에 CSV만 보려면 `--classes-file ../../data/drug_classes.json`(업로드 없이)
+
+- 루트 compose의 Neo4j 볼륨은 `pillmate-de`의 `drug_graph`와 다르다. 파생물은 DE 그래프에서 만들고, 서비스 확인은 `make graph` 뒤
+- PC에서 돌리면 셸의 `RUN_DATE`가 폴더 날짜가 됨. DAG 안에서는 모든 업로드가 DAG의 `RUN_DATE`를 씀. 2026-12-31 수집 때는 `load_graph.py`가 `config/.env`의 빈 `RUN_DATE=`로 덮어 2027-01-01 폴더에 올라가 옮김 (지금은 `override=False`로 고침)
 - Windows Git Bash에서 출력을 파이프(`tee` 등)로 넘기면 `PYTHONUTF8=1` 필요 (cp949로 이모지 출력 실패)
 - `data/safety_rules.json`·`symptom*.json`·`skip_phrases.json`은 손으로 관리하는 규칙이라 수집과 무관
 
