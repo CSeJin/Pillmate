@@ -17,6 +17,10 @@
     - 원천별 최신 날짜 폴더만 읽음 (예전 날짜 데이터가 섞이지 않게)
     - 저장 파일명에 원천 이름을 붙임 (health_portal / health_kr_disease의 batch_0000 덮어쓰기 방지)
     - --dry-run: 업로드 없이 건수만 출력
+  v3 (symptom, #202):
+    - 문제: 국가건강정보포털 전체 목록(ETC)에 검사 안내·생활·건강정보 글이 섞여 위험 신호 검색 1순위가 '폐기능검사'
+    - 수정: symptom_kind.py(symptom-kind-v1)로 질환 / 검사 / 생활·건강정보를 나눠 질환만 남김,
+            뺀 문서는 silver/refined/symptoms_excluded/ 에 doc_id 목록으로 남김 (벡터 삭제용)
 """
 import argparse
 import re
@@ -29,6 +33,8 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env")
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils_s3 import list_keys, dated_keys, download_json, upload_json, silver_key
+sys.path.insert(0, str(Path(__file__).parent))
+from symptom_kind import DISEASE, KIND_LABELS, KIND_VERSION, classify, section_titles  # noqa: E402
 
 DATE_RE = re.compile(r"/(\d{4}-\d{2}-\d{2})/")
 
@@ -215,43 +221,73 @@ def process_drug_info() -> int:
     return total
 
 
+def portal_kinds(items: list) -> dict:
+    """국가건강정보포털 문서 → {이름: (분류, 근거)} (#202 symptom-kind-v1)
+    같은 이름의 일반 설명(_info)·위험 신호(_redflag) 문서는 구간 이름을 합쳐 한 번에 분류"""
+    titles, sids = {}, {}
+    for it in items:
+        meta = it.get("metadata", {}) or {}
+        name = clean_text(meta.get("name", ""))
+        titles.setdefault(name, [])
+        titles[name] += [t for t in section_titles(it.get("text", "")) if t not in titles[name]]
+        sids.setdefault(name, meta.get("brd_sid", ""))
+    return {name: classify(name, t, sids[name]) for name, t in titles.items()}
+
+
 def process_symptom(dry_run: bool = False) -> int:
-    logger.info("▶ [symptom_disease] 세분화 시작 (v2: has_redflag 기준)")
+    """v3 (#202): 국가건강정보포털의 검사·생활·건강정보 글은 빼고, 뺀 목록을 silver/refined/symptoms_excluded에 남김"""
+    logger.info(f"▶ [symptom_disease] 세분화 시작 (v3: has_redflag 기준 + {KIND_VERSION})")
     counts = {}
     prefixes = [
         "silver/symptoms/health_portal/",
         "silver/symptoms/health_kr_disease/",
     ]
     total = 0
+    excluded = []
     for prefix in prefixes:
         keys = latest_keys(prefix)
         source = prefix.rstrip("/").split("/")[-1]
         logger.info(f"  {prefix}: {len(keys)}개 파일 (최신 날짜만)")
 
+        files = []
         for key in keys:
             try:
-                data = download_json(key)
-                items = data.get("items", [])
-                refined_items = []
-
-                for item in items:
-                    refined_items.extend(split_symptom(item))
-
-                for it in refined_items:
-                    counts[it["doc_type"]] = counts.get(it["doc_type"], 0) + 1
-
-                filename = f"{source}_{key.split('/')[-1]}"   # 원천끼리 batch_0000 덮어쓰기 방지
-                if not dry_run:
-                    s_key = silver_key("refined/symptoms", filename)
-                    upload_json({
-                        "count": len(refined_items),
-                        "items": refined_items,
-                    }, s_key)
-                total += len(refined_items)
-
+                files.append((key, download_json(key).get("items", [])))
             except Exception as e:
                 logger.error(f"  ❌ {key}: {str(e)[:80]}")
+        # 약학정보원 질병정보는 원천이 질병 목록 → 분류하지 않음
+        kinds = portal_kinds([it for _, items in files for it in items]) if source == "health_portal" else {}
 
+        for key, items in files:
+            refined_items = []
+            for item in items:
+                meta = item.get("metadata", {}) or {}
+                kind, reason = kinds.get(clean_text(meta.get("name", "")), (DISEASE, "질병정보 원천"))
+                if kind != DISEASE:
+                    excluded.append({"doc_id": item.get("doc_id", ""), "name": meta.get("name", ""),
+                                     "system_code": meta.get("system_code", ""), "kind": kind, "reason": reason})
+                    continue
+                for it in split_symptom(item):
+                    it["metadata"].update(doc_kind=kind, doc_kind_reason=reason, doc_kind_version=KIND_VERSION)
+                    refined_items.append(it)
+
+            for it in refined_items:
+                counts[it["doc_type"]] = counts.get(it["doc_type"], 0) + 1
+
+            filename = f"{source}_{key.split('/')[-1]}"   # 원천끼리 batch_0000 덮어쓰기 방지
+            if not dry_run:
+                upload_json({"count": len(refined_items), "items": refined_items},
+                            silver_key("refined/symptoms", filename))
+            total += len(refined_items)
+
+    by_kind = {}
+    for e in excluded:
+        by_kind[KIND_LABELS[e["kind"]]] = by_kind.get(KIND_LABELS[e["kind"]], 0) + 1
+    logger.info(f"  제외 {len(excluded)}건 {by_kind} 예: {sorted({e['name'] for e in excluded})[:15]}")
+    if not dry_run:
+        # 벡터 DB에서 지울 doc_id 목록 (pipeline/drop_vector_docs.py가 읽음)
+        upload_json({"version": KIND_VERSION, "count": len(excluded), "items": excluded},
+                    silver_key("refined/symptoms_excluded", "health_portal_excluded.json"))
     logger.info(f"  ✅ symptom 세분화 완료: {total}건 {counts}" + (" (dry-run, 업로드 안 함)" if dry_run else ""))
     return total
 
