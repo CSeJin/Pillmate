@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         rows = graph_tools.DrugGraph()._run(Q)
     for r in rows:
-        r["ings"] = [i for i in r["ings"] if i]
+        r["ings"] = sorted(i for i in r["ings"] if i)   # Cypher collect 순서는 실행마다 달라 문서가 흔들림 (#191)
         r["by_name"] = bool(name_re.search(r["name"] or "")) or any(ingredient_re.search(i) for i in r["ings"])
         r["substance"] = len(r["atc"].strip()) >= substance_len
 

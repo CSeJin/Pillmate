@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = graph_tools.DrugGraph()._run(Q)
     for r in rows:
         r["codes"] = [c for c in r["codes"] if c]
-        r["ings"] = [i for i in r["ings"] if i]
+        r["ings"] = sorted(i for i in r["ings"] if i)   # Cypher collect 순서는 실행마다 달라 문서가 흔들림 (#191)
     items = infer(rows)
     missing = [r for r in rows if not r["atc"].strip()]
     unknown = [r for r in missing if str(r["seq"]) not in items]

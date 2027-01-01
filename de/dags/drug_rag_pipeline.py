@@ -86,7 +86,7 @@ with DAG(
         "crawl_portal": Param(True, type="boolean", description="국가건강정보포털 크롤링"),
         "from_derive": Param(False, type="boolean",
                              description="수집·ETL·silver 검사 생략, 계열 사전부터 (사전·검수 기록만 바꿨을 때)"),
-        "max_catalog_gap": Param(0.05, type="number",
+        "max_catalog_gap": Param(0.02, type="number",   # 2026-12-31 실측 0.65% (성분 없는 빈 캡슐 56개)
                                  description="검색 대상 중 그래프에 없거나 성분 없는 제품 비율 상한 (넘으면 diff_catalog_graph 실패)"),
     },
     doc_md=__doc__,
