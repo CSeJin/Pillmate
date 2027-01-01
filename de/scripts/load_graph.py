@@ -233,6 +233,33 @@ _FORM_RE = re.compile("|".join(sorted(FORM_WORDS, key=len, reverse=True)))
 _HANGUL_RE = re.compile(r"[가-힣]")
 
 
+# 염·수화물 표기 (원료명 → DUR 기준 성분명). 식약처가 DUR 성분을 염 없는 이름으로 합치면서(2026-12-31 수집: 로페라미드염산염
+# D000222 → 로페라미드 D001496) code_map에서 빠진 원료가 생겨, 이름 연결이 실패할 때만 염을 떼고 다시 찾는다 (#189)
+SALT_SUFFIXES = sorted([
+    "염산염", "황산염", "질산염", "인산염", "초산염", "아세트산염", "말레산염", "메실산염", "베실산염", "토실산염",
+    "타르타르산염", "시트르산염", "구연산염", "푸마르산염", "숙신산염", "브롬화수소산염", "브롬화물",
+    "수화물", "무수물", "이수화물", "삼수화물", "일수화물",
+], key=len, reverse=True)
+SALT_PREFIXES = sorted(["염산", "황산", "질산", "인산", "초산", "말레인산", "구연산", "푸마르산", "숙신산", "타르타르산",
+                        "메실산", "베실산", "브롬화수소산"], key=len, reverse=True)
+SALT_MIN_BASE = 3
+
+
+def salt_bases(name: str) -> list[str]:
+    """'로페라미드염산염' → ['로페라미드'], '염산로페라미드' → ['로페라미드'], '…염산염일수화물' → 두 번까지 뗌.
+    나트륨·칼륨처럼 성분 자체가 다른 DUR 성분일 수 있는 양이온 염은 떼지 않는다."""
+    out, cur = [], name or ""
+    for _ in range(2):
+        nxt = next((cur[: -len(x)] for x in SALT_SUFFIXES if cur.endswith(x) and len(cur) - len(x) >= SALT_MIN_BASE),
+                   None) or next((cur[len(x):] for x in SALT_PREFIXES
+                                  if cur.startswith(x) and len(cur) - len(x) >= SALT_MIN_BASE), None)
+        if not nxt:
+            break
+        out.append(nxt)
+        cur = nxt
+    return out
+
+
 def canon_ingredient(name: str | None) -> str:
     """공백·괄호 속 원료 표기·원료 표기 단어 제거 (graph_tools.canon_ingredient와 같은 규칙)"""
     n = re.sub(r"\s+", "", name or "")
@@ -258,6 +285,7 @@ class GraphData:
         self.product_flags: dict[tuple, set] = defaultdict(set)   # (item_seq, group) → {성분코드}
         self.stats = defaultdict(int)
         self._name_index: dict[str, set] | None = None
+        self._primary_index: dict[str, set] | None = None
         self.name_matched: dict[str, set] = {}       # 원료코드 → 이름으로 연결된 D코드 (검토용 로그)
 
     def name_index(self) -> dict[str, set]:
@@ -273,6 +301,18 @@ class GraphData:
             idx.pop("", None)
             self._name_index = idx
         return self._name_index
+
+    def primary_name_index(self) -> dict[str, set]:
+        """DUR 성분의 대표 이름(name_kor)만 → 코드. 염을 뗀 이름은 별칭(code_map 원료명)에 붙이면
+        '시트르산' → 시트르산칼륨처럼 다른 성분에 연결되므로 대표 이름과 같을 때만 쓴다 (#189)"""
+        if self._primary_index is None:
+            idx: dict[str, set] = defaultdict(set)
+            for code, e in self.ingredients.items():
+                if e["in_dur"] and e["name_kor"]:
+                    idx[canon_ingredient(e["name_kor"])].add(code)
+            idx.pop("", None)
+            self._primary_index = idx
+        return self._primary_index
 
     def add_ingredient(self, code: str, kor: str = "", eng: str = "", in_dur: bool = False):
         e = self.ingredients.setdefault(code, {"code": code, "name_kor": "", "name_eng": "",
@@ -411,14 +451,24 @@ class GraphData:
                                    "atc_code": "", "bar_codes": [], "official_url": ""}
             d_codes = sorted(self.m2d.get(src, set()))
             mapped_by = "code_map" if d_codes else ""
-            if not d_codes:      # 공식 매핑에 없으면 한글 성분명으로 DUR 성분 찾기
-                d_codes = sorted(self.name_index().get(canon_ingredient(m.get("ingr_name_kor", "")), set()))
+            if not d_codes:      # 공식 매핑에 없으면 한글 성분명으로 DUR 성분 찾기 (그래도 없으면 염을 떼고, #189)
+                name = canon_ingredient(m.get("ingr_name_kor", ""))
+                d_codes = sorted(self.name_index().get(name, set()))
+                mapped_by = "name" if d_codes else ""
+                for base in ([] if d_codes else salt_bases(name)):
+                    d_codes = sorted(self.primary_name_index().get(base, set()))
+                    if d_codes:
+                        mapped_by = "name_salt"
+                        break
                 if d_codes:
-                    mapped_by = "name"
                     self.name_matched.setdefault(f"{src}|{m.get('ingr_name_kor', '')}", set()).update(d_codes)
+                if mapped_by == "name_salt":      # 원래 원료명('로페라미드염산염')을 별칭으로 남겨 약 이름 사전·라벨 연결에서 찾게 함
+                    for c in d_codes:
+                        self.ingredients[c]["aliases"].add(m.get("ingr_name_kor", ""))
             if d_codes:
                 targets, mapped = d_codes, True
-                self.stats["CONTAINS_D코드연결" if mapped_by == "code_map" else "CONTAINS_이름매칭연결"] += 1
+                self.stats[{"code_map": "CONTAINS_D코드연결", "name": "CONTAINS_이름매칭연결"}.get(
+                    mapped_by, "CONTAINS_염이름매칭연결")] += 1
             else:
                 key = f"M:{src}" if src else f"N:{m.get('ingr_name_kor', '')}"
                 if key in ("M:", "N:"):
