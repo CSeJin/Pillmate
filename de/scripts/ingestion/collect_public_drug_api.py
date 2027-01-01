@@ -48,7 +48,7 @@ def main():
     total_pages = (total_count // NUM_OF_ROWS) + 1
     logger.info(f"전체 데이터: {total_count}건 / {total_pages}페이지")
 
-    collected = 0
+    collected, failed = 0, []
     for page_no in range(1, total_pages + 1):
         s3_key = bronze_key("api/public_data", f"all_p{page_no:04d}.json")
 
@@ -60,6 +60,7 @@ def main():
             data = fetch_page(page_no) if page_no > 1 else first
         except Exception as e:
             logger.error(f"  ❌ 페이지 {page_no} 실패: {e}")
+            failed.append(page_no)
             continue
 
         items = data.get("body", {}).get("items", [])
@@ -82,6 +83,10 @@ def main():
         time.sleep(0.5)
 
     logger.info(f"\n✅ 수집 완료: {collected}건")
+    failed_total = len(failed)
+    if failed_total:
+        logger.error(f"실패 페이지 {failed_total}개 → exit 1 (Airflow 재시도·Clear 때 받은 페이지는 건너뛰고 실패한 페이지만 다시 받음)")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

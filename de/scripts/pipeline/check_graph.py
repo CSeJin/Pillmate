@@ -33,11 +33,15 @@ MIN_COUNTS = {
     "DUR_FLAGGED": 10_000, "BELONGS_TO": 300,
 }
 
-# (설명, 복용 중인 약 검색어 또는 None, 후보 약 검색어, 나이, 기대 판정)
+# (설명, 복용 중인 약 검색어 또는 None, 후보 약 검색어, 나이, 기대 판정, notes에 있어야 할 문구 또는 None)
+# 우먼스타이레놀정: 아세트아미노펜 DUR 소아 금기는 서방형에만 해당해 적용하지 않고(note),
+# 제품 주의사항 '12세 미만의 소아' 금지(#160)로 BAN. 판정만 보면 서방형 제외가 검사되지 않아 note로 확인
 CASES = [
-    ("병용금기: 리피스탄 복용 중 + 코니트라", "리피스탄", "코니트라캡슐", 35, "BAN"),
-    ("서방형 전용 금기 미적용: 7세 + 우먼스타이레놀정", None, "우먼스타이레놀정", 7, "OK"),
-    ("연령금기: 7세 + 타이레놀8시간이알서방정", None, "타이레놀8시간이알서방정", 7, "BAN"),
+    ("병용금기: 리피스탄 복용 중 + 코니트라", "리피스탄", "코니트라캡슐", 35, "BAN", None),
+    ("서방형 전용 금기 미적용 + 주의사항 연령 금기: 7세 + 우먼스타이레놀정", None, "우먼스타이레놀정", 7, "BAN",
+     "다른 제형"),
+    ("주의사항 연령 금기 해당 없음: 13세 + 우먼스타이레놀정", None, "우먼스타이레놀정", 13, "OK", None),
+    ("연령금기: 7세 + 타이레놀8시간이알서방정", None, "타이레놀8시간이알서방정", 7, "BAN", None),
 ]
 
 
@@ -86,21 +90,23 @@ def main():
             problems.append(f"성분 연결률 {ratio:.1%} < {args.min_link:.0%}")
 
         report["cases"] = []
-        for desc, cur_q, cand_q, age, expect in CASES:
+        for desc, cur_q, cand_q, age, expect, note in CASES:
             cand = pick(g, cand_q)
             cur = pick(g, cur_q) if cur_q else None
             if not cand or (cur_q and not cur):
-                verdict = "NOT_FOUND"
+                verdict, notes = "NOT_FOUND", []
             else:
-                verdict = g.assess([cur["item_seq"]] if cur else [], cand["item_seq"],
-                                   age=age, pregnant=False)["verdict"]
-            ok = verdict == expect
+                res = g.assess([cur["item_seq"]] if cur else [], cand["item_seq"], age=age, pregnant=False)
+                verdict, notes = res["verdict"], res["notes"]
+            note_ok = note is None or any(note in n for n in notes)
+            ok = verdict == expect and note_ok
             logger.info(f"  {'✅' if ok else '❌'} {desc}: {verdict} (기대 {expect})"
+                        + ("" if note_ok else f", notes에 '{note}' 없음")
                         + (f" — {cand['name']}" if cand else ""))
             report["cases"].append({"case": desc, "expected": expect, "verdict": verdict,
                                     "candidate": cand and cand["name"]})
             if not ok:
-                problems.append(f"{desc}: {verdict} (기대 {expect})")
+                problems.append(f"{desc}: {verdict} (기대 {expect})" + ("" if note_ok else f", notes에 '{note}' 없음"))
 
     report["problems"] = problems
     upload_json(report, f"gold/reports/{run_date()}/graph_check_{args.target}.json")

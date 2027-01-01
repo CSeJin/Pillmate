@@ -477,3 +477,78 @@ s3://drug-rag-datalake-331145994962/
 - 각 경로 아래에 `YYYY-MM-DD` 날짜 폴더가 있습니다. 현재 기준은 위 「데이터 기준일」 확인 방법을 따르며, ETL은 실행 날짜(`RUN_DATE`) 폴더만 읽습니다.
 - 약학정보원(`health_kr`)은 2026-09-01 수집본을 그대로 사용합니다.
 - S3 데이터는 서비스 개발에 필요하지 않습니다. 필요하면 DE 파트에 다운로드 링크를 요청하세요.
+---
+
+## 11. 수집 기준일과 파생물 갱신
+
+### 11-1. 수집 기준일 (silver)
+
+| 기준일 | 내용 | 비고 |
+|---|---|---|
+| 2026-10-22 | 이전 기준 수집본 | 공개본(벡터 덤프·AuraDB)의 기준 |
+| 2026-12-31 | #189 새 수집본 (정기 실행의 첫 기준) | 로컬 그래프 검증까지. 공개(`drug_rag_publish`)는 따로 |
+
+- 새 수집본과 이전 수집본 건수 비교: `PILLMATE_ENV=local python de/scripts/pipeline/compare_silver.py --base 2026-10-22 --new <RUN_DATE>`
+
+### 11-2. 새로 수집할 때 순서
+
+1. Airflow 띄우기 (`de/docker`, 프로젝트 이름 `pillmate-de`). 루트 `compose.yaml`과 포트가 겹치므로 루트는 먼저 `docker compose down`
+   `docker compose --env-file ../../config/.env up -d` → `airflow-init`이 메타DB·관리자·풀을 만듦
+2. `drug_rag_pipeline` 실행 (`run_date`를 넣어 고정) → `check_silver`·`load_graph_local`·`check_graph_local`
+   이때 `load_graph_local`은 `silver/label_interactions`·`silver/drug_classes`에 새 날짜가 없어 직전 날짜를 씀
+3. 아래 파생물을 순서대로 만들고, 4번 뒤 `load_graph_local`·`check_graph_local`을 다시 실행(Clear)
+
+| 순서 | 스크립트 (모두 `PILLMATE_ENV=local RUN_DATE=<날짜>`) | 입력 | 결과 |
+|---|---|---|---|
+| 3 | `de/scripts/checks/build_drug_classes.py` (checks 폴더에서) | silver | `data/drug_classes.json`, `docs/drug_classes.md` |
+| 4 | `de/scripts/etl/etl_label_interaction.py --review reviews.csv --upload` (etl 폴더에서, 지금은 수동) | silver + `drug_classes.json` + 검수 | `silver/label_interactions/<날짜>`, `silver/drug_classes/<날짜>` |
+| 5 | `load_graph_local` → `check_graph_local` 다시 실행 | silver | 로컬 Neo4j (INTERACTS_CAUTION·계열 포함) |
+| 6 | `de/scripts/pipeline/export_drug_lexicon.py` | 로컬 Neo4j | `data/drug_lexicon.json` |
+| 7 | `de/scripts/checks/build_atc_inferred.py` | 로컬 Neo4j | `data/atc_inferred.json`, `docs/atc_inferred.md` |
+| 8 | `de/scripts/checks/build_herbal_ingredients.py` | 로컬 Neo4j | `data/herbal_ingredients.json`, `docs/herbal_ingredients.md` |
+
+- 6~8은 `config/.env.local`의 `NEO4J_URI`가 로컬(`bolt://localhost:7687`)이어야 함 (AuraDB면 이전 그래프에서 만들어짐). 이때 로컬 7687은 `pillmate-de`의 `drug_graph`(새 그래프)여야 함. 루트 compose의 Neo4j 볼륨은 이전 그래프
+- PC에서 돌리는 3·4는 셸의 `RUN_DATE`가 폴더 날짜가 됨. 2026-12-31 수집 때는 `load_graph.py`가 `config/.env`의 빈 `RUN_DATE=`로 덮어 2027-01-01 폴더에 올라가 옮김 (지금은 `override=False`로 고침)
+- Windows Git Bash에서 출력을 파이프(`tee` 등)로 넘기면 `PYTHONUTF8=1` 필요 (cp949로 이모지 출력 실패)
+- `data/safety_rules.json`·`symptom*.json`·`skip_phrases.json`은 손으로 관리하는 규칙이라 수집과 무관
+
+### 11-3. 바뀐 개수 (2026-10-22 → 2026-12-31)
+
+수집 (silver, `compare_silver.py`)
+
+| 항목 | 2026-10-22 | 2026-12-31 | 차이 |
+|---|---:|---:|---:|
+| 허가 제품 전체 | 42,711 | 42,676 | -35 (-0.1%) |
+| 일반의약품 (유효) | 8,566 | 8,575 | +9 |
+| 전문의약품 (유효) | 26,588 | 26,613 | +25 |
+| 취소·취하 | 7,557 | 7,488 | -69 |
+| 허가 주성분 행 | 89,300 | 88,778 | -522 (-0.6%) |
+| DUR 성분 병용금기 | 1,769 | 2,067 | +298 (+16.8%) |
+| DUR 성분 임부금기 | 1,428 | 1,431 | +3 |
+| DUR 성분 연령금기 | 229 | 259 | +30 (+13.1%) |
+| DUR 성분 노인주의 | 106 | 140 | +34 (+32.1%) |
+| DUR 성분 용량주의 / 투여기간주의 / 효능군중복 | 637 / 95 / 375 | 632 / 92 / 398 | -5 / -3 / +23 |
+| DUR 원료코드 매핑 | 2,867 | 2,912 | +45 |
+| DUR 품목 병용금기 (제품 쌍) | 788,796 | 786,048 | -2,748 (-0.3%) |
+| DUR 품목 임부금기 / 연령금기 / 노인주의 | 15,982 / 2,576 / 1,973 | 16,031 / 2,784 / 2,299 | +49 / +208 / +326 |
+| DUR 품목 용량주의 / 투여기간주의 / 효능군중복 | 6,604 / 648 / 7,052 | 6,393 / 525 / 7,093 | -211 / -123 (-19.0%) / +41 |
+| e약은요 문서 | 4,726 | 4,732 | +6 |
+
+파생물
+
+| 파일 | 이전 | 2026-12-31 | 바뀐 점 |
+|---|---:|---:|---|
+| `data/drug_lexicon.json` 성분 / 제품 별칭 | 6,423 / 44,215 | 6,476 / 44,311 | +53 / +96 |
+| `data/drug_classes.json` 계열 / 성분 | 79 / 1,620 | 79 / 1,622 | 25개 계열 구성 변경 (중추신경억제제 +4 −5 등) |
+| `silver/label_interactions` 후보 | | 19,115 | `etl_label_interaction.py` v9 규칙·`reviews.csv` 검수 반영 |
+| `data/atc_inferred.json` 추정 제품 | 314 | 306 | +38 / −46 (허가 ATC가 채워지거나 성분 구성이 바뀐 제품) |
+| `data/herbal_ingredients.json` 한약재 성분 | 318 | 310 | +1 / −9 (작약가루·진피·황련·인삼 연조엑스 등) |
+
+DUR 성분 코드 정리 (2026-12-31 수집에서 확인)
+
+- 식약처가 염·수화물 이름의 DUR 성분을 기본 이름으로 합침 (로페라미드염산염 D000222 → 로페라미드 D001496 등 DUR 코드 26개 사라짐, 40개 생김). code_map에서도 원료코드 38개가 빠짐
+- `load_graph.py`: code_map·이름으로 못 찾은 원료는 염 표기를 떼고 DUR 성분의 **대표 이름**과 같을 때만 연결(`CONTAINS_염이름매칭연결`). 원래 원료명은 그 성분의 별칭으로 남김
+- 결과: 원료 126개·제품 행 1,272개(일반약 283)가 DUR 성분에 새로 연결 (라니티딘염산염 225·황산망간수화물 122·로페라미드염산염 20 등). 목록 확인은 `diag_salt.py` 방식으로
+- 노인주의 성분이 34개 늘어남 (아세트아미노펜·졸피뎀·알프라졸람·코데인·옥시코돈 등). 나이를 모를 때 아세트아미노펜 제품도 CAUTION이 됨 → 평가 sym-09(몸살) rules 1순위가 감바로과립으로 바뀜
+
+로컬 그래프 (`check_graph.py --target local`): Drug 42,711 · Ingredient 5,283 · CONTAINS 89,528 · CONTRAINDICATED_WITH 1,504 · RESTRICTED_FOR 1,529 · DUR_FLAGGED 20,487, 일반의약품 성분 연결 99.3%

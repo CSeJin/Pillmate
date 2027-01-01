@@ -87,14 +87,14 @@ def collect_dur_type(type_key: str, info: dict) -> int:
     try:
         first = fetch_page(info["op"], 1)
     except Exception as e:
-        logger.warning(f"  ⚠️ [{info['desc']}] 스킵 (API 미지원): {e}")
-        return 0
+        logger.error(f"  ❌ [{info['desc']}] 1페이지 실패 (네트워크·API 오류): {e}")
+        return 0, 1
 
     total_count = first.get("body", {}).get("totalCount", 0)
     total_pages = (total_count // NUM_OF_ROWS) + 1
     logger.info(f"  전체: {total_count}건 / {total_pages}페이지")
 
-    collected = 0
+    collected, failed = 0, []
     for page_no in range(1, total_pages + 1):
         s3_key = bronze_key("api/dur", f"{type_key}_p{page_no:04d}.json")
 
@@ -106,6 +106,7 @@ def collect_dur_type(type_key: str, info: dict) -> int:
             data = fetch_page(info["op"], page_no) if page_no > 1 else first
         except Exception as e:
             logger.error(f"  ❌ 페이지 {page_no} 실패: {e}")
+            failed.append(page_no)
             continue
 
         items = data.get("body", {}).get("items", [])
@@ -130,7 +131,9 @@ def collect_dur_type(type_key: str, info: dict) -> int:
         time.sleep(0.3)
 
     logger.info(f"  ✅ [{info['desc']}] 완료: {collected}건")
-    return collected
+    if failed:
+        logger.warning(f"  실패 페이지 {len(failed)}개: {failed[:20]}")
+    return collected, len(failed)
 
 
 def main():
@@ -142,12 +145,13 @@ def main():
         logger.error("PUBLIC_API_KEY 환경변수가 없습니다.")
         sys.exit(1)
 
-    total = 0
+    total, failed_total = 0, 0
     results = {}
     for type_key, info in DUR_TYPES.items():
-        count = collect_dur_type(type_key, info)
+        count, n_failed = collect_dur_type(type_key, info)
         results[type_key] = count
         total += count
+        failed_total += n_failed
 
     logger.info("=" * 50)
     logger.info("수집 결과 요약")
@@ -156,6 +160,9 @@ def main():
         desc = DUR_TYPES[type_key]["desc"]
         logger.info(f"  {desc}: {count}건")
     logger.info(f"  전체 합계: {total}건")
+    if failed_total:
+        logger.error(f"실패 페이지 {failed_total}개 → exit 1 (Airflow 재시도·Clear 때 받은 페이지는 건너뛰고 실패한 페이지만 다시 받음)")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
