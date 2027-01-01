@@ -828,7 +828,14 @@ def main():
             verify(s)
     finally:
         driver.close()
+    if not only and LAST_GRAPH is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "pipeline"))
+        import load_report  # noqa: E402  (gold/reports/<RUN_DATE>/graph_load_<target>.json, #191)
+        load_report.write(LAST_GRAPH, "local" if args.local else "aura")
     logger.info(f"🎉 적재 완료 → {uri}" + (" (Browser: http://localhost:7474)" if "localhost" in uri else " (Aura 콘솔 Query 화면)"))
+
+
+LAST_GRAPH: "GraphData | None" = None   # load_all_rows가 만든 GraphData (적재 리포트용, #191)
 
 
 def load_all_rows(skip_label: bool = False) -> dict:
@@ -842,7 +849,8 @@ def load_all_rows(skip_label: bool = False) -> dict:
     product_dur = {t: latest_items(f"silver/dur_interactions/{t}/") for t in TYPE_TO_GROUP}
 
     logger.info("② 그래프 데이터 구성")
-    g = GraphData()
+    global LAST_GRAPH
+    g = LAST_GRAPH = GraphData()
     g.build_dur(by_type)
     g.build_code_map(code_map)
     g.build_permit(products, ingr_rows)

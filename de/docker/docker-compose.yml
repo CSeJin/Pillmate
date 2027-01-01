@@ -30,7 +30,10 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Asia/Seoul
     AIRFLOW__API__AUTH_BACKENDS: 'airflow.api.auth.backend.basic_auth'
     # 스크립트 위치 / 컨테이너 안에서 쓰는 값
-    SCRIPTS_DIR: /opt/airflow/scripts
+    # 저장소 전체를 /opt/airflow/repo에 마운트 (#191): 스크립트가 ROOT = parents[3]로 data/·docs/·agents/·evaluation/을
+    # 읽고 쓰므로 컨테이너 안에서도 저장소와 같은 경로 구조여야 함. DAG가 만든 data/*.json은 git 변경으로 보임
+    PILLMATE_ROOT: /opt/airflow/repo
+    SCRIPTS_DIR: /opt/airflow/repo/de/scripts
     PYTHONUNBUFFERED: '1'
     NEO4J_LOCAL_URI: bolt://neo4j:7687                # load_graph.py --local → 아래 neo4j 서비스
     CHROME_BIN: /usr/bin/chromium                     # 크롤러가 이미지에 설치된 Chromium 사용
@@ -40,7 +43,7 @@ x-airflow-common: &airflow-common
     SSL_CERT_FILE: /home/airflow/.local/lib/python3.11/site-packages/certifi/cacert.pem
   volumes:
     - ../dags:/opt/airflow/dags
-    - ../scripts:/opt/airflow/scripts
+    - ../..:/opt/airflow/repo
     - ../../config:/opt/airflow/secrets:ro
     - airflow-logs:/opt/airflow/logs
   depends_on:

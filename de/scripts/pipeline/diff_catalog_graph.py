@@ -19,6 +19,9 @@ drugs.json을 지우기 전에(#24-4) 두 가지를 숫자로 확인한다.
 사용:
   python pipeline/diff_catalog_graph.py                # 로컬 Neo4j + 로컬 PostgreSQL
   python pipeline/diff_catalog_graph.py --skip-pg      # 병용금기 비교만
+  python pipeline/diff_catalog_graph.py --products-only --max-gap-ratio 0.02 --upload
+      # DAG(#191): 제품 범위만(예전 drugs.json 안 씀). 그래프에 없거나 성분 없는 검색 대상 비율이 기준을 넘으면 exit 1,
+      # 리포트는 gold/reports/<RUN_DATE>/catalog_graph_diff.{md,json}
 """
 from __future__ import annotations
 
@@ -164,24 +167,33 @@ ORDER BY coalesce(item_seq, name), doc_type
 """
 
 
+def gap_ratio(products: dict) -> float:
+    """검색 대상 중 그래프에 없거나 성분이 없는 제품 비율 (item_seq 없는 문서는 분모에서 뺌)"""
+    c = products["counts"]
+    gap = c.get("not_in_graph", 0) + c.get("no_ingredients", 0)
+    total = gap + c.get("ok", 0)
+    return gap / total if total else 0.0
+
+
 def to_markdown(rep: dict) -> str:
-    c = rep["contraindication"]
-    e = c["entries"]
-    total = sum(e.values()) or 1
-    lines = [f"# drugs.json ↔ Neo4j ↔ PostgreSQL 점검 ({rep['checked_at']})", "",
-             "## 1. 병용금기 (drugs.json 제품→상대 제품 항목)", "",
-             "| 분류 | 항목 수 | 비율 |", "| --- | --- | --- |"]
-    for k in ("graph", "normalization", "missing", "partner_unknown", "product_unknown"):
-        lines.append(f"| {k} | {e.get(k, 0):,} | {e.get(k, 0) / total:.1%} |")
-    for k in ("normalization", "missing"):
-        lines += ["", f"### {k} 성분 쌍 {len(c['pairs'][k])}개 (상위 30)", ""]
-        lines += [f"- {' + '.join(p['pair'])} — 예: {p['examples'][0]}" for p in c["pairs"][k][:30]]
+    lines = [f"# 판단 근거 점검: Neo4j ↔ PostgreSQL ({rep['checked_at']})", ""]
+    if "contraindication" in rep:
+        c = rep["contraindication"]
+        e = c["entries"]
+        total = sum(e.values()) or 1
+        lines += ["## 1. 병용금기 (drugs.json 제품→상대 제품 항목)", "",
+                  "| 분류 | 항목 수 | 비율 |", "| --- | --- | --- |"]
+        for k in ("graph", "normalization", "missing", "partner_unknown", "product_unknown"):
+            lines.append(f"| {k} | {e.get(k, 0):,} | {e.get(k, 0) / total:.1%} |")
+        for k in ("normalization", "missing"):
+            lines += ["", f"### {k} 성분 쌍 {len(c['pairs'][k])}개 (상위 30)", ""]
+            lines += [f"- {' + '.join(p['pair'])} — 예: {p['examples'][0]}" for p in c["pairs"][k][:30]]
     if "products" in rep:
         p = rep["products"]
         lines += ["", "## 2. 제품 범위 (PostgreSQL 추천 검색 대상 → Neo4j)", "",
                   "| 분류 | 제품 수 |", "| --- | --- |"]
         lines += [f"| {k} | {v:,} |" for k, v in sorted(p["counts"].items())]
-        lines += ["", f"그래프에 없거나 성분 없는 제품 중 한방제제 추정: {p['gap_herbal']:,}"]
+        lines += ["", f"그래프에 없거나 성분 없는 제품 비율: {gap_ratio(p):.2%} · 그중 한방제제 추정: {p['gap_herbal']:,}"]
         for k, names in p["samples"].items():
             lines += ["", f"### {k} 예시", ""] + [f"- {n}" for n in names]
     return "\n".join(lines) + "\n"
@@ -210,7 +222,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--target", choices=["local", "aura"], default="local")
     ap.add_argument("--skip-pg", action="store_true")
     ap.add_argument("--probe", nargs="*", default=[], help="제품명 일부: PG 문서의 item_seq·doc_type과 그래프 상태 출력")
+    ap.add_argument("--products-only", action="store_true", help="제품 범위만 (예전 drugs.json 병용금기 비교 안 함, #191)")
+    ap.add_argument("--max-gap-ratio", type=float, help="그래프에 없거나 성분 없는 검색 대상 비율이 이 값을 넘으면 exit 1")
+    ap.add_argument("--upload", action="store_true", help="gold/reports/<RUN_DATE>/catalog_graph_diff.{md,json} 업로드")
     args = ap.parse_args(argv)
+    if args.products_only and args.skip_pg:
+        ap.error("--products-only와 --skip-pg는 같이 쓸 수 없음")
 
     # config/.env(+ PILLMATE_ENV=local이면 .env.local)의 PG_*·NEO4J_* 읽기
     sys.path.insert(0, str(ROOT))
@@ -228,27 +245,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.probe:
         return probe(args.probe, uri, user, pw, DrugGraph)
 
-    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    partners = sorted({re.sub(r"\s+", "", p) for d in catalog for p in d.get("combination_contraindication") or []})
     rep: dict = {"checked_at": datetime.now().isoformat(timespec="seconds"), "neo4j": uri}
-    print(f"그래프 {uri} | 카탈로그 {len(catalog):,}개, 상대 제품 {len(partners):,}개")
-
     with DrugGraph(uri=uri, user=user, password=pw) as g:
-        graph_pairs = {frozenset((canon(r["a"]), canon(r["b"]))) for r in g._run(Q_PAIRS) if r["a"] and r["b"]}
-        partner_ingr = {}
-        for i in range(0, len(partners), 2000):
-            for r in g._run(Q_PARTNERS, names=partners[i:i + 2000]):
-                partner_ingr[r["name"]] = r["ingredients"]
-        cat_seqs = sorted({str(d["drug_id"]) for d in catalog if d.get("drug_id")})
-        product_ingr = {}
-        for i in range(0, len(cat_seqs), 5000):
-            for r in g._run(Q_ITEM_INGR, seqs=cat_seqs[i:i + 5000]):
-                product_ingr[r["item_seq"]] = r["ingredients"]
-        rep["contraindication"] = diff_contraindications(catalog, partner_ingr, graph_pairs, product_ingr)
-        rep["contraindication"]["products_resolved"] = f"{len(product_ingr):,}/{len(cat_seqs):,}"
-        rep["contraindication"]["graph_pairs"] = len(graph_pairs)
-        rep["contraindication"]["partners_resolved"] = f"{len(partner_ingr):,}/{len(partners):,}"
-
+        if not args.products_only:
+            contraindication_part(g, rep)
         if not args.skip_pg:
             from vector_tools import DrugVectorDB, TABLE  # noqa: E402
 
@@ -260,16 +260,48 @@ def main(argv: list[str] | None = None) -> int:
                 for r in g._run(Q_ITEMS, seqs=seqs[i:i + 5000]):
                     graph_items[r["item_seq"]] = r["n"]
             rep["products"] = diff_products(pg_items, graph_items)
+            rep["products"]["gap_ratio"] = round(gap_ratio(rep["products"]), 4)
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    (OUT_DIR / f"catalog_graph_diff_{stamp}.json").write_text(
-        json.dumps(rep, ensure_ascii=False, indent=1, default=list), encoding="utf-8")
+    body = json.dumps(rep, ensure_ascii=False, indent=1, default=list)
+    (OUT_DIR / f"catalog_graph_diff_{stamp}.json").write_text(body, encoding="utf-8")
     md = to_markdown(rep)
     (OUT_DIR / f"catalog_graph_diff_{stamp}.md").write_text(md, encoding="utf-8")
     print(md)
     print(f"결과: {OUT_DIR / f'catalog_graph_diff_{stamp}.md'}")
+    if args.upload:
+        from utils_s3 import BUCKET, get_s3_client, run_date  # noqa: E402
+        s3 = get_s3_client()
+        for ext, data, ctype in (("json", body, "application/json"), ("md", md, "text/markdown")):
+            key = f"gold/reports/{run_date()}/catalog_graph_diff.{ext}"
+            s3.put_object(Bucket=BUCKET, Key=key, Body=data.encode("utf-8"), ContentType=f"{ctype}; charset=utf-8")
+            print(f"업로드: s3://{BUCKET}/{key}")
+    if args.max_gap_ratio is not None and "products" in rep and rep["products"]["gap_ratio"] > args.max_gap_ratio:
+        print(f"❌ 그래프에 없거나 성분 없는 검색 대상 {rep['products']['gap_ratio']:.2%} > 기준 {args.max_gap_ratio:.2%}")
+        return 1
     return 0
+
+
+def contraindication_part(g, rep: dict) -> None:
+    """1. 예전 drugs.json 병용금기 ↔ 그래프 (#24-3). 고정 데이터 정리(#197) 전까지만 쓸 수 있음"""
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    partners = sorted({re.sub(r"\s+", "", p) for d in catalog for p in d.get("combination_contraindication") or []})
+    print(f"카탈로그 {len(catalog):,}개, 상대 제품 {len(partners):,}개")
+    graph_pairs = {frozenset((canon(r["a"]), canon(r["b"]))) for r in g._run(Q_PAIRS) if r["a"] and r["b"]}
+    partner_ingr = {}
+    for i in range(0, len(partners), 2000):
+        for r in g._run(Q_PARTNERS, names=partners[i:i + 2000]):
+            partner_ingr[r["name"]] = r["ingredients"]
+    cat_seqs = sorted({str(d["drug_id"]) for d in catalog if d.get("drug_id")})
+    product_ingr = {}
+    for i in range(0, len(cat_seqs), 5000):
+        for r in g._run(Q_ITEM_INGR, seqs=cat_seqs[i:i + 5000]):
+            product_ingr[r["item_seq"]] = r["ingredients"]
+    rep["contraindication"] = diff_contraindications(catalog, partner_ingr, graph_pairs, product_ingr)
+    rep["contraindication"]["products_resolved"] = f"{len(product_ingr):,}/{len(cat_seqs):,}"
+    rep["contraindication"]["graph_pairs"] = len(graph_pairs)
+    rep["contraindication"]["partners_resolved"] = f"{len(partner_ingr):,}/{len(partners):,}"
 
 
 if __name__ == "__main__":

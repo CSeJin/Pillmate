@@ -3,7 +3,7 @@
 추정 = 성분 구성(성분 코드 집합)이 똑같고 ATC가 있는 제품들의 ATC 중 가장 많은 것. 그 비율이 MIN_SHARE를 넘을 때만(동률이면 효능군이 갈려 추정하지 않음).
 성분이 없거나 같은 성분 구성의 ATC 제품이 없으면 추정하지 않는다(필터가 켜지면 후보에서 빠짐).
 
-실행: PILLMATE_ENV=local python de/scripts/checks/build_atc_inferred.py
+실행: PILLMATE_ENV=local python de/scripts/checks/build_atc_inferred.py [--target local] [--upload]
       결과: data/atc_inferred.json, docs/atc_inferred.md
 """
 from __future__ import annotations
@@ -51,16 +51,27 @@ def infer(rows: list[dict]) -> dict:
     return out
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", choices=["env", "local"], default="env",
+                    help="env: NEO4J_URI (PILLMATE_ENV=local이면 .env.local) / local: NEO4J_LOCAL_URI (DAG, #191)")
+    ap.add_argument("--upload", action="store_true", help="silver/derived/atc_inferred/<RUN_DATE>/ 에도 올림")
+    args = ap.parse_args(argv)
     from agents.core.config import load_project_env
 
     load_project_env()
     import graph_tools
 
-    rows = graph_tools.DrugGraph()._run(Q)
+    if args.target == "local":
+        from utils_s3 import local_graph_auth
+        uri, user, pw = local_graph_auth()
+        rows = graph_tools.DrugGraph(uri=uri, user=user, password=pw)._run(Q)
+    else:
+        rows = graph_tools.DrugGraph()._run(Q)
     for r in rows:
         r["codes"] = [c for c in r["codes"] if c]
-        r["ings"] = [i for i in r["ings"] if i]
+        r["ings"] = sorted(i for i in r["ings"] if i)   # Cypher collect 순서는 실행마다 달라 문서가 흔들림 (#191)
     items = infer(rows)
     missing = [r for r in rows if not r["atc"].strip()]
     unknown = [r for r in missing if str(r["seq"]) not in items]
@@ -93,6 +104,9 @@ def main() -> int:
             lines.append(f"| {r['name']} | {r['atc'] or '-'} | {(items.get(str(r['seq'])) or {}).get('atc', '-')} |")
     lines.append("")
     DOC_PATH.write_text("\n".join(lines), encoding="utf-8")
+    if args.upload:
+        from utils_s3 import upload_derived
+        print("업로드:", upload_derived(DATA_PATH, "atc_inferred"))
     print(DATA_PATH, "missing", len(missing), "inferred", len(items), "unknown", len(unknown))
     return 0
 

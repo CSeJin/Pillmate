@@ -1,4 +1,4 @@
-import sys, csv, os
+import sys, csv, os, json
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -66,6 +66,8 @@ def fake_latest(prefix):
         if prefix == f"silver/dur_ingredient/{t}/": return rows
     if prefix.startswith("silver/drugs/drug_permit"): return PRODUCTS
     if prefix.startswith("silver/drug_ingredients"): return INGR
+    if prefix.startswith("silver/drug_classes"):      # main()은 계열 사전을 silver에서 읽음 (#191)
+        return json.loads((HERE.parents[2] / "data" / "drug_classes.json").read_text(encoding="utf-8"))["classes"]
     return []
 import etl_label_interaction as E  # noqa: E402
 

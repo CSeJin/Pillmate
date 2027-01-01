@@ -11,6 +11,7 @@ check_silver는 큰 원천을 파일 크기로만 비교하므로, 데이터 기
 사용 (S3 접속 필요):
   PILLMATE_ENV=local python de/scripts/pipeline/compare_silver.py --base 2026-10-22 --new 2027-01-02
   결과: 표준출력 마크다운 표 (--out 파일 경로를 주면 파일에도 씀)
+  DAG(#191): --base 없이 --upload → 허가정보 바로 앞 날짜와 비교해 gold/reports/<RUN_DATE>/silver_compare.md
 """
 from __future__ import annotations
 
@@ -27,7 +28,12 @@ from agents.core.config import load_project_env  # noqa: E402
 
 load_project_env()   # PILLMATE_ENV=local이면 config/.env.local → config/.env (utils_s3가 import 때 버킷을 읽으므로 먼저)
 
+import re  # noqa: E402
+
 from utils_s3 import download_json, list_keys  # noqa: E402
+
+_DATE_RE = re.compile(r"/(\d{4}-\d{2}-\d{2})/")
+BASE_PREFIX = "silver/drugs/drug_permit"   # 이전 기준일은 허가정보 날짜 폴더로 찾음
 
 DUR_TYPES = ["combination_ban", "pregnancy_ban", "age_specific_ban", "elderly_caution",
              "dose_caution", "dosing_period_caution", "effect_duplicate"]
@@ -85,18 +91,40 @@ def table(base: str, new: str) -> str:
     return "\n".join(lines)
 
 
+def previous_date(keys: list[str], new: str) -> str | None:
+    """키 목록의 날짜 폴더 중 new보다 앞선 가장 최근 날짜"""
+    dates = {m.group(1) for k in keys if (m := _DATE_RE.search(k))}
+    older = sorted(d for d in dates if d < new)
+    return older[-1] if older else None
+
+
+def report_key(new: str) -> str:
+    return f"gold/reports/{new}/silver_compare.md"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", required=True, help="이전 기준일 (예: 2026-10-22)")
+    ap.add_argument("--base", help="이전 기준일 (예: 2026-10-22). 비우면 허가정보 silver에서 --new 바로 앞 날짜")
     ap.add_argument("--new", default=os.getenv("RUN_DATE"), help="새 RUN_DATE (기본: 환경변수 RUN_DATE)")
     ap.add_argument("--out", help="마크다운 표를 쓸 파일")
+    ap.add_argument("--upload", action="store_true", help="gold/reports/<new>/silver_compare.md 로 올림 (#191, #192 변경 요약 입력)")
     args = ap.parse_args()
     if not args.new:
         ap.error("--new 또는 RUN_DATE가 필요")
-    md = table(args.base, args.new)
+    base = args.base or previous_date(list_keys(BASE_PREFIX + "/"), args.new)
+    if not base:
+        md = f"# silver 비교 ({args.new})\n\n이전 수집본이 없어 비교하지 않음\n"
+    else:
+        md = f"# silver 비교 ({base} → {args.new})\n\n`de/scripts/pipeline/compare_silver.py`\n\n" + table(base, args.new) + "\n"
     print(md)
     if args.out:
-        Path(args.out).write_text(md + "\n", encoding="utf-8")
+        Path(args.out).write_text(md, encoding="utf-8")
+    if args.upload:
+        key = report_key(args.new)
+        data = md.encode("utf-8")
+        from utils_s3 import BUCKET, get_s3_client
+        get_s3_client().put_object(Bucket=BUCKET, Key=key, Body=data, ContentType="text/markdown; charset=utf-8")
+        print(f"업로드: s3://{BUCKET}/{key}")
 
 
 if __name__ == "__main__":

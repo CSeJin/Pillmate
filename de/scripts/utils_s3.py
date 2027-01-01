@@ -120,3 +120,20 @@ def download_json(s3_key: str) -> Any:
 def silver_key(category: str, filename: str) -> str:
     """silver zone S3 키 생성 (RUN_DATE 우선)"""
     return f"silver/{category}/{run_date()}/{filename}"
+
+
+def upload_derived(path, name: str) -> str:
+    """저장소 data/*.json 파생물을 silver/derived/<name>/<RUN_DATE>/ 에 올림 (#191, DAG가 만든 파일을 S3에도 남김)
+    실패하면 RuntimeError (DAG 태스크가 실패로 끝나게)"""
+    from pathlib import Path
+    path = Path(path)
+    key = silver_key(f"derived/{name}", path.name)
+    if not upload_json(json.loads(path.read_text(encoding="utf-8")), key):
+        raise RuntimeError(f"업로드 실패: {key}")
+    return key
+
+
+def local_graph_auth() -> tuple[str, str, str]:
+    """로컬 Neo4j 접속 정보 (load_graph.py --local과 같은 변수). Airflow 컨테이너에서는 bolt://neo4j:7687"""
+    return (os.getenv("NEO4J_LOCAL_URI", "bolt://localhost:7687"), "neo4j",
+            os.getenv("NEO4J_LOCAL_PASSWORD", "neo4j111"))

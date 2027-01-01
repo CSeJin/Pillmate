@@ -279,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--target", choices=["local", "aura"], default="local")
     ap.add_argument("--out", type=Path, default=OUT_PATH)
     ap.add_argument("--check", action="store_true", help="기존 사전 파일 점검만")
+    ap.add_argument("--upload", action="store_true", help="silver/derived/drug_lexicon/<RUN_DATE>/ 에도 올림 (#191)")
     args = ap.parse_args(argv)
 
     if args.check:
@@ -300,6 +301,9 @@ def main(argv: list[str] | None = None) -> int:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(lex, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
         print(f"저장: {args.out} ({args.out.stat().st_size / 1e6:.1f}MB)")
+        if args.upload:
+            from utils_s3 import upload_derived
+            print("업로드:", upload_derived(args.out, "drug_lexicon"))
 
     report = check(lex)
     print_report(report)

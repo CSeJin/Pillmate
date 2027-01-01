@@ -19,7 +19,7 @@ Pillmate/
 │   ├── llm/                 #   LLM 호출·오케스트레이터·프롬프트
 │   └── integrations/        #   DE 경계: de_import.py 가 de/scripts 의 graph_tools·vector_tools 를 불러옴
 ├── de/                      # DE
-│   ├── scripts/             #   Airflow가 /opt/airflow/scripts 로 마운트하는 실행 루트
+│   ├── scripts/             #   Airflow 실행 루트 (저장소 전체를 /opt/airflow/repo 로 마운트, #191)
 │   │   ├── utils_s3.py  graph_tools.py  vector_tools.py  load_graph.py   # 공용 모듈 (이름으로 import)
 │   │   ├── ingestion/  etl/  pipeline/  eval/                             # DAG가 호출하는 단계
 │   │   │                    #   pipeline/restore_vector_local.py: S3 덤프 → 로컬 pgvector (make restore)

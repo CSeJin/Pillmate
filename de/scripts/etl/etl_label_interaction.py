@@ -31,6 +31,7 @@
 출력
   --csv   검수용 CSV (기본 label_interactions_review.csv). review 열에 O/X를 적어 검수
   --upload  silver/label_interactions/<날짜>/batch_*.json 업로드 (적재 단계 입력)
+  계열 사전은 silver/drug_classes(build_drug_classes.py --upload)를 읽음. --classes-file data/drug_classes.json이면 파일 (업로드 안 할 때만, #191)
 
 사용법 (de/scripts/etl 에서)
   python etl_label_interaction.py                         # CSV만 생성 (S3 쓰기 없음)
@@ -44,7 +45,7 @@
   v8: 근거 문장 선택 — 주장 없는 문장('일관된 증거는 없다') 뒤로, 결과·위험 표현과 주어 성분이 함께 있는 문장 우선 (#139, ../checks/check_label_evidence.py). 판정 변화 없음
   v9: 계열 표현('항응고제'·'비스테로이드성 소염진통제')을 data/drug_classes.json 별칭으로 계열 코드(C:계열)에 연결 (#142,
       ../checks/check_class_pairs.py). '(… 제외)' 괄호 속 성분은 계열의 제외 성분. 상호작용 표현 없는 상담 권고 목록은
-      계열만 relation=consult로. 직접 성분 관계는 변화 없음. --upload 때 계열 사전도 silver/drug_classes에 올림
+      계열만 relation=consult로. 직접 성분 관계는 변화 없음. (계열 사전 업로드는 #191부터 build_drug_classes.py)
   v10: 주장 없는 문장('일관된 증거는 없다'·'함께 처방되었던 약물'·'투여량 조절은 필요하지 않다')은 부정으로, 중대한 결과 표현
        (근육병증·횡문근융해·QT 연장·토르사드·세로토닌 증후군·발작 역치)은 high, '섭취하지 않는다'는 금지 (#144, ../checks/check_label_v10.py)
   v11: 표본 검수(#144)의 X 원인 — 부정 표현 추가('영향은 예상되지 않는다'·'변하지 않았다'·'연구된 바 없다'·'유의하지는 않다'·
@@ -280,18 +281,28 @@ def link_terms(text: str, index: dict[str, set]) -> dict[str, set]:
 # 계열 표현 (label-rules-v9, #142): '항응고제(와파린 등)'의 '항응고제' → 계열 C:항응고제
 # ─────────────────────────────────────
 CLASS_PATH = Path(__file__).resolve().parents[3] / "data" / "drug_classes.json"
+# 계열 사전 출처: 명령줄 실행(main)은 silver/drug_classes (build_drug_classes.py --upload, #191),
+# 모듈을 가져다 쓰는 점검 스크립트·테스트는 저장소 파일. main의 --classes-file로 파일을 지정할 수 있음
+CLASS_SOURCE: str | Path = CLASS_PATH
 CLASS_PREFIX = "C:"
 CLASS_LINKING = True           # check_class_pairs.py가 v8 결과(계열 없음)를 내려고 끔
 _class_data: dict | None = None
 
 
 def class_data() -> dict:
-    """data/drug_classes.json (build_drug_classes.py 결과). 없으면 계열 인식 안 함"""
+    """계열 사전 (build_drug_classes.py 결과). CLASS_SOURCE가 "silver"면 silver/drug_classes(RUN_DATE 폴더 우선),
+    아니면 그 파일. 없으면 계열 인식 안 함"""
     global _class_data
     if _class_data is None:
-        _class_data = json.loads(CLASS_PATH.read_text(encoding="utf-8")) if CLASS_PATH.is_file() else {"classes": []}
+        if CLASS_SOURCE == "silver":
+            _class_data = {"version": "silver/drug_classes", "classes": latest_items("silver/drug_classes/")}
+        else:
+            path = Path(CLASS_SOURCE)
+            _class_data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"classes": []}
         if not _class_data["classes"]:
-            logger.warning(f"  계열 사전 없음({CLASS_PATH}) → 계열 표현을 인식하지 않음")
+            logger.warning(f"  계열 사전 없음({CLASS_SOURCE}) → 계열 표현을 인식하지 않음")
+        else:
+            logger.info(f"  계열 사전 {CLASS_SOURCE}: 계열 {len(_class_data['classes'])}개")
     return _class_data
 
 
@@ -848,12 +859,7 @@ def upload(rows: list[dict], batch_size: int = 500):
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }, silver_key("label_interactions", "_manifest.json"))
     logger.info(f"silver/label_interactions 업로드: {len(docs):,}건, batch {len(batches)}개 + _manifest.json")
-    classes = class_data()
-    if classes["classes"]:
-        # 그래프 적재(load_graph, tools 컨테이너에는 data/ 마운트가 없음)가 같은 사전을 쓰도록 silver에 함께 올림
-        _put_with_retry({"count": len(classes["classes"]), "version": classes.get("version"), "items": classes["classes"]},
-                        silver_key("drug_classes", "drug_classes.json"))
-        logger.info(f"silver/drug_classes 업로드: {classes.get('version')} 계열 {len(classes['classes'])}개")
+    # 계열 사전은 build_drug_classes.py --upload가 silver/drug_classes에 올린다 (#191, 전에는 여기서 함께 올림)
 
 
 def load_inputs():
@@ -885,7 +891,14 @@ def main():
     ap.add_argument("--include-inactive", action="store_true")
     ap.add_argument("--review", help="검수 파일 경로, 쉼표로 여러 개 (review_top.csv,review_sample.csv). X 판정 쌍은 candidate에서 제외")
     ap.add_argument("--upload", action="store_true", help="silver/label_interactions 에 업로드")
+    ap.add_argument("--classes-file", type=Path,
+                    help="계열 사전 파일 (기본: silver/drug_classes). 사전을 고친 뒤 올리기 전에 CSV로 확인할 때 data/drug_classes.json")
     args = ap.parse_args()
+    global CLASS_SOURCE, _class_data, _alias_cache, _class_members
+    CLASS_SOURCE = args.classes_file or "silver"
+    _class_data = _alias_cache = _class_members = None      # 출처가 바뀌었으니 캐시를 비움
+    if args.upload and args.classes_file:
+        ap.error("--upload는 silver 계열 사전으로만 (그래프 적재와 같은 사전). 먼저 build_drug_classes.py --upload")
     products, g, index = load_inputs()
 
     logger.info("③ 주의사항 항목 추출")

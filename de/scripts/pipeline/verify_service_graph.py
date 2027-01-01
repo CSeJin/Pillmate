@@ -2,7 +2,7 @@
 
 실행 (graduation_project/de/docker 에서):
   docker compose --env-file ../config/.env exec airflow-scheduler \
-      python /opt/airflow/scripts/pipeline/verify_service_graph.py --target aura
+      python /opt/airflow/repo/de/scripts/pipeline/verify_service_graph.py --target aura
 """
 import argparse
 import os
