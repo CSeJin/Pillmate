@@ -30,6 +30,36 @@ VERDICT_CONTRAINDICATION = frozenset({"BAN"})
 
 
 
+AGE_UNKNOWN_ELDERLY_PENALTY = 1.5   # 일반 CAUTION 감점 3의 절반 (#199)
+
+
+
+
+
+
+
+def age_unknown_elderly_only(findings: list) -> bool:
+
+    """판정 CAUTION의 근거가 모두 '나이를 모르는 노인주의'인가 (#199).
+
+    약 확인 답변은 이 경우 '65세 이상이라면' 참고로만 보이고(service_agents.split_restrictions, #25),
+
+    추천 순위도 같은 기준으로 감점하지 않는다. 소아 금기·복용약 상호작용이 하나라도 있으면 False.
+
+    나이를 모를 때의 제품 주의사항 연령 금기(product_label)는 assess도 판정을 올리지 않는 참고라 빼고 본다 (#160)."""
+
+    raising = [f for f in findings if not (f.get("form_check") == "product_label" and f.get("applies") is None)]
+
+    return bool(raising) and all(f.get("type") == "restriction" and f.get("group") == "ELDERLY"
+
+                                 and f.get("applies") is None for f in raising)
+
+
+
+
+
+
+
 def _append_finding_warnings(verdict: str, findings: list, warnings: List[str]) -> None:
 
     for f in findings or []:
@@ -239,6 +269,14 @@ def merge_assess_into_contraindication(
         penalty = max(penalty, 10.0 if verdict == "BAN" else 7.0)
 
         risk = "high"
+
+    elif verdict == "CAUTION" and age_unknown_elderly_only(findings):
+
+        # 금기·주의 없음(0) > 65세 이상이면 주의(1.5) > 그 밖의 주의(3). 0이면 아무 주의 없는 약과 같은 줄이 된다 (sym-27)
+
+        penalty = max(penalty, AGE_UNKNOWN_ELDERLY_PENALTY)
+
+        notes.append("나이 확인 전 노인주의는 추천 순위에 작게만 반영 (65세 이상이면 주의 안내)")
 
     elif verdict == "CAUTION":
 
