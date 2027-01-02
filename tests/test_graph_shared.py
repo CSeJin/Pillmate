@@ -58,3 +58,27 @@ def test_unshared_graph_opens_and_closes_its_own_driver(monkeypatch):
     g = _graph(monkeypatch, [], shared=False)
     g.close()
     assert g.driver.closed and G._DRIVERS == {}
+
+
+def test_timeout_goes_to_shared_driver_and_live_client_keeps_it(monkeypatch):
+    """LiveGraphClient가 공유 드라이버를 닫고 새 드라이버를 만들던 것 → 경고 원인 (#196)"""
+    G._DRIVERS.clear(); G._CACHES.clear(); FakeDriver.opened = 0
+    seen = []
+
+    def driver(uri, auth, **kw):
+        seen.append(kw)
+        return FakeDriver()
+    monkeypatch.setattr(G.GraphDatabase, "driver", driver)
+    monkeypatch.setenv("NEO4J_URI", "bolt://test")
+    monkeypatch.setenv("NEO4J_CONNECT_TIMEOUT", "3")
+    from agents.integrations import de_import
+    from agents.integrations.graph_client import LiveGraphClient
+    monkeypatch.setattr(de_import, "load_de_module", lambda name: G)
+    a, b = LiveGraphClient(connection_timeout=3), LiveGraphClient(connection_timeout=3)
+    assert a._ensure() and b._ensure()
+    assert FakeDriver.opened == 1 and seen == [{"connection_timeout": 3.0}]
+    assert a._graph.driver is b._graph.driver
+    a.close()
+    assert not b._graph.driver.closed
+    G.close_drivers()
+    assert FakeDriver.opened == 1 and G._DRIVERS == {}

@@ -173,6 +173,18 @@ logs="$(docker logs "$NAME" 2>&1 || true)"
 grep -q "LLM 사용 가능" <<<"$logs" \
     && echo "✅ LLM 사용 가능" || warn "로그에 'LLM 사용 가능'이 없습니다 — docker logs $NAME 확인 (OPENAI 키)"
 
+# 빌드가 PostgreSQL·임베딩 메모리를 스왑으로 밀어낸다 (#195 86MB, #196 약 1GB) → 여유가 있으면 되돌린다
+swap_used="$(free -m | awk '/^Swap:/{print $3}')"
+if (( swap_used > 200 )); then
+    avail="$(mem_avail_mb)"
+    if (( avail > swap_used + 500 )) && sudo -n true 2>/dev/null; then
+        log "스왑 회수 (${swap_used}MB, 가용 ${avail}MB)"
+        sudo -n swapoff -a && sudo -n swapon -a && echo "스왑 $(free -m | awk '/^Swap:/{print $3}')MB"
+    else
+        warn "스왑 ${swap_used}MB — 가용 메모리가 부족하거나 sudo가 비밀번호를 물어 회수하지 않음"
+    fi
+fi
+
 log "자원 (배포 후)"
 resources
 echo

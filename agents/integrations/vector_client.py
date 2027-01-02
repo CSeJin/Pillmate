@@ -41,6 +41,14 @@ def get_shared_e5_model() -> Any:
     with _e5_model_lock:
         if _e5_model is not None:
             return _e5_model
+        if _e5_model_loader is None:
+            # 상담 엔진은 임베딩 전용 프로세스에 맡긴다 (#196, backend.services.embedder가 주소를 넘김)
+            from agents.integrations.remote_embed import configured
+
+            remote = configured()
+            if remote is not None:
+                _e5_model = remote
+                return _e5_model
         loader = _e5_model_loader or _default_e5_model_loader
         model = loader()
         _e5_model = model

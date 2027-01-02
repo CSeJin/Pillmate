@@ -4,6 +4,8 @@
 다음 턴에 다시 쓴다 (#168: 턴마다 새 프로세스를 띄우면 매번 E5를 다시 올려 검색 턴이 80~90초 걸렸다).
 시간 초과·오류·연결 끊김이 난 프로세스는 버리고(terminate→kill) 다음 턴에 새로 띄운다.
 동시에 도는 턴은 최대 CHAT_MAX_WORKERS개(기본 2, _capacity), 쉬는 프로세스도 같은 수.
+질문 임베딩(E5)은 임베딩 전용 프로세스 하나가 맡는다(#196, backend.services.embedder). 엔진 수가 E5 메모리와 무관해져
+기동 때 엔진을 CHAT_MAX_WORKERS개 모두 미리 띄운다.
 """
 import logging
 import multiprocessing
@@ -15,7 +17,7 @@ import traceback
 from fastapi import HTTPException
 
 def _max_workers():
-    # 엔진 프로세스마다 E5-large(약 2.3GB)를 올리므로 메모리 4GB 서버는 1 (#174)
+    # 엔진 수. E5는 임베딩 프로세스 하나가 올리므로(#196) 엔진 하나는 수백 MB
     try:
         return max(1, int(os.getenv('CHAT_MAX_WORKERS', '2')))
     except ValueError:
@@ -26,7 +28,26 @@ MAX_WORKERS = _max_workers()
 _capacity = threading.BoundedSemaphore(MAX_WORKERS)
 _idle = []                  # 쉬는 엔진 프로세스 (_Worker)
 _idle_lock = threading.Lock()
+_embedder = None            # 임베딩 전용 프로세스 (#196, backend.services.embedder.EmbedServer)
+_embed_enabled = None       # 처음 한 번 판단 (load_config를 턴마다 읽지 않게). shutdown이 지운다
 log = logging.getLogger(__name__)
+
+
+def _ensure_embedder():
+    """공유 임베딩이 켜져 있으면 임베딩 프로세스를 (다시) 띄운다. 엔진을 띄우기 전에 부른다 (주소를 물려주려고)."""
+    global _embedder, _embed_enabled
+    from backend.services import embedder
+    if _embed_enabled is None:
+        _embed_enabled = embedder.enabled()
+    if not _embed_enabled:
+        return
+    if _embedder is None:
+        _embedder = embedder.EmbedServer()
+    if not _embedder.alive():
+        if _embedder.process is not None:
+            log.warning('Embedder process exited: restarting')
+            _embedder.close()
+        _embedder.start()
 
 
 def _report_slow_turn(thread_id):
@@ -85,7 +106,18 @@ def _serve(conn):
     except (EOFError, KeyboardInterrupt):
         pass
     finally:
+        _close_graph_drivers()
         conn.close()
+
+
+def _close_graph_drivers():
+    """multiprocessing 자식은 atexit를 건너뛰므로 공유 그래프 드라이버를 직접 닫는다 (#196 경고)."""
+    mod = sys.modules.get('de_graph_tools')
+    if mod is not None and hasattr(mod, 'close_drivers'):
+        try:
+            mod.close_drivers()
+        except Exception:
+            pass
 
 
 class _Worker:
@@ -118,6 +150,7 @@ class _Worker:
 
 def _take():
     with _idle_lock:
+        _ensure_embedder()
         while _idle:
             worker = _idle.pop()
             if worker.alive():
@@ -135,17 +168,24 @@ def _give_back(worker):
 
 
 def prestart():
-    """서버 기동 때 엔진 프로세스 하나를 미리 띄워 예열해 둔다 (첫 질문이 콜드 스타트를 기다리지 않게)."""
+    """서버 기동 때 엔진 프로세스를 미리 띄워 예열해 둔다 (첫 질문이 콜드 스타트를 기다리지 않게).
+    공유 임베딩이면 CHAT_MAX_WORKERS개 모두, 아니면(엔진마다 E5) 하나만."""
     with _idle_lock:
-        if not _idle:
+        _ensure_embedder()
+        count = MAX_WORKERS if _embedder is not None else 1
+        while len(_idle) < count:
             _idle.append(_Worker())
 
 
 def shutdown():
+    global _embedder, _embed_enabled
     with _idle_lock:
         workers, _idle[:] = list(_idle), []
+        embed, _embedder, _embed_enabled = _embedder, None, None
     for worker in workers:
         worker.close(graceful=True)
+    if embed is not None:
+        embed.close()
 
 
 def run_turn(state, content, timeout=120, on_progress=None):

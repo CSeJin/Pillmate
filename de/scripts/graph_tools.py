@@ -31,6 +31,7 @@ AI Agent가 호출하는 '결정적 안전 검사' 함수 모음입니다.
 """
 import json
 import copy
+import atexit
 import os
 import re
 from pathlib import Path
@@ -433,10 +434,14 @@ def close_drivers() -> None:
     _DRIVERS.clear()
 
 
+atexit.register(close_drivers)   # 일반 종료. multiprocessing 자식은 atexit를 건너뛰므로 chat_worker가 직접 부른다 (#196)
+
+
 class DrugGraph:
     def __init__(self, uri: str | None = None, user: str | None = None, password: str | None = None,
-                 shared: bool = True):
-        """shared=True(기본): 같은 접속 정보의 드라이버와 조회 결과를 프로세스에서 함께 쓴다 (close해도 드라이버는 남음)"""
+                 shared: bool = True, connection_timeout: float | None = None):
+        """shared=True(기본): 같은 접속 정보의 드라이버와 조회 결과를 프로세스에서 함께 쓴다 (close해도 드라이버는 남음)
+        connection_timeout: 드라이버 접속 시간 제한(초). 공유 드라이버는 처음 만들 때 값을 쓴다 (#196)"""
         uri = uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
         auth = (user or os.getenv("NEO4J_USER", "neo4j"), password or os.getenv("NEO4J_PASSWORD", ""))
         key = (uri, auth[0])
@@ -444,7 +449,8 @@ class DrugGraph:
         if shared and key in _DRIVERS:
             self.driver = _DRIVERS[key]
         else:
-            self.driver = GraphDatabase.driver(uri, auth=auth)
+            extra = {"connection_timeout": connection_timeout} if connection_timeout else {}
+            self.driver = GraphDatabase.driver(uri, auth=auth, **extra)
             if shared:
                 _DRIVERS[key] = self.driver
         self._cache = _CACHES.setdefault(key, {}) if shared else None
