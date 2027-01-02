@@ -19,6 +19,7 @@
 | `migrate.sh` | migration을 순서대로 한 번씩 적용, 체크섬 기록 | app_migrator |
 | `tests/test_v001.sql` | 제약·권한·CASCADE 동작 확인 (데이터를 넣고 지우므로 운영 DB 금지) | superuser → runtime 계정 |
 | `ops/EC2_SECURITY.md` | SSL·pg_hba·scram 정리 절차 | 서버 관리자 |
+| `ops/install_cron.sh` | 아래 3개를 `/opt/drug_app`에 복사하고 postgres crontab 등록·1회 실행 확인 (#195) | root (1회) |
 | `ops/backup.sh` | 매일 `pg_dump` → S3 (SSE) | postgres (cron) |
 | `ops/cleanup.sql` | 세션(종료 후 7일)·요청(종료 후 30일, 메시지 참조 없는 것만)·카카오 가입 대기(만료) 삭제 | postgres (cron, 하루 1회) |
 | `ops/reclaim_leases.sql` | lease 만료 후 10분 지난 processing 요청 → failed | postgres (cron, 10분마다) |
@@ -69,7 +70,14 @@ runtime 계정 기본 설정: `search_path=app`, `timezone=UTC`, `statement_time
 5. (테스트 DB만) 동작 확인: `sudo -u postgres psql -p 5433 -d drug_app_test -v runtime=app_test_runtime -f tests/test_v001.sql` → 마지막 줄 `fail = 0`.
    운영 DB에서는 실행하지 마세요.
 6. `ops/EC2_SECURITY.md` 4단계(pg_hba) → 5~6단계(보안 그룹, 접속 확인)
-7. cron 등록 (`ops/backup.sh` 머리말): 백업·cleanup 하루 1회, reclaim_leases 10분마다
+7. cron 등록 (서버 안에서, 저장소 `de/db/app/ops`). 백업 03:30·cleanup 03:50(한국)·reclaim_leases 10분마다
+   ```bash
+   aws --version && aws sts get-caller-identity          # IAM 역할(s3:PutObject on <버킷>/backup/drug_app/*) 확인
+   sudo BACKUP_BUCKET=<버킷> ./install_cron.sh           # 등록 + 백업·cleanup·reclaim 한 번씩 실행 → S3 목록
+   sudo crontab -u postgres -l                           # "# >>> drug_app" 블록 확인
+   ```
+   다음 날 `sudo tail -2 /var/log/postgresql/drug_app_backup.log`에 `OK drug_app_…dump`, S3 `backup/drug_app/`에 파일이 있으면 완료.
+   저장소의 `backup.sh`·`*.sql`을 고치면 같은 명령을 다시 실행합니다 (블록만 바뀜). 해제: `sudo ./install_cron.sh --remove`
 
 스키마를 바꿀 때는 `migrations/V002__설명.sql`처럼 새 파일을 추가합니다. 이미 적용된 파일을 고치면 `migrate.sh`가 체크섬 불일치로 멈춥니다.
 되돌리기도 새 migration으로 앞으로 고칩니다. 회원 테이블 DROP이나 무인증 API로 돌아가는 방식은 쓰지 않습니다.

@@ -1,6 +1,6 @@
 """벡터 검색 SQL이 어디서 느린지 (#90): search_drugs가 쓰는 질의를 EXPLAIN ANALYZE로 3번씩 잰다.
 
-실행: PILLMATE_ENV=local python de/scripts/checks/diag_vector_speed.py [--partial-index]
+실행: python de/scripts/checks/diag_vector_speed.py [--partial-index]   ← EC2 DB(config/.env). PILLMATE_ENV=local이면 로컬 Docker DB를 잰다
       결과: docs/vector_speed.md
   --partial-index : 허가정보 요약·일반의약품·허가 유효만 담은 HNSW 부분 인덱스를 만든다 (없을 때만, 되돌리기: DROP INDEX)
 
