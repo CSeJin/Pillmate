@@ -24,6 +24,8 @@ v4 (2026-10-21) 변경
   python crawl_health_portal.py --list-only --systems SO # 순환기만
   python crawl_health_portal.py --special-only           # 심뇌혈관 특별 페이지만
   python crawl_health_portal.py                          # 전체 수집 (같은 RUN_DATE로 다시 실행하면 이어서)
+  python crawl_health_portal.py --incremental            # 증분 (#192, DAG 기본): 직전 수집본에 있는 질환은 복사,
+                                                         # 새 질환만 크롤링. 마지막 전체 크롤링이 28일 넘으면 전체
 """
 import argparse
 import re
@@ -42,7 +44,11 @@ from webdriver_manager.chrome import ChromeDriverManager
 
 load_dotenv(Path(__file__).resolve().parents[3] / "config" / ".env")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from utils_s3 import bronze_key, upload_json, key_exists  # noqa: E402
+from utils_s3 import bronze_key, copy_key, key_exists, run_date, upload_json  # noqa: E402
+import portal_incremental  # noqa: E402  (#192 증분 수집 계획)
+
+# 증분 수집이면 직전 수집 날짜와 그 키 집합 (main에서 정함). 전체 크롤링이면 None
+BASE: dict = {"date": None, "keys": set()}
 
 BASE_URL = "https://health.kdca.go.kr"
 MAIN_URL = f"{BASE_URL}/healthinfo/biz/health/gnrlzHealthInfo/gnrlzHealthInfo/gnrlzHealthInfoMain.do"
@@ -268,6 +274,14 @@ def get_disease_detail(driver: webdriver.Chrome, disease: dict, system_code: str
         return {"error": str(e).split("\n")[0][:100]}
 
 
+def copied_from_base(s3_key: str) -> bool:
+    """증분 수집: 직전 수집본에 같은 파일이 있으면 복사하고 True (크롤링 안 함)"""
+    if not BASE["date"]:
+        return False
+    src = portal_incremental.base_key(s3_key, run_date(), BASE["date"])
+    return src in BASE["keys"] and copy_key(src, s3_key)
+
+
 def collect_system(driver: webdriver.Chrome, code: str, name: str, list_only: bool,
                    diseases: list | None = None, shown_total=None, pages: int = 0) -> dict:
     logger.info(f"\n▶ [{name}({code})] 시작")
@@ -281,6 +295,9 @@ def collect_system(driver: webdriver.Chrome, code: str, name: str, list_only: bo
         s3_key = bronze_key("crawl/health_portal", f"{code}_{d['brd_sid']}.json")
         if key_exists(s3_key):
             stat["skip"] += 1
+            continue
+        if copied_from_base(s3_key):
+            stat["copied"] = stat.get("copied", 0) + 1
             continue
         detail = get_disease_detail(driver, d, code)
         if "error" in detail:
@@ -306,6 +323,9 @@ def collect_special(driver: webdriver.Chrome, list_only: bool) -> dict:
             continue
         if key_exists(s3_key):
             stat["skip"] += 1
+            continue
+        if copied_from_base(s3_key):
+            stat["copied"] = stat.get("copied", 0) + 1
             continue
         try:
             driver.get(url)
@@ -338,7 +358,20 @@ def main():
     ap.add_argument("--systems", default="", help="쉼표로 구분한 신체계통 코드만 (예: SO,NE)")
     ap.add_argument("--special-only", action="store_true", help="심뇌혈관·응급 특별 페이지만")
     ap.add_argument("--no-special", action="store_true", help="특별 페이지 제외")
+    ap.add_argument("--incremental", action="store_true",
+                    help="증분 (#192): 직전 수집본에 있는 질환 페이지는 복사, 새 질환만 크롤링")
+    ap.add_argument("--full-every-days", type=int, default=28,
+                    help="--incremental이어도 마지막 전체 크롤링이 이 일수 이상 지났으면 전체 크롤링")
     args = ap.parse_args()
+
+    whole = not (args.list_only or args.systems or args.special_only or args.no_special)
+    plan = None
+    if args.incremental and whole:
+        plan, BASE["keys"] = portal_incremental.load_plan(run_date(), args.full_every_days, force_full=False)
+        BASE["date"] = plan["base"]
+        logger.info(f"수집 방식: {plan['mode']} ({plan['reason']})")
+    elif args.incremental:
+        logger.warning("--incremental은 전체 목록 수집에서만 씀 (--list-only·--systems·--special-only·--no-special 없이)")
 
     systems = {c: n for c, n in BDY_SYSTEMS.items()
                if not args.systems or c in {s.strip().upper() for s in args.systems.split(",")}}
@@ -381,6 +414,13 @@ def main():
         logger.info(f"  {k:14} {s}")
     logger.info(f"  목록 합계 {total_listed}개 (예전 v3 수집: 214개, 신체계통 간 중복 포함)")
     logger.info("=" * 50)
+    if whole:
+        # 끝까지 돈 회차만 리포트를 남김 → 다음 회차가 이 날짜를 직전 수집본으로 씀
+        rep = plan or {"mode": "full", "base": None, "full_date": run_date(), "reason": "--incremental 없음"}
+        failed = sum(s.get("fail", 0) for s in stats.values())
+        upload_json({**rep, "run_date": run_date(), "stats": stats, "failed": failed},
+                    portal_incremental.report_key(run_date()))
+        logger.info(f"  리포트: {portal_incremental.report_key(run_date())} (복사 {sum(s.get('copied', 0) for s in stats.values())}개)")
 
 
 if __name__ == "__main__":

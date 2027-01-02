@@ -4,7 +4,7 @@
 # 실행:     docker compose --env-file ../../config/.env up -d
 # Airflow UI: http://localhost:8080 (admin / admin)
 # DAG:
-#   drug_rag_pipeline : 수집 → ETL → 품질 검사 → 로컬 그래프 검증 (수동 실행)
+#   drug_rag_pipeline : 수집 → ETL → 품질 검사 → 변경 감지 → 로컬 그래프 검증 (매주 일 02:00 KST + 수동, #192)
 #   drug_rag_publish  : (Colab 임베딩 후) AuraDB · 공용 벡터 서버 교체 (수동 실행)
 # 프로젝트 이름 pillmate-de: 볼륨·네트워크가 pillmate-de_* 로 만들어져 루트 compose.yaml(pillmate)과 섞이지 않음
 # 루트 compose와 포트(5432·7687)가 겹치므로 둘 중 하나만 띄움 (먼저 루트에서 docker compose down)
@@ -25,7 +25,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
-    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'   # 스케줄 없는 DAG라 켜 둬도 수동 실행할 때만 돎
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'   # drug_rag_pipeline은 매주 일 02:00(#192), publish는 수동만
     AIRFLOW__CORE__DEFAULT_TIMEZONE: Asia/Seoul
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: Asia/Seoul
     AIRFLOW__API__AUTH_BACKENDS: 'airflow.api.auth.backend.basic_auth'
