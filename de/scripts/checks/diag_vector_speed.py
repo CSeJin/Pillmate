@@ -1,6 +1,6 @@
 """벡터 검색 SQL이 어디서 느린지 (#90): search_drugs가 쓰는 질의를 EXPLAIN ANALYZE로 3번씩 잰다.
 
-실행: PILLMATE_ENV=local python de/scripts/checks/diag_vector_speed.py [--partial-index]
+실행: python de/scripts/checks/diag_vector_speed.py [--partial-index]   ← EC2 DB(config/.env). PILLMATE_ENV=local이면 로컬 Docker DB를 잰다
       결과: docs/vector_speed.md
   --partial-index : 허가정보 요약·일반의약품·허가 유효만 담은 HNSW 부분 인덱스를 만든다 (없을 때만, 되돌리기: DROP INDEX)
 
@@ -81,8 +81,8 @@ def main() -> None:
         f"count(*) FILTER (WHERE doc_type = 'drug_efficacy') AS efficacy FROM {db.table}", [])[0]
     indexes = db._rows("SELECT indexname, indexdef, pg_size_pretty(pg_relation_size(indexname::regclass)) AS size "
                        "FROM pg_indexes WHERE tablename = %s ORDER BY 1", [db.table])
-    settings = {r["name"]: f"{r['setting']}{r['unit'] or ''}" for r in db._rows(
-        "SELECT name, setting, unit FROM pg_settings WHERE name IN "
+    settings = {r["name"]: r["v"] for r in db._rows(   # setting+unit을 붙이면 8kB 단위가 '327688kB'처럼 보인다
+        "SELECT name, current_setting(name) AS v FROM pg_settings WHERE name IN "
         "('shared_buffers', 'effective_cache_size', 'work_mem')", [])}
     table_size = db._rows(f"SELECT pg_size_pretty(pg_table_size('{db.table}')) AS t, "
                           f"pg_size_pretty(pg_total_relation_size('{db.table}')) AS total", [])[0]

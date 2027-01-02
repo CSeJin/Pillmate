@@ -2,15 +2,9 @@
 # ============================================================
 # backup.sh — 회원 DB(drug_app) 일일 백업 → S3 (EC2에서 postgres 계정 cron으로 실행)
 # ============================================================
-# 설치 (EC2, 1회):
-#   sudo mkdir -p /opt/drug_app && sudo cp backup.sh cleanup.sql reclaim_leases.sql /opt/drug_app/
-#   sudo chown -R postgres: /opt/drug_app && sudo chmod 700 /opt/drug_app/backup.sh
-#   sudo crontab -u postgres -e  →  아래 4줄 추가 (서버 시간 UTC 기준. 18:30 = 한국 03:30)
-#     30 18 * * * BACKUP_BUCKET=<버킷> /opt/drug_app/backup.sh >> /var/log/postgresql/drug_app_backup.log 2>&1
-#     50 18 * * * psql -p 5433 -d drug_app -v ON_ERROR_STOP=1 -f /opt/drug_app/cleanup.sql >> /var/log/postgresql/drug_app_cleanup.log 2>&1
-#     */10 * * * * psql -p 5433 -d drug_app -v ON_ERROR_STOP=1 -qAt -f /opt/drug_app/reclaim_leases.sql >> /var/log/postgresql/drug_app_reclaim.log 2>&1
-#     */10 * * * * psql -p 5433 -d drug_app_test -v ON_ERROR_STOP=1 -qAt -f /opt/drug_app/reclaim_leases.sql >> /var/log/postgresql/drug_app_test_reclaim.log 2>&1
-#   테스트 DB(drug_app_test)는 백업하지 않습니다. cleanup은 필요하면 같은 방식으로 추가
+# 설치 (EC2, 1회): sudo BACKUP_BUCKET=<버킷> ./install_cron.sh  (#195, 같은 폴더)
+#   → /opt/drug_app 복사, postgres crontab 등록(백업 한국 03:30·cleanup 03:50·reclaim 10분마다), 한 번씩 실행
+#   테스트 DB(drug_app_test)는 백업하지 않습니다 (reclaim만 등록)
 #
 # S3 권한: EC2에 IAM 역할(s3:PutObject on <버킷>/backup/drug_app/*)을 붙이는 방식 권장.
 #   키 파일을 서버에 두지 않기 위해서입니다. aws CLI 필요 (sudo apt install awscli 또는 snap).

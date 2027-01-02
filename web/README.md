@@ -87,16 +87,14 @@ public/brand/                 # 노션 5단계 로고: wordmark.png(PILLMATE) ·
 | 카카오 콘솔 | REST API 키 → 리다이렉트 URI·클라이언트 시크릿 / JavaScript 키 → SDK 도메인 / 카카오맵·카카오 로그인 사용 설정 | localhost는 등록되지 않아 지도·카카오 로그인은 배포 주소에서만 확인                                                         |
 | EC2         | 보안 그룹                                                                                                      | 인바운드 TCP 8000                                                                                                           |
 
-EC2 백엔드 실행 (저장소 루트, 설정은 `config/.env` 하나):
+EC2 백엔드 배포 (저장소 루트, 설정은 `config/.env` 하나). pull·마이그레이션 확인·디스크 정리·빌드·헬스 체크를 한 번에 한다 (`ops/README.md`, #195):
 
 ```bash
-docker build -f docker/backend.Dockerfile -t pillmate-backend .
-docker run -d --name pillmate-backend --restart unless-stopped \
-  --env-file config/.env -p 8000:8000 -v pillmate-models:/models -e HF_HOME=/models pillmate-backend
-docker logs -f pillmate-backend    # "LLM 사용 가능" 확인
+ops/deploy_backend.sh --check   # 확인만
+ops/deploy_backend.sh
 ```
 
-- 회원 DB migration(V003 등)은 배포 전에 적용: `de/db/app/migrate.sh --status`로 확인 → `./migrate.sh` (`de/db/app/README.md`)
+- 미적용 회원 DB migration이 있으면 옛 컨테이너를 건드리기 전에 멈춘다 → `de/db/app/README.md` 4단계 `./migrate.sh` 후 다시
 - 메모리 4GB 서버는 `CHAT_MAX_WORKERS=1` (엔진 프로세스마다 E5-large 약 2.3GB). 동시에 두 번째 상담이 오면 "서버 사용 중"
 - 진행 이벤트(동작 과정 패널)는 API 프로세스 메모리에 있으므로 workers 1(기본값)로 둔다
 - `compose.yaml`은 로컬 재현용(DB 주소를 로컬 컨테이너로 덮어씀)이라 EC2에서는 쓰지 않는다
