@@ -35,6 +35,7 @@ Pillmate/
 ├── docs/                    # DATA.md, RESPONSE_SCHEMA.md, api/(openapi.json·TS 타입), architecture/, FRONTEND_ACTIONS.md, safety_rules_evidence.md(추천 제외 규칙 근거)
 ├── compose.yaml  Makefile   # 로컬 재현 환경 (postgres+pgvector, neo4j, backend, tools)
 ├── docker/                  # backend·tools Dockerfile, local/app-db.sh
+├── ops/                     # EC2 배포(deploy_backend.sh)·PostgreSQL 메모리 설정 (#195). ops/README.md
 ├── config/.env.example      # 유일한 환경변수 템플릿 → config/.env  (.env.local.example: make dev용 로컬 접속 정보)
 ├── requirements/            # local / web-db / test  (서버용은 루트 requirements.txt)
 ├── pytest.ini
