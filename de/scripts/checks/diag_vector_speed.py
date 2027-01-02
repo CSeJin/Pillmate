@@ -81,8 +81,8 @@ def main() -> None:
         f"count(*) FILTER (WHERE doc_type = 'drug_efficacy') AS efficacy FROM {db.table}", [])[0]
     indexes = db._rows("SELECT indexname, indexdef, pg_size_pretty(pg_relation_size(indexname::regclass)) AS size "
                        "FROM pg_indexes WHERE tablename = %s ORDER BY 1", [db.table])
-    settings = {r["name"]: f"{r['setting']}{r['unit'] or ''}" for r in db._rows(
-        "SELECT name, setting, unit FROM pg_settings WHERE name IN "
+    settings = {r["name"]: r["v"] for r in db._rows(   # setting+unit을 붙이면 8kB 단위가 '327688kB'처럼 보인다
+        "SELECT name, current_setting(name) AS v FROM pg_settings WHERE name IN "
         "('shared_buffers', 'effective_cache_size', 'work_mem')", [])}
     table_size = db._rows(f"SELECT pg_size_pretty(pg_table_size('{db.table}')) AS t, "
                           f"pg_size_pretty(pg_total_relation_size('{db.table}')) AS total", [])[0]

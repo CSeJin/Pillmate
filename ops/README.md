@@ -34,6 +34,8 @@ ops/deploy_backend.sh
 sudo -u postgres psql -X -p 5433 -v ON_ERROR_STOP=1 -f ops/pg_tuning.sql
 pg_lsclusters && sudo pg_ctlcluster 15 main restart
 sudo -u postgres psql -X -p 5433 -d drug_rag -f ops/pg_prewarm.sql
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-pillmate.conf && sudo sysctl --system | grep swappiness
+sudo swapoff -a && sudo swapon -a    # 이미 나간 스왑 회수 (available > Swap used 일 때만)
 free -m
 ```
 
@@ -42,6 +44,9 @@ free -m
 | `shared_buffers` | 160MB | 256MB | 효능 92MB + 허가 부분 77MB 인덱스 = 169MB |
 | `effective_cache_size` | 5GB | 1GB | 실제 메모리(3.7GB, 백엔드 2.8GB)에 맞춤. 플래너 추정값 |
 | `shared_preload_libraries` | — | `+pg_prewarm` | 재시작 뒤 버퍼 자동 복원 |
+| `vm.swappiness` (OS) | 60 | 10 | 빌드·E5 로드로 메모리가 모자랄 때 shared_buffers를 스왑으로 내보내지 않고 파일 캐시를 먼저 버리게 함. 배포 2회 뒤 postgres 공유 메모리 86MB가 스왑에 있었고, 처음 보는 질문이 최대 956ms |
+
+스왑 확인: `sudo awk '/^Swap:/{s+=$2} END{print int(s/1024) " MB"}' /proc/$(pgrep -o -u postgres postgres)/smaps` (postmaster의 공유 메모리 중 스왑으로 나간 양)
 
 ## 정기 작업 (cron, postgres)
 
