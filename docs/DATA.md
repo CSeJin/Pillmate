@@ -473,7 +473,7 @@ s3://drug-rag-datalake-331145994962/
 │       ├── symptoms/
 │       └── symptoms_excluded/                ← 질환 문서에서 뺀 doc_id (#202)
 └── gold/
-    ├── reports/YYYY-MM-DD/                   ← silver_check·silver_compare·graph_load·catalog_graph_diff·graph_check
+    ├── reports/YYYY-MM-DD/                   ← silver_check·silver_compare·changes·silver_fingerprint·portal_crawl·graph_load·catalog_graph_diff·graph_check·change_summary
     ├── vector_{RUN_ID}/parts/                ← 임베딩 체크포인트 (parquet)
     └── pgvector_dump/
         └── YYYY-MM-DD/
@@ -593,3 +593,21 @@ DUR 성분 코드 정리 (2026-12-31 수집에서 확인)
 - S3 덤프는 바꾸지 않으므로 같은 덤프로 다시 복원하면 뺀 문서가 돌아온다 → 복원 뒤 3번을 다시 실행. 다음 재임베딩부터는 silver에 없으므로 덤프에도 없다
 - 2026-12-31 적용: symptom_info 16,471 → 12,782조각, symptom_redflag 697 → 632조각
 
+### 11-6. 정기 실행·변경 감지·알림 (#192)
+
+`drug_rag_pipeline`은 매주 일요일 02:00(KST, `SCHEDULE`)에 돈다. `catchup=False`라 PC가 꺼져 놓친 회차는 건너뛴다. 정기 실행의 `RUN_DATE`는 예약 시각(`data_interval_end`)의 날짜, 수동 실행은 실행한 날. 첫 정기 실행은 2027-01-03 02:00(`START_DATE` 2026-12-27 02:00 + 1주). `START_DATE`를 더 이르게 두면 `catchup=False`여도 배포하자마자 지난 구간 1회가 돈다
+
+| 데이터 | 갱신 방식 | 비고 |
+|---|---|---|
+| DUR 성분·DUR 품목·허가정보·e약은요 | 전체 (회차마다 새 `RUN_DATE` 폴더) | 금기·허가 변경을 바로 반영 |
+| 국가건강정보포털 | 증분 (`crawl_health_portal.py --incremental`) | 목록은 새로 받고, 직전 수집본에 있는 질환 페이지는 S3 복사, 새 질환만 크롤링. 마지막 전체 크롤링이 28일 넘으면 전체. `portal_full=true`면 항상 전체. 결과 `gold/reports/<날짜>/portal_crawl.json`(mode·base·full_date·stats) |
+
+| DAG 작업 | 하는 일 | 실패하면 |
+|---|---|---|
+| `detect_changes` | `check_silver`의 원천마다 직전 날짜와 건수·내용 해시(항목 정렬 sha256, `etl_at` 등 실행 시각 필드 제외) 비교 → `gold/reports/<날짜>/changes.json`. 바뀐 원천이 없으면 그래프·파생물 단계를 건너뜀(ShortCircuit). `from_derive`·`force_derive`면 비교 생략 | 재시도 2회 |
+| `change_summary` | 신규·삭제 품목·유효 일반의약품 증감·허가 취소 전환, 병용금기·병용 주의 간선 증감(`graph_check_local.json` 관계 수), 파생물 항목 수 → `change_summary.md`·`.json`, 알림. 건너뛴 회차에도 실행(`none_failed`) | 재시도 1회 |
+
+- 재시도: 수집 3회(10분 → 20분 → 40분), 나머지 2회(5분 → 10분), 점검(`check_silver`·`export_drug_lexicon`·`diff_catalog_graph`·`check_graph_local`)은 0회
+- 알림: `config/.env`의 `PILLMATE_ALERT_WEBHOOK`(Slack incoming webhook 또는 Discord webhook). 태스크가 마지막 재시도까지 실패하면 태스크·원인·로그·`gold/reports/<날짜>/` 링크, 성공하면 변경 요약. 비어 있으면 보내지 않음. 확인: `python de/scripts/pipeline/notify.py "테스트"`
+- 의도적 실패 확인: `{"from_derive": true, "run_date": "2026-12-31", "max_catalog_gap": 0.001}`로 실행 → `diff_catalog_graph`(0.65% > 0.1%) 검증 실패 알림
+- 바뀐 것은 코드·규칙뿐이고 데이터는 같으면 `detect_changes`가 건너뛰므로, 사전·검수 기록 변경은 `from_derive`, 그 밖은 `force_derive`

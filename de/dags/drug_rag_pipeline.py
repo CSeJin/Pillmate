@@ -1,17 +1,29 @@
 """
-drug_rag_pipeline — 수집 → ETL → 품질 검사 → 로컬 그래프 검증
+drug_rag_pipeline — 수집 → ETL → 품질 검사 → 변경 감지 → 로컬 그래프 검증
 =====
-Airflow UI에서 ▶(Trigger DAG w/ config)로 수동 실행합니다. 정기 실행은 하지 않습니다.
+매주 일요일 02:00(KST) 정기 실행 (#192, SCHEDULE). 놓친 회차는 따라잡지 않음(catchup=False).
+Airflow UI에서 ▶(Trigger DAG w/ config)로 수동 실행도 된다.
+
+갱신 전략 (#192, docs/DATA.md 11-5)
+  - DUR·허가정보·e약은요: 회차마다 새 RUN_DATE 폴더에 전체 수집 (Full Refresh)
+  - 국가건강정보포털: 증분. 목록은 새로 받고, 직전 수집본에 있는 질환 페이지는 S3 복사, 새 질환만 크롤링.
+    마지막 전체 크롤링이 28일 넘으면 전체 (ingestion/portal_incremental.py, portal_full=true면 항상 전체)
 
 흐름
   collect (공공 API 4종 + 국가건강정보포털 크롤링)
     → etl (원천별 정제 → 문서 종류별 분리)
     → check_silver (직전 수집본과 비교) → compare_silver (건수 비교표 → gold/reports/<RUN_DATE>/silver_compare.md)
+    → detect_changes (건수·내용 해시, 바뀐 원천이 없으면 아래 그래프·파생물 단계를 건너뜀 = ShortCircuit)
     → derive_silver: build_drug_classes (계열 사전 → silver/drug_classes) → label_interaction (라벨 병용 주의 → silver)
     → load_graph_local (한 번, 적재 통계 리포트·직전 대비 경고)
     → derive_graph: export_drug_lexicon · build_atc_inferred · build_herbal_ingredients (로컬 그래프 → data/*.json + silver/derived)
     → diff_catalog_graph (검색 대상 제품이 그래프에 있는지) → check_graph_local (로컬 Neo4j에서 판정 테스트)
     → next_steps (data/*.json git 변경 PR, Colab 임베딩 → drug_rag_publish 안내)
+    → change_summary (신규·삭제 제품, 병용금기·병용 주의 간선 증감, 파생물 개수 → gold/reports/<RUN_DATE>/change_summary.md,
+                      알림. 변경 없어 건너뛴 회차에도 실행)
+
+알림 (#192): 태스크가 마지막 재시도까지 실패하면 on_failure_callback이 PILLMATE_ALERT_WEBHOOK(Slack·Discord 웹훅,
+config/.env)으로 태스크·원인·로그·리포트 링크를 보낸다. 성공하면 change_summary가 요약을 보낸다. 웹훅이 없으면 로그만.
 
 저장소 전체가 /opt/airflow/repo에 마운트되어 있어(#191) data/*.json 4개(drug_classes·drug_lexicon·atc_inferred·
 herbal_ingredients)와 docs/ 점검 문서가 저장소에 바로 쓰인다. 바뀐 파일은 git 변경으로 남겨 PR로 반영한다.
@@ -21,7 +33,9 @@ herbal_ingredients)와 docs/ 점검 문서가 저장소에 바로 쓰인다. 바
 수집기는 이미 저장한 페이지를 건너뛰고 이어서 진행합니다.
 
 실행 옵션 (Trigger 화면의 JSON)
-  run_date       : "" 이면 실행한 날(KST). 중간에 끊긴 회차를 이어 가려면 그 날짜를 넣기
+  run_date       : "" 이면 정기 실행은 예약 시각의 날짜, 수동 실행은 실행한 날(KST). 중간에 끊긴 회차를 이어 가려면 그 날짜를 넣기
+  portal_full    : true면 포털을 증분이 아니라 전체 크롤링
+  force_derive   : true면 변경이 없어도 그래프·파생물 단계 실행 (코드·규칙만 바꿨을 때는 from_derive 권장)
   skip_collect   : true면 수집을 건너뛰고 이미 있는 bronze로 ETL부터
   collect_dur_items : false면 DUR 품목정보(약 80만 건, 수 시간) 수집 생략 → 직전 수집본 사용
   crawl_portal   : false면 국가건강정보포털 크롤링 생략
@@ -29,16 +43,72 @@ herbal_ingredients)와 docs/ 점검 문서가 저장소에 바로 쓰인다. 바
                    계열 사전(build_drug_classes.py)이나 검수 기록(reviews.csv)만 바꿨을 때 (run_date는 그 silver 날짜)
   max_catalog_gap: 검색 대상 중 그래프에 없거나 성분 없는 제품 비율 상한
 """
+import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 
 from airflow import DAG
 from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
+from airflow.operators.python import ShortCircuitOperator
 from airflow.utils.task_group import TaskGroup
 
+START_DATE = datetime(2026, 12, 27, 2, 0)   # 일요일 02:00 (Asia/Seoul, 시간대 없는 값은 기본 시간대)
+SCHEDULE = "0 2 * * 0"      # 매주 일요일 02:00. 시간대는 AIRFLOW__CORE__DEFAULT_TIMEZONE=Asia/Seoul (compose)
+# 정기 실행의 logical_date는 구간 시작(1주 전)이라 예약 시각인 data_interval_end를 쓴다. 수동 실행은 실행 시각.
+# 둘 다 회차에 고정된 값이라 실패한 태스크만 다시 실행(Clear)해도 같은 폴더를 쓴다
 RUN_DATE = ("{{ params.run_date if params.run_date else "
-            "logical_date.in_timezone('Asia/Seoul').strftime('%Y-%m-%d') }}")
+            "(data_interval_end if dag_run.run_type == 'scheduled' else logical_date)"
+            ".in_timezone('Asia/Seoul').strftime('%Y-%m-%d') }}")
 ENV = {"RUN_DATE": RUN_DATE}
+UNCHANGED_EXIT = 99          # pipeline/detect_changes.py: 바뀐 원천 없음
+CHECK_TASKS = {"check_silver", "derive_graph.export_drug_lexicon", "diff_catalog_graph", "check_graph_local"}
+
+
+def run_date_of(context) -> str:
+    """RUN_DATE 템플릿과 같은 값 (콜백용)"""
+    if context["params"].get("run_date"):
+        return context["params"]["run_date"]
+    t = context["data_interval_end"] if context["dag_run"].run_type == "scheduled" else context["logical_date"]
+    return t.in_timezone("Asia/Seoul").strftime("%Y-%m-%d")
+
+
+def _notify():
+    sys.path.insert(0, os.path.join(os.environ.get("SCRIPTS_DIR", ""), "pipeline"))
+    import notify
+    return notify
+
+
+def failure_message(task_id: str, run_date: str, try_number, error, log_url: str, links: str) -> str:
+    kind = "검증 실패" if task_id in CHECK_TASKS else "실패"
+    return (f"❌ drug_rag_pipeline {run_date} {kind}: {task_id} (시도 {try_number})\n"
+            f"원인: {str(error)[:300]}\n로그: {log_url}\n리포트: {links}")
+
+
+def notify_failure(context):
+    """마지막 재시도까지 실패한 태스크 알림 (재시도 중에는 부르지 않음)"""
+    ti, rd = context["task_instance"], run_date_of(context)
+    n = _notify()
+    n.send(failure_message(ti.task_id, rd, ti.try_number, context.get("exception"), ti.log_url, n.report_links(rd)))
+
+
+def detect_changes(run_date: str, **context) -> bool:
+    """False면 뒤 그래프·파생물 단계를 건너뜀 (ShortCircuit)"""
+    p = context["params"]
+    if p.get("from_derive") or p.get("force_derive"):
+        print("변경 감지 생략 (from_derive/force_derive) → 뒤 단계 진행")
+        return True
+    r = subprocess.run([sys.executable, "-u", "pipeline/detect_changes.py"], cwd=os.environ["SCRIPTS_DIR"],
+                       env={**os.environ, "RUN_DATE": run_date}, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True)
+    print(r.stdout)
+    if r.returncode == UNCHANGED_EXIT:
+        return False
+    if r.returncode:
+        from airflow.exceptions import AirflowException
+        raise AirflowException(f"detect_changes.py 종료 코드 {r.returncode}")
+    return True
 
 
 def py(script: str, args: str = "") -> str:
@@ -51,8 +121,8 @@ def skippable(cmd: str, flag: str, reason: str) -> str:
             f"{{% else %}}echo '건너뜀: {reason}'{{% endif %}}")
 
 
-def collect_cmd(script: str, extra_flag: str | None = None, reason: str = "") -> str:
-    cmd = py(script)
+def collect_cmd(script: str, extra_flag: str | None = None, reason: str = "", args: str = "") -> str:
+    cmd = py(script, args)
     if extra_flag:
         cmd = skippable(cmd, extra_flag, reason)
     return ("{% if params.skip_collect or params.from_derive %}echo '건너뜀: skip_collect/from_derive'{% else %}"
@@ -64,17 +134,24 @@ def upstream(cmd: str) -> str:
     return "{% if params.from_derive %}echo '건너뜀: from_derive'{% else %}" + cmd + "{% endif %}"
 
 
+# 재시도 (#192): 일반 태스크 2회(5분→10분), 수집은 아래 collect에서 3회(10분→20분→40분, 공공 API 일시 오류·DNS 끊김)
+# 점검(check_silver·export_drug_lexicon·diff_catalog_graph·check_graph_local)은 0회: 데이터 문제라 다시 돌려도 같음
 default_args = {
     "owner": "de",
-    "retries": 1,
+    "retries": 2,
     "retry_delay": timedelta(minutes=5),
+    "retry_exponential_backoff": True,
+    "max_retry_delay": timedelta(hours=1),
+    "on_failure_callback": notify_failure,
 }
 
 with DAG(
     dag_id="drug_rag_pipeline",
     description="공공 API·포털 수집 → ETL → 품질 검사 → 로컬 그래프 검증",
-    start_date=datetime(2026, 10, 1),
-    schedule=None,                      # 수동 실행. 정기 실행하려면 예: "0 3 1 * *" (매월 1일 03:00)
+    # 첫 구간 [2026-12-27 02:00, 2027-01-03 02:00) → 첫 정기 실행 2027-01-03 02:00 (RUN_DATE 2027-01-03).
+    # 더 이른 날짜면 catchup=False여도 배포 즉시 지난 구간(12-20~12-27) 1회가 돌아 RUN_DATE 2026-12-27로 수집함
+    start_date=START_DATE,
+    schedule=SCHEDULE,
     catchup=False,
     max_active_runs=1,
     default_args=default_args,
@@ -86,6 +163,10 @@ with DAG(
         "crawl_portal": Param(True, type="boolean", description="국가건강정보포털 크롤링"),
         "from_derive": Param(False, type="boolean",
                              description="수집·ETL·silver 검사 생략, 계열 사전부터 (사전·검수 기록만 바꿨을 때)"),
+        "portal_full": Param(False, type="boolean",
+                             description="포털 전체 크롤링 (기본은 증분: 직전 수집본 복사 + 새 질환만, 28일마다 전체)"),
+        "force_derive": Param(False, type="boolean",
+                              description="변경 감지 결과와 상관없이 그래프·파생물 단계 실행"),
         "max_catalog_gap": Param(0.02, type="number",   # 2026-12-31 실측 0.65% (성분 없는 빈 캡슐 56개)
                                  description="검색 대상 중 그래프에 없거나 성분 없는 제품 비율 상한 (넘으면 diff_catalog_graph 실패)"),
     },
@@ -94,7 +175,7 @@ with DAG(
 
     # ── 1. 수집 (bronze) ─────────────────────────────────────
     with TaskGroup("collect", tooltip="공공 API 4종 + 포털 크롤링 → S3 bronze") as collect:
-        common = dict(env=ENV, append_env=True, retries=2, retry_delay=timedelta(minutes=10))
+        common = dict(env=ENV, append_env=True, retries=3, retry_delay=timedelta(minutes=10))
         c_dur_items = BashOperator(
             task_id="dur_items", pool="public_api", priority_weight=10,
             execution_timeout=timedelta(hours=10),
@@ -115,7 +196,8 @@ with DAG(
         c_portal = BashOperator(
             task_id="health_portal", pool="browser",
             execution_timeout=timedelta(hours=6),
-            bash_command=collect_cmd("ingestion/crawl_health_portal.py", "crawl_portal", "crawl_portal=false"),
+            bash_command=collect_cmd("ingestion/crawl_health_portal.py", "crawl_portal", "crawl_portal=false",
+                                     "{% if not params.portal_full %}--incremental{% endif %}"),
             **common)
 
     # ── 2. ETL (silver) ──────────────────────────────────────
@@ -155,6 +237,10 @@ with DAG(
     compare_silver = BashOperator(
         task_id="compare_silver", env=ENV, append_env=True,
         bash_command=py("pipeline/compare_silver.py", "--upload"))
+
+    detect = ShortCircuitOperator(
+        task_id="detect_changes", python_callable=detect_changes, op_kwargs={"run_date": RUN_DATE},
+        ignore_downstream_trigger_rules=False)   # 바로 뒤(derive_silver)만 건너뛰고, change_summary는 trigger_rule대로
 
     # ── 4. silver 파생물 (그래프 적재 입력) ──────────────────
     with TaskGroup("derive_silver", tooltip="계열 사전·라벨 병용 주의 → silver (그래프 적재 입력)") as derive_silver:
@@ -205,8 +291,15 @@ with DAG(
             "echo '  3) 팀원 공지 후 drug_rag_publish 실행 (dump_key, confirm=PUBLISH)'; "
             "echo '================================================================'"))
 
+    change_summary = BashOperator(
+        task_id="change_summary", env=ENV, append_env=True, retries=1,
+        trigger_rule="none_failed",        # 변경 없어 그래프 단계를 건너뛴 회차에도 요약·알림
+        bash_command=py("pipeline/change_summary.py", "--notify"))
+
     for t in [*etl.children.values(), check_silver, compare_silver]:
         t.bash_command = upstream(t.bash_command)
 
-    etl >> check_silver >> [compare_silver, derive_silver]
+    etl >> check_silver >> [compare_silver, detect]
+    detect >> derive_silver
     derive_silver >> load_graph_local >> derive_graph >> diff_catalog_graph >> check_graph_local >> next_steps
+    [compare_silver, next_steps] >> change_summary

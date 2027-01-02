@@ -70,6 +70,16 @@ def key_exists(s3_key: str) -> bool:
         return False
 
 
+def copy_key(src: str, dst: str) -> bool:
+    """같은 버킷 안에서 S3 객체 복사 (#192 포털 증분 수집: 바뀌지 않은 질환 페이지를 이전 날짜 폴더에서 가져옴)"""
+    try:
+        get_s3_client().copy_object(Bucket=BUCKET, Key=dst, CopySource={"Bucket": BUCKET, "Key": src})
+        return True
+    except ClientError as e:
+        logger.error(f"❌ 복사 실패 [{src} → {dst}]: {e}")
+        return False
+
+
 def list_keys(prefix: str) -> list:
     """prefix 하위 키 목록 반환"""
     paginator = get_s3_client().get_paginator("list_objects_v2")
