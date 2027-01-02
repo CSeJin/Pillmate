@@ -7,6 +7,8 @@ EC2 한 대(메모리 3.7GB, EBS 25GB)에 PostgreSQL 15(5433: `drug_rag`·`drug_
 | `deploy_backend.sh` | 자원 확인 → pull → 마이그레이션 확인 → 디스크 예측 → 옛 컨테이너·이미지 삭제 → 빌드 → builder prune → run → 헬스 체크 | ubuntu, 배포할 때마다 |
 | `pg_tuning.sql` | `shared_buffers` 256MB · `effective_cache_size` 1GB · `pg_prewarm` preload | postgres, 1회 + 재시작 |
 | `pg_prewarm.sql` | 효능·허가 부분 HNSW 인덱스를 버퍼에 올림 | postgres, 튜닝 후 1회·인덱스 재생성 후 |
+| `backend_mem.sh` | 백엔드 컨테이너 프로세스별 메모리 (API·임베딩·엔진) | ubuntu, `CHAT_MAX_WORKERS` 정할 때 (#196) |
+| `../evaluation/load/locustfile.py` | 상담 부하 테스트 (약 확인·추천·응급, 동시 1·2·4) | 사용자 PC (#196) |
 | `../de/db/app/ops/install_cron.sh` | 회원 DB 백업(S3)·cleanup·reclaim_leases cron 등록 | root, 1회 (파일 바꾸면 다시) |
 
 ## 배포

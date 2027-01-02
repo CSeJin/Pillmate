@@ -97,24 +97,12 @@ class LiveGraphClient(DrugGraphClient):
             import os
 
             from agents.integrations.de_import import load_de_module
-            from neo4j import GraphDatabase
 
             mod = load_de_module("graph_tools")
             timeout = float(os.getenv("NEO4J_CONNECT_TIMEOUT", str(self._connection_timeout)))
-            self._graph = mod.DrugGraph()
-            try:
-                old = self._graph.driver
-                uri = getattr(old, "_uri", None) or os.getenv("NEO4J_URI")
-                auth = getattr(old, "_auth", None)
-                if uri and auth is not None:
-                    old.close()
-                    self._graph.driver = GraphDatabase.driver(
-                        uri,
-                        auth=auth,
-                        connection_timeout=timeout,
-                    )
-            except Exception:
-                pass
+            # 프로세스가 함께 쓰는 드라이버(#90)를 그대로 쓴다. 전에는 공유 드라이버를 닫고 클라이언트마다
+            # 새 드라이버를 만들어 닫지 않아 "Relying on Driver's destructor" 경고가 났다 (#196)
+            self._graph = mod.DrugGraph(connection_timeout=timeout)
             return True
         except Exception as exc:
             self._connect_error = str(exc)
