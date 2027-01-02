@@ -8,7 +8,7 @@
 # ============================================================
 set -euo pipefail
 NAME="${1:-pillmate-backend}"
-docker exec "$NAME" python - <<'PY'
+docker exec -i "$NAME" python - <<'PY'   # -i: 표준 입력(아래 스크립트)을 넘긴다
 import os
 rows = []
 for pid in sorted((p for p in os.listdir("/proc") if p.isdigit()), key=int):

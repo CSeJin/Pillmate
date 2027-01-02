@@ -6,7 +6,8 @@
   locust -f evaluation/load/locustfile.py --host https://pillmate-rho.vercel.app \
          --headless -u 2 -r 2 -t 5m --csv evaluation/load/results/<날짜>-u2 --only-summary
 - 한 사용자 = 한 시나리오씩: 새 상담 → 턴 → 상담 삭제. 턴 사이 1~3초
-- 요청 이름: turn:check(약 확인)·turn:recommend(추천까지의 턴)·turn:emergency. 503 '사용 중'은 실패로 세고 이름에 :busy
+- 요청 이름: turn:check(약 확인)·turn:recommend(추천까지의 턴)·turn:emergency. 503 '사용 중'은 실패로 세고 이름을 turn:<종류>:busy로 따로 모은다
+  (같은 이름이면 수십 ms 만에 오는 503이 중앙값·p95를 끌어내린다)
 - 테스트 계정 건강설정에서 복용약·알레르기·기저질환을 '없음'으로 저장해 두면 추천이 한 턴에 끝난다
 - LLM 호출이 턴마다 있어 OpenAI 비용이 든다. 5분 × 동시 4명 ≈ 턴 수십~백여 개
 """
@@ -57,6 +58,7 @@ class Patient(HttpUser):
         with self.client.post("/api/diagnosis", json=body, headers=self.headers, timeout=TURN_TIMEOUT,
                               name=f"turn:{kind}", catch_response=True) as r:
             if r.status_code == 503:
+                r.request_meta["name"] = f"turn:{kind}:busy"   # 바로 돌아오는 503이 턴 시간 분포를 끌어내리지 않게
                 r.failure("busy")
                 return None
             if r.status_code != 200:

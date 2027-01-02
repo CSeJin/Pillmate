@@ -1,0 +1,4 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,turn:emergency:busy,CatchResponseError('busy'),5,2027-01-02T15:26:20Z,2027-01-02T15:30:36Z
+POST,turn:recommend:busy,CatchResponseError('busy'),30,2027-01-02T15:25:43Z,2027-01-02T15:30:39Z
+POST,turn:check:busy,CatchResponseError('busy'),28,2027-01-02T15:25:49Z,2027-01-02T15:30:29Z
