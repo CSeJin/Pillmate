@@ -131,17 +131,20 @@ fi
 # ---------- 5. 교체 ----------
 ROLLBACK="git checkout $PREV && ops/deploy_backend.sh --no-pull   (끝나면 git checkout main)"
 log "옛 컨테이너·이미지 삭제 (여기서부터 백엔드 멈춤)"
-docker rm -f "$NAME" 2>/dev/null || true
-docker image rm "$IMAGE" 2>/dev/null || true
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+docker image rm "$IMAGE" >/dev/null 2>&1 || true
 docker image prune -f >/dev/null
 
 log "빌드"
 HINT="$ROLLBACK"
-DOCKER_BUILDKIT=1 docker build -f docker/backend.Dockerfile -t "$IMAGE" \
+# buildx가 있으면 BuildKit, 없으면 기존 빌더 (EC2 docker.io 패키지에는 buildx가 따로: sudo apt install docker-buildx)
+if docker buildx version >/dev/null 2>&1; then BK=1; else BK=0; echo "(buildx 없음 → 기존 빌더)"; fi
+DOCKER_BUILDKIT=$BK docker build -f docker/backend.Dockerfile -t "$IMAGE" \
     --label "pillmate.commit=$NEW" . || die "빌드 실패 (백엔드 멈춤 상태)"
 
 log "빌드 캐시 정리"
-docker builder prune -f | tail -1
+docker builder prune -f 2>/dev/null | tail -1 || true
+docker image prune -f >/dev/null
 echo "여유 디스크 $(free_gb)GB"
 
 mem="$(mem_avail_mb)"
